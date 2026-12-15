@@ -511,10 +511,14 @@ export component CompactButton inherits FlatSurface {
     border-radius: UiRadius.full;
     animate background { duration: 180ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
         text: root.text;
         color: !root.enabled ? UiTheme.disabled-text : root.primary ? white : UiTheme.on-surface;
         font-size: root.text-size;
-        font-weight: root.primary ? 600 : 500;
+        font-weight: 500;
         overflow: elide;
         horizontal-alignment: center;
         vertical-alignment: center;
