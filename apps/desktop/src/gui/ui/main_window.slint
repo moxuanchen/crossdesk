@@ -738,7 +738,8 @@ export component MainWindow inherits Window {
         password-type.close-menu();
         root.invite-dialog-open = false; root.show-invite = false;
         root.recent-tooltip-visible = false;
-        recent-scroll.content-x = 0px;
+        // [custom] recent-scroll commented out with recent-panel.
+        // recent-scroll.content-x = 0px;
         if !root.lan-mode {
             root.lan-port-editing = false;
             if root.lan-port-dirty && root.lan-endpoint-error == "" { root.lan-apply-pending = true; }
@@ -753,7 +754,8 @@ export component MainWindow inherits Window {
         if root.copy-target == CopyTarget.password { root.copy-feedback = CopyFeedback.idle; }
     }
     public function set-connection-mode(lan: bool) {
-        recent-group-filter.close-menu();
+        // [custom] recent-group-filter commented out with recent-panel.
+        // recent-group-filter.close-menu();
         if root.lan-mode { root.ip-connection-draft = root.remote-id-input; }
         else { root.id-connection-draft = root.remote-id-input; }
         root.lan-mode = lan;
@@ -906,21 +908,24 @@ export component MainWindow inherits Window {
         }
     }
     changed recent-incoming => {
-        recent-group-filter.close-menu();
+        // [custom] recent-panel commented out.
+        // recent-group-filter.close-menu();
         root.recent-tooltip-visible = false;
         root.recent-tooltip-index = -1;
         root.recent-tooltip-id = "";
-        recent-scroll.content-x = 0px;
+        // recent-scroll.content-x = 0px;
     }
-    out property <length> recent-preview-width: max(1px, (recent-scroll.width - 24px) / 3);
+    // [custom] out property <length> recent-preview-width: max(1px, (recent-scroll.width - 24px) / 3);
+    out property <length> recent-preview-width: 1px;
     out property <length> recent-preview-height: 80px;
     private property <length> recent-card-height: root.recent-preview-height + 53px;
     in property <[string]> recent-groups: [GalleryStrings.texts[57], GalleryStrings.texts[31]];
     in-out property <int> recent-group-index: 0;
     callback recent-group-selected(int);
     public function reset-history-view() {
-        recent-group-filter.close-menu();
-        recent-scroll.content-x = 0px;
+        // [custom] recent-panel commented out.
+        // recent-group-filter.close-menu();
+        // recent-scroll.content-x = 0px;
         root.recent-tooltip-visible = false;
         root.recent-tooltip-id = "";
         root.recent-tooltip-index = -1;
@@ -942,7 +947,7 @@ export component MainWindow inherits Window {
     }
     changed recent-group-index => {
         root.recent-tooltip-visible = false;
-        recent-scroll.content-x = 0px;
+        // recent-scroll.content-x = 0px;
     }
     in property <[AnnouncementItem]> announcements;
     in property <int> announcement-unread;
@@ -1445,7 +1450,8 @@ export component MainWindow inherits Window {
 
     reset-remote-id => {
         root.remote-id-input = "";
-        remote-id-editor.focus();
+        // [custom] remote-id-editor commented out (host-only UI).
+        // remote-id-editor.focus();
     }
 
     window-surface := Rectangle {
@@ -1551,8 +1557,11 @@ export component MainWindow inherits Window {
         connection-mode-switch := ModeSwitch {
             visible: !root.gallery-mode && root.ip-direct-enabled && !root.id-connections-blocked;
             x: 20px; y: 6px;
+            // [custom] open-gallery-button commented out.
+            // width: min(self.label-width, (controlled-button.visible ? controlled-button.x : menu-button.x)
+            //     - self.x - open-gallery-button.width - 16px);
             width: min(self.label-width, (controlled-button.visible ? controlled-button.x : menu-button.x)
-                - self.x - open-gallery-button.width - 16px);
+                - self.x - 16px);
             enabled: !root.connection-pending && !root.lan-connecting;
             checked: root.lan-mode;
             left-label: GalleryStrings.texts[67];
@@ -1562,6 +1571,7 @@ export component MainWindow inherits Window {
             z: 8;
             toggled(lan) => { root.select-connection-mode(lan); }
         }
+        /* [custom] DeskHub gallery button commented out for host-only Windows build.
         open-gallery-button := WorkbenchButton {
             visible: !root.gallery-mode;
             x: connection-mode-switch.visible ? connection-mode-switch.x + connection-mode-switch.width + 8px : 20px;
@@ -1572,6 +1582,7 @@ export component MainWindow inherits Window {
             z: 8;
             clicked => { root.open-gallery(); }
         }
+        */
         controlled-button := WorkbenchButton {
             visible: !root.gallery-mode && root.controllers.length > 0;
             x: menu-button.x - self.width - 8px;
@@ -1606,7 +1617,8 @@ export component MainWindow inherits Window {
         }
         menu-button := WorkbenchButton {
             visible: !root.gallery-mode;
-            x: parent.width - 56px; y: open-gallery-button.y;
+            // [custom] y: open-gallery-button.y;
+            x: parent.width - 56px; y: connection-mode-switch.y;
             width: 36px; height: 28px;
             normal-background: UiTheme.surface;
             icon: FontAwesomeIcons.bars;
@@ -1614,6 +1626,7 @@ export component MainWindow inherits Window {
             z: 8;
             clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
         }
+        /* [custom] Official announcement unread badge commented out.
         if !root.gallery-mode && root.announcement-unread > 0: FlatSurface {
             x: menu-button.x + menu-button.width - self.width + 4px;
             y: menu-button.y - 1px;
@@ -1640,6 +1653,7 @@ export component MainWindow inherits Window {
                 clicked => { root.gallery-action("release", ""); root.menu-open = !root.menu-open; }
             }
         }
+        */
 
         Rectangle {
             y: 0px; height: parent.height - 28px; visible: !root.gallery-mode;
@@ -1650,7 +1664,9 @@ export component MainWindow inherits Window {
             z: 1;
             local-card := WorkbenchCard {
                 x: 0px; y: 0px;
-                width: (parent.width - 16px) / 2; height: parent.height;
+                // [custom] Expanded to full width since remote-desktop card is commented out.
+                // width: (parent.width - 16px) / 2; height: parent.height;
+                width: parent.width; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.local-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
                 Text { x: 16px; y: 38px; width: parent.width - 32px; height: 29px; wrap: word-wrap; text: root.lan-mode ? GalleryStrings.texts[69] : GalleryStrings.texts[70]; font-size: 11px; color: WorkbenchStyle.muted-text; overflow: elide; }
                 local-address-label := Text { x: 16px; y: 68px; height: 18px; text: root.lan-mode ? GalleryStrings.texts[71] : UiStrings.local-id; font-size: 12px; color: WorkbenchStyle.muted-text; vertical-alignment: top; }
@@ -1958,6 +1974,7 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            /* [custom] Remote Desktop (outgoing controller) card commented out for host-only Windows build.
             WorkbenchCard {
                 x: local-card.width + 16px; y: 0px; width: local-card.width; height: parent.height;
                 Text { x: 16px; y: 14px; width: parent.width - 32px; height: 24px; overflow: elide; text: UiStrings.remote-desktop; font-size: 16px; font-weight: 600; color: WorkbenchStyle.text; }
@@ -2042,9 +2059,11 @@ export component MainWindow inherits Window {
                     clicked => { root.submit-connection(); }
                 }
             }
+            */
         }
 
         // Recent connections: previews, presence badges, and separate primary/overflow actions.
+        /* [custom] Recent connections panel commented out for host-only Windows build.
         recent-panel := TouchArea {
             y: 254px;
             height: parent.height - self.y;
@@ -2415,6 +2434,7 @@ export component MainWindow inherits Window {
                 }
             }
         }
+        */
 
         }
         gallery := GalleryView {
@@ -2538,6 +2558,7 @@ export component MainWindow inherits Window {
                     font-size: 11px;
                     vertical-alignment: center;
                 }
+                /* [custom] Official update badge in status bar commented out.
                 if root.update-available && (status-bar.show-version || root.update-download-state != UpdateDownloadState.idle): VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 0;
@@ -2581,6 +2602,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+                */
                 if status-bar.show-version: Text {
                     text: root.current-version;
                     horizontal-stretch: 0;
@@ -2610,7 +2632,9 @@ export component MainWindow inherits Window {
 
     // Shared device details sit outside the clipped recent list and wall rail,
     // below the modal layer (z >= 39).
-    if (root.gallery-mode ? gallery.hovered-device.id != "" : root.recent-tooltip-visible && recent-panel.card-hovered)
+    // [custom] recent-panel commented out; keep tooltip active only for gallery-mode.
+    // if (root.gallery-mode ? gallery.hovered-device.id != "" : root.recent-tooltip-visible && recent-panel.card-hovered)
+    if (root.gallery-mode && gallery.hovered-device.id != "")
         && !root.connection-dialog-open && !root.lan-open: device-tip := DetailPopup {
         private property <RecentConnection> recent: root.recent-connections[root.recent-tooltip-index];
         private property <bool> incoming: !root.gallery-mode && self.recent.incoming;
@@ -2623,11 +2647,13 @@ export component MainWindow inherits Window {
         private property <bool> has-host-name: self.host-name != "" && self.host-name != self.device-name;
         private property <color> status-color: self.online ? WorkbenchStyle.success : WorkbenchStyle.muted;
         private property <length> label-width: max(tooltip-id.label-text-width, tooltip-detail-label.preferred-width);
-        private property <length> pointer-x: root.gallery-mode ? gallery.x + gallery.device-tooltip-x : recent-panel.x + recent-panel.mouse-x;
-        private property <length> pointer-y: root.gallery-mode ? gallery.y + gallery.device-tooltip-y : recent-panel.y + recent-panel.mouse-y;
+        // [custom] private property <length> pointer-x: root.gallery-mode ? gallery.x + gallery.device-tooltip-x : recent-panel.x + recent-panel.mouse-x;
+        // [custom] private property <length> pointer-y: root.gallery-mode ? gallery.y + gallery.device-tooltip-y : recent-panel.y + recent-panel.mouse-y;
+        private property <length> pointer-x: gallery.x + gallery.device-tooltip-x;
+        private property <length> pointer-y: gallery.y + gallery.device-tooltip-y;
         // Keep the whole row of recent connection buttons clear, even for the last card at the window edge.
-        private property <length> bottom-limit: root.gallery-mode ? parent.height - 8px
-            : recent-panel.y + recent-panel.cards-top + root.recent-preview-height - 4px;
+        // [custom] private property <length> bottom-limit: root.gallery-mode ? parent.height - 8px : recent-panel.y + recent-panel.cards-top + root.recent-preview-height - 4px;
+        private property <length> bottom-limit: parent.height - 8px;
         // Follow the pointer with a gap; change sides only when space runs out.
         x: clamp(self.pointer-x + self.width + 12px <= parent.width - 8px
                  ? self.pointer-x + 12px : self.pointer-x - self.width - 12px,
@@ -2756,9 +2782,11 @@ export component MainWindow inherits Window {
     if !root.gallery-mode && root.menu-open: FlatSurface {
         x: menu-button.x + menu-button.width - self.width;
         y: menu-button.y + menu-button.height + 6px;
-        width: max(128px, max(menu-feedback-label.preferred-width, menu-settings-label.preferred-width,
-                   menu-about-label.preferred-width, menu-messages-label.preferred-width
-                   + (root.announcement-unread > 0 ? menu-message-badge.width + 8px : 0px)) + 28px);
+        // [custom] menu-messages and menu-feedback commented out.
+        // width: max(128px, max(menu-feedback-label.preferred-width, menu-settings-label.preferred-width,
+        //            menu-about-label.preferred-width, menu-messages-label.preferred-width
+        //            + (root.announcement-unread > 0 ? menu-message-badge.width + 8px : 0px)) + 28px);
+        width: max(128px, max(menu-settings-label.preferred-width, menu-about-label.preferred-width) + 28px);
         height: application-menu-content.preferred-height;
         background: WorkbenchStyle.surface;
         outline-color: UiSurface.edge;
@@ -2792,6 +2820,7 @@ export component MainWindow inherits Window {
                     clicked => { root.menu-open = false; root.settings-open = true; }
                 }
             }
+            /* [custom] Official announcements menu entry commented out.
             Rectangle {
                 height: 7px;
                 SurfaceSeparator {
@@ -2841,6 +2870,7 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            */
             Rectangle {
                 height: 7px;
                 SurfaceSeparator {
@@ -2872,6 +2902,7 @@ export component MainWindow inherits Window {
                     clicked => { root.menu-open = false; root.about-open = true; }
                 }
             }
+            /* [custom] Official feedback menu entry commented out.
             Rectangle {
                 height: 7px;
                 SurfaceSeparator {
@@ -2900,6 +2931,7 @@ export component MainWindow inherits Window {
                     clicked => { root.menu-open = false; root.feedback-open = true; }
                 }
             }
+            */
         }
     }
 
@@ -3698,6 +3730,7 @@ export component MainWindow inherits Window {
                 width: parent.width - 2 * settings-dialog.content-inset; height: 27px;
                 text: UiStrings.settings; font-size: 20px; font-weight: 600; color: UiTheme.primary-text(#22324a);
             }
+            /* [custom] DeskHub settings tab bar commented out for host-only Windows build.
             // Match the compact connection-mode switch, centered in the tab row.
             FlatSurface {
                 x: settings-dialog.content-inset; y: 62px;
@@ -3728,11 +3761,15 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            */
             if root.settings-tab == 0: settings-scroll := ScrollView {
-                x: settings-dialog.content-inset; y: 108px;
+                // [custom] Shift scroll area up since settings tab bar is commented out.
+                // x: settings-dialog.content-inset; y: 108px;
+                x: settings-dialog.content-inset; y: 62px;
                 width: parent.width - 2 * settings-dialog.content-inset
                     + settings-dialog.scrollbar-gutter;
-                height: max(0px, parent.height - 174px - settings-dialog.error-space);
+                // height: max(0px, parent.height - 174px - settings-dialog.error-space);
+                height: max(0px, parent.height - 128px - settings-dialog.error-space);
                 content-width: self.visible-width;
                 content-height: settings-content.preferred-height;
                 content-y <=> root.settings-scroll-y;
@@ -4355,6 +4392,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+                /* [custom] Official sponsor banners and sponsorship links commented out.
                 if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
                     active: root.window-active;
                     open-link(url) => { root.open-about-link(url); }
@@ -4364,6 +4402,7 @@ export component MainWindow inherits Window {
                     open-kofi => { root.open-kofi-sponsor(); }
                     open-github => { root.open-github-sponsor(); }
                 }
+                */
                 HorizontalLayout {
                     alignment: end;
                     SettingsButton {
@@ -4452,6 +4491,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    /* [custom] Official update summary and sponsor sections in About dialog commented out.
                     if root.update-available: FlatSurface {
                         height: update-summary.preferred-height + 24px;
                         background: WorkbenchStyle.field-surface;
@@ -4504,6 +4544,7 @@ export component MainWindow inherits Window {
                         open-kofi => { root.open-kofi-sponsor(); }
                         open-github => { root.open-github-sponsor(); }
                     }
+                    */
                     VerticalLayout {
                         spacing: 5px;
                         Text { text: UiStrings.copyright; color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap; }
@@ -4556,6 +4597,7 @@ export component MainWindow inherits Window {
                 }
                 HorizontalLayout {
                     alignment: end; spacing: 8px;
+                    /* [custom] Official update check buttons commented out.
                     if root.update-available: WorkbenchButton {
                         width: max(80px, about-update-button-metrics.preferred-width + 24px);
                         height: 32px;
@@ -4573,6 +4615,7 @@ export component MainWindow inherits Window {
                         clicked => { root.check-for-updates(); }
                         check-button-metrics := Text { visible: false; text: UiStrings.check-for-updates; font-size: 12px; }
                     }
+                    */
                     SettingsButton { width: 80px; primary: true; text: UiStrings.ok; clicked => { root.about-open = false; } }
                 }
             }
@@ -4684,11 +4727,13 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                /* [custom] Official sponsorship section in update modal commented out.
                 SponsorshipSection {
                     open-afdian => { root.open-afdian-sponsor(); }
                     open-kofi => { root.open-kofi-sponsor(); }
                     open-github => { root.open-github-sponsor(); }
                 }
+                */
 
                 VerticalLayout {
                     vertical-stretch: 0;

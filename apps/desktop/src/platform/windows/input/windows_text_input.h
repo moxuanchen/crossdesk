@@ -41,6 +41,10 @@ inline bool BuildWindowsTextInputs(const std::string& text,
       input.ki.wVk = character == L'\t' ? VK_TAB : VK_RETURN;
       if (character == L'\r' && index + 1 < characters.size() &&
           characters[index + 1] == L'\n') ++index;
+    } else if (character == L' ') {
+      // Send standard VK_SPACE so Windows lock-screen / secure-desktop password
+      // fields accept space characters reliably alongside automatic unlock.
+      input.ki.wVk = VK_SPACE;
     } else {
       input.ki.wScan = static_cast<WORD>(character);
       input.ki.dwFlags = KEYEVENTF_UNICODE;

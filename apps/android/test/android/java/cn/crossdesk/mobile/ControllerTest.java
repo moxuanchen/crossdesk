@@ -78,6 +78,16 @@ public class ControllerTest {
         assertEquals(0, KeyMap.ascii('中'));
     }
 
+    @Test public void lockScreenPasswordsAllowSpacesAndPreserveWhitespace() {
+        assertTrue(RecentConnections.validUnlockPassword("pass word", false));
+        assertTrue(RecentConnections.validUnlockPassword(" leading", false));
+        assertTrue(RecentConnections.validUnlockPassword("trailing ", false));
+        assertTrue(RecentConnections.validUnlockPassword("   ", false));
+        assertFalse(RecentConnections.validUnlockPassword("", false));
+        assertTrue(RecentConnections.validUnlockPassword("", true));
+        assertFalse(RecentConnections.validUnlockPassword(" ", true));
+    }
+
     @Test public void credentialsRemainEncryptedAndServerScoped() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         SecretStore store = new SecretStore(context);

@@ -1,9 +1,10 @@
 name: CLI native builds and npm packages
 
 on:
-  push:
-    branches: ["**"]
-    tags-ignore: ["cli-v*", "mcp-v*"]
+  # [custom] Disabled automatic CLI build on push.
+  # push:
+  #   branches: ["**"]
+  #   tags-ignore: ["cli-v*", "mcp-v*"]
   pull_request:
   workflow_dispatch:
   workflow_call:

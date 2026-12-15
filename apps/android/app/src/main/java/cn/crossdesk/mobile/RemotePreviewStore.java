@@ -45,16 +45,17 @@ final class RemotePreviewStore {
         this.directory=directory;this.options=options;this.index=index;
         for(String key:index.getStringSet("files",Collections.emptySet()))if(key.matches("[a-f0-9]{64}"))files.add(key);
     }
-    boolean enabled(){return options.getBoolean("networkConsent",false)&&options.getBoolean(OPTION,false);}
+    private boolean hasConsent(){return options.getBoolean("ipDirectOnly",true)||options.getBoolean("networkConsent",false);}
+    boolean enabled(){return hasConsent()&&options.getBoolean(OPTION,false);}
     void addListener(Runnable listener){listeners.add(listener);}
     void removeListener(Runnable listener){listeners.remove(listener);}
     private void changed(){main.post(()->{for(Runnable listener:listeners)listener.run();});}
     synchronized void enforceConsent(){
-        if(!options.getBoolean("networkConsent",false))options.edit().putBoolean(OPTION,false).apply();
+        if(!hasConsent())options.edit().putBoolean(OPTION,false).apply();
         if(!enabled()&&!cleaning)clear();
     }
     void setEnabled(boolean enabled){
-        options.edit().putBoolean(OPTION,enabled&&options.getBoolean("networkConsent",false)).apply();
+        options.edit().putBoolean(OPTION,enabled&&hasConsent()).apply();
         if(!enabled())clear();else changed();
     }
     synchronized Capture begin(String server,String id){

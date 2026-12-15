@@ -162,6 +162,7 @@ class ConfigCenter {
   int SetPortableServicePromptSuppressed(bool suppressed);
   int SetLastPresentedRelease(const std::string& version);
   int SetUpdatePreferences(bool download, bool install);
+  int SetAutoUpdateCheck(bool enabled);
   int SetFileTransferSavePath(const std::string& path);
 
   // read config
@@ -227,6 +228,7 @@ class ConfigCenter {
   std::string GetLastPresentedRelease() const;
   bool AutoDownloadUpdates() const { return auto_download_updates_; }
   bool AutoInstallUpdates() const { return auto_install_updates_; }
+  bool IsAutoUpdateCheckEnabled() const { return auto_update_check_; }
   std::string GetFileTransferSavePath() const;
 
   int Load(LoadMode mode = LoadMode::RepairFile);
@@ -256,9 +258,11 @@ class ConfigCenter {
 
   LANGUAGE language_ = LANGUAGE::SYSTEM;
   std::atomic<ThemePreference> theme_preference_{ThemePreference::system};
-  CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
+  // [upstream default] CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DEVICE_ID;
+  CONNECTION_MODE connection_mode_ = CONNECTION_MODE::DIRECT_IP;
   bool enable_ip_direct_ = true;
-  std::atomic<bool> ip_direct_only_{false};
+  // [upstream default] std::atomic<bool> ip_direct_only_{false};
+  std::atomic<bool> ip_direct_only_{true};
   std::atomic<bool> desktop_realtime_rate_control_{true};
   VIDEO_ENCODE_FORMAT video_encode_format_ = VIDEO_ENCODE_FORMAT::H265;
   TURN_MODE turn_mode_ = TURN_MODE::AUTO_UDP_TCP;
@@ -279,7 +283,8 @@ class ConfigCenter {
   bool enable_self_hosted_ = false;
   bool enable_autostart_ = false;
   bool enable_daemon_ = false;
-  std::atomic<bool> enable_privacy_screen_{false};
+  // [upstream default] std::atomic<bool> enable_privacy_screen_{false};
+  std::atomic<bool> enable_privacy_screen_{true};
   std::atomic<bool> privacy_local_unlock_allowed_{true};
 #if defined(_WIN32) || defined(__APPLE__)
   std::atomic<PrivacyScreenMode> privacy_screen_mode_{kDefaultPrivacyScreenMode};
@@ -292,7 +297,8 @@ class ConfigCenter {
 #ifdef _WIN32
   std::atomic<bool> capture_all_audio_outputs_{false};
 #endif
-  std::atomic<bool> lock_on_disconnect_{false};
+  // [upstream default] std::atomic<bool> lock_on_disconnect_{false};
+  std::atomic<bool> lock_on_disconnect_{true};
   std::atomic<KeepAwakeMode> keep_awake_{KeepAwakeMode::off};
   std::atomic<bool> trusted_devices_only_{false};
   std::atomic<bool> save_remote_previews_{true};
@@ -308,7 +314,9 @@ class ConfigCenter {
   std::map<std::string, int> device_wheel_sensitivity_;
   bool portable_service_prompt_suppressed_ = false;
   std::string last_presented_release_;
-  static constexpr bool kDefaultAutoDownloadUpdates = true;
+  // [upstream default] static constexpr bool kDefaultAutoDownloadUpdates = true;
+  static constexpr bool kDefaultAutoDownloadUpdates = false;
+  bool auto_update_check_ = false;
   bool auto_download_updates_ = kDefaultAutoDownloadUpdates;
   bool auto_install_updates_ = false;
   std::string file_transfer_save_path_ = "";

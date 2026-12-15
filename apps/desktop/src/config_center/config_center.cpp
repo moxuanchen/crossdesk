@@ -188,10 +188,12 @@ int ConfigCenter::Load(LoadMode mode) {
   theme_preference_ = ParseThemePreference(ini_->GetValue(section_, "theme", "system"));
 
   enable_ip_direct_ = ini_->GetBoolValue(section_, "enable_ip_direct", true);
-  ip_direct_only_ = ini_->GetBoolValue(section_, "ip_direct_only", false);
+  // [upstream default] ip_direct_only_ = ini_->GetBoolValue(section_, "ip_direct_only", false);
+  ip_direct_only_ = ini_->GetBoolValue(section_, "ip_direct_only", true);
   connection_mode_ =
       enable_ip_direct_ &&
-              std::strcmp(ini_->GetValue(section_, "connection_mode", "id"), "ip") == 0
+              // [upstream default] std::strcmp(ini_->GetValue(section_, "connection_mode", "id"), "ip") == 0
+              std::strcmp(ini_->GetValue(section_, "connection_mode", "ip"), "ip") == 0
           ? CONNECTION_MODE::DIRECT_IP
           : CONNECTION_MODE::DEVICE_ID;
 
@@ -328,8 +330,9 @@ int ConfigCenter::Load(LoadMode mode) {
   enable_autostart_ =
       ini_->GetBoolValue(section_, "enable_autostart", enable_autostart_);
   enable_daemon_ = ini_->GetBoolValue(section_, "enable_daemon", enable_daemon_);
+  // [upstream default] enable_privacy_screen_.store(ini_->GetBoolValue(section_, "enable_privacy_screen", false));
   enable_privacy_screen_.store(
-      ini_->GetBoolValue(section_, "enable_privacy_screen", false));
+      ini_->GetBoolValue(section_, "enable_privacy_screen", true));
   privacy_local_unlock_allowed_.store(
       ini_->GetBoolValue(section_, "privacy_local_unlock_allowed", true));
 #ifdef __APPLE__
@@ -339,9 +342,12 @@ int ConfigCenter::Load(LoadMode mode) {
 #if defined(_WIN32) || defined(__APPLE__)
   // Older versions allowed both switches to be set. Display-off took precedence.
   // Preserve the saved mode even if it is unavailable on this architecture.
-  // Switching to physical display-off requires the user's explicit selection.
-  auto privacy_mode = kPrivacyScreenModes[0];
-  if (ini_->GetBoolValue(section_, "privacy_display_off", false))
+  // [upstream default] auto privacy_mode = kPrivacyScreenModes[0];
+  const bool has_saved_privacy_mode =
+      ini_->GetValue(section_, "privacy_display_off", nullptr) != nullptr ||
+      ini_->GetValue(section_, "privacy_black_screen", nullptr) != nullptr;
+  auto privacy_mode = has_saved_privacy_mode ? kPrivacyScreenModes[0] : kDefaultPrivacyScreenMode;
+  if (ini_->GetBoolValue(section_, "privacy_display_off", !has_saved_privacy_mode))
     privacy_mode = PrivacyScreenMode::display_off;
   else if (ini_->GetBoolValue(section_, "privacy_black_screen", false))
     privacy_mode = PrivacyScreenMode::black;
@@ -354,8 +360,9 @@ int ConfigCenter::Load(LoadMode mode) {
 #ifdef _WIN32
   capture_all_audio_outputs_.store(ini_->GetBoolValue(section_, "capture_all_audio_outputs", false));
 #endif
+  // [upstream default] lock_on_disconnect_.store(ini_->GetBoolValue(section_, "lock_on_disconnect", false));
   lock_on_disconnect_.store(
-      ini_->GetBoolValue(section_, "lock_on_disconnect", false));
+      ini_->GetBoolValue(section_, "lock_on_disconnect", true));
   keep_awake_ = ParseKeepAwakeMode(ini_->GetValue(section_, "keep_awake", "off"))
                     .value_or(KeepAwakeMode::off);
   trusted_devices_only_.store(
@@ -408,6 +415,7 @@ int ConfigCenter::Load(LoadMode mode) {
   last_presented_release_ = ini_->GetValue(
       section_, "last_presented_release",
       ini_->GetValue(section_, "sponsorship_prompt_dismissed_version", ""));
+  auto_update_check_ = ini_->GetBoolValue(section_, "auto_update_check", false);
   auto_download_updates_ = ini_->GetBoolValue(
       section_, "auto_download_updates", kDefaultAutoDownloadUpdates);
   auto_install_updates_ = ini_->GetBoolValue(section_, "auto_install_updates", false);
@@ -552,6 +560,7 @@ int ConfigCenter::Save() {
                     portable_service_prompt_suppressed_);
   ini_->SetValue(section_, "last_presented_release",
                 last_presented_release_.c_str());
+  ini_->SetBoolValue(section_, "auto_update_check", auto_update_check_);
   ini_->SetBoolValue(section_, "auto_download_updates", auto_download_updates_);
   ini_->SetBoolValue(section_, "auto_install_updates", auto_install_updates_);
 
@@ -614,12 +623,14 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
       host.GetLongValue(section_, "shared_identity_config_version", 0) != 1) return -1;
   // Only bootstrap may import the policy. Ordinary asynchronous config
   // snapshots cannot re-enable ID behind the separate policy handshake.
+  // [upstream default] ? host.GetBoolValue(section_, "ip_direct_only", false) : IsIpDirectOnly();
   const bool ip_only = import_ip_policy
-      ? host.GetBoolValue(section_, "ip_direct_only", false) : IsIpDirectOnly();
+      ? host.GetBoolValue(section_, "ip_direct_only", true) : IsIpDirectOnly();
   // Older hosts hardcoded enable_ip_direct=false for their headless copy.
+  // [upstream default] ? host.GetBoolValue(section_, "enable_ip_direct", false) : enable_ip_direct_;
   const bool enable_ip = (import_ip_policy || apply_lan_availability) &&
       host.GetBoolValue(section_, "shared_lan_policy", false)
-      ? host.GetBoolValue(section_, "enable_ip_direct", false) : enable_ip_direct_;
+      ? host.GetBoolValue(section_, "enable_ip_direct", true) : enable_ip_direct_;
   const bool self_hosted = host.GetBoolValue(section_, "enable_self_hosted", false);
   const auto proxy = ReadProxy(host, section_);
   if (!ValidProxySettings(proxy)) return -1;
@@ -1367,6 +1378,14 @@ int ConfigCenter::SetUpdatePreferences(bool download, bool install) {
     return -1;
   auto_download_updates_ = download;
   auto_install_updates_ = install;
+  return 0;
+}
+
+int ConfigCenter::SetAutoUpdateCheck(bool enabled) {
+  if (auto_update_check_ == enabled) return 0;
+  if (StoreValues({{"auto_update_check", enabled ? "true" : "false"}}) != 0)
+    return -1;
+  auto_update_check_ = enabled;
   return 0;
 }
 

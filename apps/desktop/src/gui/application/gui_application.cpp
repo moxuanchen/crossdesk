@@ -2252,9 +2252,11 @@ void GuiApplication::InitializeUi() {
     LOG_WARN("Could not install the window keyboard message hook");
   }
 #endif
-  const auto last_presented = config_center_->GetLastPresentedRelease();
-  ui_->main->set_release_welcome_pending(
-      last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
+  // [custom] Disable first-launch official release welcome / sponsor modal.
+  // const auto last_presented = config_center_->GetLastPresentedRelease();
+  // ui_->main->set_release_welcome_pending(
+  //     last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
+  ui_->main->set_release_welcome_pending(false);
 #if defined(__APPLE__)
   SetMacStreamImmersiveFullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
   ui_->video_scheduler.Start([this](double queued_ms) {
@@ -2547,7 +2549,9 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_daemon_enabled(enable_daemon_);
   main->set_save_remote_previews(config_center_->IsSaveRemotePreviews());
 #if CROSSDESK_HAS_UPDATER
-  const bool updates_supported = updater_ && updater_->Supported();
+  // [upstream default] const bool updates_supported = updater_ && updater_->Supported();
+  const bool updates_supported =
+      config_center_->IsAutoUpdateCheckEnabled() && updater_ && updater_->Supported();
   main->set_auto_download_updates_supported(updates_supported);
   main->set_auto_install_updates_supported(updates_supported && updater::Controller::kSupportsIdleInstall);
   main->set_auto_download_updates(config_center_->AutoDownloadUpdates());
@@ -3220,7 +3224,11 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     const std::string link(url);
     if (link.starts_with("https://")) OpenUrl(link);
   });
-  main->on_open_website([this] { OpenUrl("https://crossdesk.cn"); });
+  main->on_open_website([this] {
+    // [custom] Official website link disabled.
+    // OpenUrl("https://crossdesk.cn");
+    (void)this;
+  });
   main->on_prepare_vb_cable([this] {
 #ifdef _WIN32
     std::lock_guard lock(incoming_microphone_mutex_);
@@ -3241,13 +3249,17 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   });
   main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
   main->on_open_afdian_sponsor([this] {
-    OpenUrl("https://afdian.com/a/kunkundi");
+    // [custom] Official sponsorship links disabled.
+    // OpenUrl("https://afdian.com/a/kunkundi");
+    (void)this;
   });
   main->on_open_github_sponsor([this] {
-    OpenUrl("https://github.com/sponsors/kunkundi");
+    // OpenUrl("https://github.com/sponsors/kunkundi");
+    (void)this;
   });
   main->on_open_kofi_sponsor([this] {
-    OpenUrl("https://ko-fi.com/kunkundi");
+    // OpenUrl("https://ko-fi.com/kunkundi");
+    (void)this;
   });
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);
@@ -3258,6 +3270,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     }
   });
   main->on_check_for_updates([this] {
+    if (!config_center_->IsAutoUpdateCheckEnabled()) return;
     update_checker_->RequestCheck();
     SyncMainWindow();
   });
@@ -4354,18 +4367,18 @@ void GuiApplication::Tick() {
   SyncGallery();
   SyncConnectionDialog();
   SyncPlatformDialogs();
-  // A background or obstructed launch must not consume the first presentation.
-  if (ui_->main->get_release_welcome_pending() &&
-      ui_->main->window().is_visible() &&
-      !ui_->main->window().is_minimized() &&
-      ui_->main->get_can_show_release_welcome() &&
-      !ui_->file_dialog_open && !HasActiveSession()) {
-    ui_->main->set_release_welcome_open(true);
-    ui_->main->set_release_welcome_pending(false);
-    if (config_center_->SetLastPresentedRelease(CROSSDESK_VERSION) != 0) {
-      LOG_WARN("Could not persist the displayed release version");
-    }
-  }
+  // [custom] Disable official release welcome / sponsor popup.
+  // if (ui_->main->get_release_welcome_pending() &&
+  //     ui_->main->window().is_visible() &&
+  //     !ui_->main->window().is_minimized() &&
+  //     ui_->main->get_can_show_release_welcome() &&
+  //     !ui_->file_dialog_open && !HasActiveSession()) {
+  //   ui_->main->set_release_welcome_open(true);
+  //   ui_->main->set_release_welcome_pending(false);
+  //   if (config_center_->SetLastPresentedRelease(CROSSDESK_VERSION) != 0) {
+  //     LOG_WARN("Could not persist the displayed release version");
+  //   }
+  // }
   SyncStreamWindows();
   SyncSessionVideoStats();
   UpdateVideoFrameScheduler();
@@ -4420,6 +4433,8 @@ bool GuiApplication::IdleForUpdate() {
 #endif
 
 void GuiApplication::PollUpdateCheck() {
+  // [custom] Gate official update checks behind config switch (default off).
+  if (!config_center_->IsAutoUpdateCheckEnabled()) return;
   const bool checked = update_checker_->Poll();
 #if CROSSDESK_HAS_UPDATER
   if (updater_) {

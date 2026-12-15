@@ -1,16 +1,17 @@
 name: Build and Release
 
 on:
-  push:
-    branches:
-      - "**"
-      - "!ci/linux-build-image"
-    tags:
-      - "*"
-      - "!ios-v*"
-      - "!android-v*"
-      - "!cli-v*"
-      - "!mcp-v*"
+  # [custom] Disabled automatic multi-platform build on push; use build-custom.yml instead.
+  # push:
+  #   branches:
+  #     - "**"
+  #     - "!ci/linux-build-image"
+  #   tags:
+  #     - "*"
+  #     - "!ios-v*"
+  #     - "!android-v*"
+  #     - "!cli-v*"
+  #     - "!mcp-v*"
   workflow_dispatch:
     inputs:
       desktop_version:

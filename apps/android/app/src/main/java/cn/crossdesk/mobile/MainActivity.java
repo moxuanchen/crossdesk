@@ -64,6 +64,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab";
+    // [custom] Switchable IP-direct-only mode (default on) & official update checks (default off).
+    private static final String IP_DIRECT_ONLY = "ipDirectOnly";
+    private static final String OFFICIAL_UPDATES_ENABLED = "officialUpdatesEnabled";
+    boolean isIpDirectOnly() { return preferences != null && preferences.getBoolean(IP_DIRECT_ONLY, true); }
+    boolean isOfficialUpdatesEnabled() { return preferences != null && preferences.getBoolean(OFFICIAL_UPDATES_ENABLED, false); }
     private SharedPreferences preferences;
     private ThemeMode.Choice themeMode;
     private String settingsDeviceId;
@@ -433,14 +438,20 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(!preferences.getBoolean("networkConsent",false))consent(this::renderSignaling);
             else if(signalState==1)toast(L10n.tr("已连接 ")+serverKey());
             else {stopSignaling();ensureSignaling();}
-        });renderSignaling();toolbar.addView(signalBadge,ui.size(-2,34));toolbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        });renderSignaling();
+        if (isIpDirectOnly()) signalBadge.setVisibility(View.GONE);
+        toolbar.addView(signalBadge,ui.size(-2,34));toolbar.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        /* [custom] Official announcements toolbar button commented out.
         FrameLayout announcementButton=(FrameLayout)ui.iconButton("envelope",L10n.tr("通知公告"),this::announcements);announcementButton.setClipChildren(false);toolbar.setClipChildren(false);toolbar.setClipToPadding(false);
         announcementBadge=text("",10,true);announcementBadge.setTextColor(Color.WHITE);announcementBadge.setGravity(Gravity.CENTER);announcementBadge.setMinWidth(dp(16));announcementBadge.setPadding(dp(4),0,dp(4),0);announcementBadge.setBackground(ui.background(DANGER_FILL,12));announcementBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         FrameLayout.LayoutParams badgePosition=new FrameLayout.LayoutParams(-2,dp(16),Gravity.TOP|Gravity.END);badgePosition.topMargin=-dp(3);badgePosition.setMarginEnd(-dp(5));announcementButton.addView(announcementBadge,badgePosition);renderAnnouncements();
         toolbar.addView(announcementButton,ui.size(40,40));View spacer=new View(this);toolbar.addView(spacer,ui.size(12,1));
+        */
         FrameLayout settingsButton=(FrameLayout)ui.iconButton("settings",L10n.tr("设置"),this::settings);settingsButton.setClipChildren(false);settingsUpdateButton=settingsButton;
+        /* [custom] Official update badge dot on settings button commented out.
         TextView updateBadge=text("!",10,true);updateBadge.setTextColor(Color.WHITE);updateBadge.setGravity(Gravity.CENTER);updateBadge.setIncludeFontPadding(false);updateBadge.setBackground(ui.background(DANGER_FILL,8));updateBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);settingsUpdateDot=updateBadge;
         FrameLayout.LayoutParams updatePosition=new FrameLayout.LayoutParams(dp(16),dp(16),Gravity.TOP|Gravity.END);updatePosition.topMargin=-dp(3);updatePosition.setMarginEnd(-dp(5));settingsButton.addView(settingsUpdateDot,updatePosition);
+        */
         toolbar.addView(settingsButton,ui.size(40,40));renderAppUpdates();
         HomeLayout layout=new HomeLayout(ui);root.addView(layout,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=layout.panels;
         LinearLayout connection=column();connection.setPadding(dp(18),dp(18),dp(18),dp(18));content.addView(ui.shadowCard(connection,20));
@@ -461,16 +472,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         connection.addView(connectionHeader, ui.size(-1, -2));
         ui.gap(connection, 12);
         LinearLayout entry=row();connection.addView(entry,ui.size(-1,54));
-        remote=field(L10n.tr("设备 ID、IP 或域名"), InputType.TYPE_CLASS_TEXT
+        remote=field(L10n.tr(isIpDirectOnly() ? "IP 或域名（默认端口 52888）" : "设备 ID、IP 或域名"), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         remote.setImeOptions(remote.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
         remote.setTextSize(20);remote.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
         if(!ui.dark)remote.setOnFocusChangeListener((view,focused)->{GradientDrawable shape=ui.background(ui.background,12);shape.setStroke(dp(focused?2:1),focused?ui.blue:ui.line);remote.setBackground(shape);});
-        remote.setText(formatId(preferences.getString("lastRemote","")));
+        remote.setText(isIpDirectOnly() ? preferences.getString("lastRemote","") : formatId(preferences.getString("lastRemote","")));
         entry.addView(remote,new LinearLayout.LayoutParams(0,-1,1));
         TextView connect=ui.primary(L10n.tr("连接"),()->promptConnection(id()));connect.setContentDescription(L10n.tr("连接"));LinearLayout.LayoutParams buttonParams=ui.size(96,54);buttonParams.leftMargin=dp(10);entry.addView(connect,buttonParams);
         Runnable update=()->{connect.setEnabled(!id().isEmpty());connect.setAlpha(id().isEmpty()?.45f:1);};update.run();
-        remote.addTextChangedListener(new TextWatcher(){boolean editing;public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable value){if(editing)return;String formatted=formatId(value.toString());if(!formatted.equals(value.toString())){editing=true;int cursor=remote.getSelectionStart(),digits=value.subSequence(0,Math.max(0,cursor)).toString().replaceAll("[^0-9]","").length();remote.setText(formatted);remote.setSelection(Math.min(formatted.length(),digits+Math.max(0,digits-1)/3));editing=false;}}});
+        remote.addTextChangedListener(new TextWatcher(){boolean editing;public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable value){if(editing||isIpDirectOnly())return;String formatted=formatId(value.toString());if(!formatted.equals(value.toString())){editing=true;int cursor=remote.getSelectionStart(),digits=value.subSequence(0,Math.max(0,cursor)).toString().replaceAll("[^0-9]","").length();remote.setText(formatted);remote.setSelection(Math.min(formatted.length(),digits+Math.max(0,digits-1)/3));editing=false;}}});
         int panelInset = dp(16);
         int scrollGutter = dp(8);
         LinearLayout recent = column();
@@ -642,10 +653,21 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         fields.setPadding(dp(22), dp(12), dp(22), dp(4));
         fields.addView(text(RecentConnections.displayName(item) + " · " + id, 13, false));
         ui.gap(fields, 12);
+        LinearLayout passwordRow = row();
+        ui.card(passwordRow, 10);
+        // [custom] Disable IME suggestions & allow visibility toggle so space characters in Windows lock passwords are preserved and verifiable.
         EditText password = field(lock ? L10n.tr("Windows 账号密码") : L10n.tr("访问密码"),
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        password.setBackgroundColor(Color.TRANSPARENT);
         password.setSaveEnabled(false);
-        fields.addView(password, ui.size(-1, 48));
+        passwordRow.addView(password, new LinearLayout.LayoutParams(0, dp(48), 1));
+        View eye = ui.iconButton("eye", L10n.tr("显示密码"), () -> {
+            boolean hidden = password.getTransformationMethod() != null;
+            password.setTransformationMethod(hidden ? null : PasswordTransformationMethod.getInstance());
+            password.setSelection(password.length());
+        });
+        passwordRow.addView(eye, ui.size(44, 44));
+        fields.addView(passwordRow, ui.size(-1, -2));
         CheckBox blank = blankAccountOption(password);
         if (lock && "windows".equals(item.optString("platform"))) fields.addView(blank);
         ui.gap(fields, 8);
@@ -748,7 +770,20 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();
-        final String target = id.matches("[0-9]{9}") ? id : NativeSession.directEndpoint(id);
+        final String target;
+        if (isIpDirectOnly()) {
+            if (id.matches("[0-9]{9}")) {
+                remote.setError(L10n.tr("当前为仅 IP 直连模式，请输入 IP 或域名"));
+                remote.requestFocus();
+                return;
+            }
+            target = NativeSession.directEndpoint(id);
+            if (target.isEmpty()) { remote.setError(L10n.tr("请输入有效的 IP 地址或域名")); remote.requestFocus(); return; }
+            if (!target.equals(id())) remote.setText(target);
+            connectOrPrompt(target, viewOnly);
+            return;
+        }
+        target = id.matches("[0-9]{9}") ? id : NativeSession.directEndpoint(id);
         if (target.isEmpty()) { remote.setError(L10n.tr("请输入设备 ID、IP 或域名")); remote.requestFocus(); return; }
         if (!target.equals(id())) remote.setText(formatId(target));
         if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target, viewOnly));return;}connectOrPrompt(target, viewOnly);
@@ -764,7 +799,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void consent(Runnable accepted){
         if(privacyDialog!=null&&privacyDialog.isShowing())return;
         Dialog dialog=new PrivacyConsentDialog(this,ui,()->{
-            preferences.edit().putBoolean("networkConsent",true).apply();appUpdates.setEnabled(foreground);renderSignaling();ensureSignaling();accepted.run();
+            preferences.edit().putBoolean("networkConsent",true).apply();appUpdates.setEnabled(isOfficialUpdatesEnabled()&&foreground);renderSignaling();ensureSignaling();accepted.run();
         });
         privacyDialog=dialog;dialog.setOnDismissListener(d->{if(privacyDialog==dialog)privacyDialog=null;});dialog.show();
     }
@@ -1112,26 +1147,51 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         preferenceSwitch(hardwareKeys, L10n.tr("Alt+Caps Lock → 远端 Alt+Tab"), ALT_CAPS_AS_ALT_TAB, false, physicalKeyboard::setAltCapsAsAltTab);
         footer(content, L10n.tr("仅在前台远控时替代应用收到的实体按键，不拦截系统保留键。本机 Caps Lock 状态仍可能改变。"));
         ui.gap(content, 12);
-        LinearLayout relay = section(content, "", MobileUi.SETTINGS_CARD_RADIUS);
-        preferenceSwitch(relay, L10n.tr("强制中继连接"), NativeSession.FORCE_RELAY_PREFERENCE, false, checked -> {});
+        // [custom] Switchable connection and official update preferences (IP-direct-only ON by default, official updates OFF by default).
+        LinearLayout connectionPolicy = section(content, L10n.tr("连接模式"), MobileUi.SETTINGS_CARD_RADIUS);
+        preferenceSwitch(connectionPolicy, L10n.tr("仅 IP 直连"), IP_DIRECT_ONLY, true, checked -> {
+            if (checked) stopSignaling();
+            else ensureSignaling();
+            settings(false);
+        });
+        ui.divider(connectionPolicy);
+        preferenceSwitch(connectionPolicy, L10n.tr("检查官方更新"), OFFICIAL_UPDATES_ENABLED, false, checked -> {
+            appUpdates.setEnabled(checked && hasNetworkConsent() && foreground);
+            if (!checked) resetRemoteVersionCheck();
+            renderAppUpdates();
+        });
         ui.gap(content, 12);
-        serverSettings(content, serverExpanded);
-        identitySummary=text("",12,false);identitySummary.setTextColor(ui.secondary);identitySummary.setGravity(Gravity.CENTER);identitySummary.setPadding(dp(16),dp(12),dp(16),0);identitySummary.setTextIsSelectable(true);content.addView(identitySummary);renderSignaling();
-        TextView accessHint = text(L10n.tr("本设备仅作为控制端使用，无访问密码"), 12, false);
-        accessHint.setTextColor(ui.secondary);
-        accessHint.setGravity(Gravity.CENTER);
-        accessHint.setPadding(dp(16), dp(4), dp(16), dp(16));
-        content.addView(accessHint);
+        if (!isIpDirectOnly()) {
+            LinearLayout relay = section(content, "", MobileUi.SETTINGS_CARD_RADIUS);
+            preferenceSwitch(relay, L10n.tr("强制中继连接"), NativeSession.FORCE_RELAY_PREFERENCE, false, checked -> {});
+            ui.gap(content, 12);
+            serverSettings(content, serverExpanded);
+            identitySummary=text("",12,false);identitySummary.setTextColor(ui.secondary);identitySummary.setGravity(Gravity.CENTER);identitySummary.setPadding(dp(16),dp(12),dp(16),0);identitySummary.setTextIsSelectable(true);content.addView(identitySummary);renderSignaling();
+            TextView accessHint = text(L10n.tr("本设备仅作为控制端使用，无访问密码"), 12, false);
+            accessHint.setTextColor(ui.secondary);
+            accessHint.setGravity(Gravity.CENTER);
+            accessHint.setPadding(dp(16), dp(4), dp(16), dp(16));
+            content.addView(accessHint);
+        } else {
+            identitySummary = null;
+        }
         LinearLayout trust=section(content,L10n.tr("本机配对信息"),MobileUi.SETTINGS_CARD_RADIUS);
         link(trust,L10n.tr("查看指纹"),"",this::showPairingInfo);ui.gap(content,28);
-        LinearLayout privacy=section(content,L10n.tr("隐私"),MobileUi.SETTINGS_CARD_RADIUS);link(privacy,L10n.tr("隐私与授权"),preferences.getBoolean("networkConsent",false)?L10n.tr("已授权"):L10n.tr("未授权"),this::privacyPage);ui.divider(privacy);
+        LinearLayout privacy=section(content,L10n.tr("隐私"),MobileUi.SETTINGS_CARD_RADIUS);
+        if (!isIpDirectOnly()) {
+            link(privacy,L10n.tr("隐私与授权"),preferences.getBoolean("networkConsent",false)?L10n.tr("已授权"):L10n.tr("未授权"),this::privacyPage);ui.divider(privacy);
+        }
         LinearLayout preview=row();preview.setPadding(dp(16),dp(10),dp(16),dp(10));preview.addView(text(L10n.tr("保存远程画面预览"),16,false),new LinearLayout.LayoutParams(0,-2,1));previewSwitch=new Switch(this);previewSwitch.setContentDescription(L10n.tr("保存远程画面预览"));preview.addView(previewSwitch);privacy.addView(preview);
         previewSwitch.setOnCheckedChangeListener((button,checked)->{if(updatingPreviewSwitch)return;if(checked){renderPreviews();confirmPreviewSaving();}else previews.setEnabled(false);});
         ui.divider(privacy);clearPreviewsButton=ui.action(L10n.tr("清除预览图"),ui.red,this::confirmClearPreviews);clearPreviewsButton.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);clearPreviewsButton.setTypeface(Typeface.DEFAULT);clearPreviewsButton.setPadding(dp(16),0,dp(16),0);privacy.addView(clearPreviewsButton,ui.size(-1,48));
         previewCleanupError=text("",12,false);previewCleanupError.setTextColor(ui.red);previewCleanupError.setPadding(dp(16),dp(8),dp(16),dp(12));privacy.addView(previewCleanupError);renderPreviews();
-        ui.gap(content,28);LinearLayout about=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);LinearLayout aboutLink=link(about,L10n.tr("关于"),L10n.tr("新版本"),this::about);aboutUpdateRow=aboutLink;
+        ui.gap(content,28);LinearLayout about=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);
+        LinearLayout aboutLink=link(about,L10n.tr("关于"),"",this::about);aboutUpdateRow=aboutLink;
+        /* [custom] Official update indicator on About row commented out.
         aboutUpdateLabel=(TextView)aboutLink.getChildAt(1);aboutUpdateLabel.setPadding(0,0,dp(8),0);
         aboutUpdateDot=updateDot();LinearLayout.LayoutParams dotPosition=new LinearLayout.LayoutParams(dp(8),dp(8));dotPosition.setMarginEnd(dp(8));aboutLink.addView(aboutUpdateDot,2,dotPosition);renderAppUpdates();
+        */
+        aboutUpdateLabel=null;aboutUpdateDot=null;renderAppUpdates();
     }
     private EditText serverField(LinearLayout parent, int id, String title, String hint, int inputType) {
         TextView label = text(title, 14, false);
@@ -1279,7 +1339,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void renderPreviews(){
         if(previews==null)return;
         if(!previews.enabled()||previews.cleaning)previewCapture=null;
-        if(previewSwitch!=null){updatingPreviewSwitch=true;previewSwitch.setChecked(previews.enabled());previewSwitch.setEnabled(preferences.getBoolean("networkConsent",false)&&!previews.cleaning);updatingPreviewSwitch=false;}
+        if(previewSwitch!=null){updatingPreviewSwitch=true;previewSwitch.setChecked(previews.enabled());previewSwitch.setEnabled(hasNetworkConsent()&&!previews.cleaning);updatingPreviewSwitch=false;}
         if(clearPreviewsButton!=null){clearPreviewsButton.setText(previews.cleaning?L10n.tr("正在清除…"):L10n.tr("清除预览图"));clearPreviewsButton.setEnabled(!previews.cleaning);}
         if(previewCleanupError!=null){previewCleanupError.setText(previews.cleanupError);previewCleanupError.setVisibility(previews.cleanupError.isEmpty()?View.GONE:View.VISIBLE);}
         for(Runnable card:previewCards)card.run();
@@ -1363,8 +1423,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException error){return "";}
     }
     View updateDot(){View dot=new View(this);dot.setBackground(ui.background(DANGER_FILL,4));dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return dot;}
-    boolean hasNetworkConsent(){return preferences.getBoolean("networkConsent",false);}
+    // [custom] In IP-direct-only mode, local sessions do not contact official servers,
+    // so bypass the official network consent gate for local features (unlock, clipboard, PiP).
+    boolean hasNetworkConsent(){return isIpDirectOnly() || preferences.getBoolean("networkConsent",false);}
     void checkAppUpdates(){
+        if (!isOfficialUpdatesEnabled()) return;
         if(hasNetworkConsent())appUpdates.checkNow();
         else consent(appUpdates::checkNow);
     }
@@ -1566,7 +1629,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });root.addView(paragraphs,new LinearLayout.LayoutParams(-1,0,1));
     }
     private void ensureSignaling(){
-        if(!foreground||!preferences.getBoolean("networkConsent",false))return;
+        if(isIpDirectOnly()||!foreground||!preferences.getBoolean("networkConsent",false))return;
         if(signaling!=null&&!signaling.isClosed()&&signalingServer.equals(serverKey())
                 && signaling.proxyRemoteSession == preferences.getBoolean(NativeSession.SESSION_PROXY_PREFERENCE, false)
                 && signaling.signalingProxy.equals(preferences.getString(NativeSession.PROXY_PREFERENCE, ""))) return;
@@ -1617,7 +1680,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (session.isViewOnly()) controls.showViewOnlyNotice();
         if(!canUsePictureInPicture())prepareBackgroundSession(true);
         if(videoSettings.supported&&videoSettings.requestId==0)updateVideoSettings(videoSettings.selection, 0);
-        if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.connected();
+        if(foreground&&isOfficialUpdatesEnabled()&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.connected();
     }
     @Override public void ended(String reason){
         if(session!=null)end(reason);
@@ -1657,7 +1720,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void cancelVideoSettingsTimeout(){if(videoSettingsTimeout!=null)mainHandler.removeCallbacks(videoSettingsTimeout);videoSettingsTimeout=null;}
     private void showRemoteUpdate(){
-        if(!ready||session==null||!foreground||pictureInPictureUi||isInPictureInPictureMode()||isFinishing()||!preferences.getBoolean("networkConsent",false))return;
+        if(!isOfficialUpdatesEnabled()||!ready||session==null||!foreground||pictureInPictureUi||isInPictureInPictureMode()||isFinishing()||!preferences.getBoolean("networkConsent",false))return;
         remoteUpdateDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("升级提示")).setMessage(L10n.tr(RemoteVersionCheck.NOTICE)).setPositiveButton(L10n.tr("知道了"),null).create();
         remoteUpdateDialog.setOnDismissListener(dialog->remoteUpdateDialog=null);
         remoteUpdateDialog.setCanceledOnTouchOutside(false);
@@ -1727,7 +1790,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(!videoSettings.supported)cancelVideoSettingsTimeout();
             if(controls!=null)controls.videoSettings(videoSettings);
             if(videoSettings.supported&&!wasSupported)updateVideoSettings(videoSettings.selection, 0);
-            if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.hostInfo(info);
+            if(foreground&&isOfficialUpdatesEnabled()&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.hostInfo(info);
         }
     }
     private void dismissWindowsUnlock() {
@@ -1745,11 +1808,22 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (video != null) video.releaseMouse();
         LinearLayout content = column();
         content.setPadding(dp(24), dp(12), dp(24), dp(4));
+        LinearLayout passwordRow = row();
+        ui.card(passwordRow, 10);
+        // [custom] Disable IME suggestions & allow visibility toggle so space characters in Windows lock passwords are preserved and verifiable.
         EditText password = field(L10n.tr("Windows 账号密码"),
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        password.setBackgroundColor(Color.TRANSPARENT);
         password.setSaveEnabled(false);
         password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        content.addView(password, ui.size(-1, 48));
+        passwordRow.addView(password, new LinearLayout.LayoutParams(0, dp(48), 1));
+        View eye = ui.iconButton("eye", L10n.tr("显示密码"), () -> {
+            boolean hidden = password.getTransformationMethod() != null;
+            password.setTransformationMethod(hidden ? null : PasswordTransformationMethod.getInstance());
+            password.setSelection(password.length());
+        });
+        passwordRow.addView(eye, ui.size(44, 44));
+        content.addView(passwordRow, ui.size(-1, -2));
         CheckBox blank = blankAccountOption(password);
         if (current.unlockAllowsBlank) content.addView(blank);
         blank.setChecked(current.hasBlankUnlockDraft());
@@ -1758,7 +1832,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             useDraft.setText(L10n.tr("确认使用已填写的密码解锁此 Windows 账号"));
             useDraft.setOnCheckedChangeListener((button, checked) -> {
                 if (checked) { blank.setChecked(false); password.setText(""); }
-                password.setVisibility(checked ? View.GONE : View.VISIBLE);
+                passwordRow.setVisibility(checked ? View.GONE : View.VISIBLE);
                 blank.setVisibility(checked ? View.GONE : View.VISIBLE);
             });
             useDraft.setChecked(true);
@@ -2106,7 +2180,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override protected void onResume(){super.onResume();resumed=true;verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
     @Override protected void onPause(){resumed=false;updateClipboardFocus();dismissWindowsUnlock();if(session!=null)session.setUnlockForeground(false);syncKeyboardCapture();releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
-    @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(hasNetworkConsent());if(!skipThemeConsent&&!hasNetworkConsent())consent(this::renderSignaling);skipThemeConsent=false;ensureSignaling();showConnectionMessage();}
+    @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(isOfficialUpdatesEnabled()&&hasNetworkConsent());if(!isIpDirectOnly()&&!skipThemeConsent&&!hasNetworkConsent())consent(this::renderSignaling);skipThemeConsent=false;ensureSignaling();showConnectionMessage();}
     @Override protected void onStop(){if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         markSignalingBackgrounded();
         if(connectionDialog!=null)connectionDialog.dismiss();
