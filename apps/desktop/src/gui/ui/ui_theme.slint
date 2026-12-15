@@ -1,5 +1,6 @@
 import { Palette } from "std-widgets.slint";
 
+// [custom] FlClash (prism_ui) 4-level surface hierarchy + Vivid #007AFF palette.
 export global UiTheme {
     in-out property <ColorScheme> color-scheme <=> Palette.color-scheme;
     // In system mode the scheme stays unknown. Fluent resolves the background
@@ -7,32 +8,73 @@ export global UiTheme {
     private property <color> fluent-background: Palette.background;
     out property <bool> dark: color-scheme == ColorScheme.unknown
         ? fluent-background.red < 128 : color-scheme == ColorScheme.dark;
-    out property <color> surface: pick(white, #232427);
-    out property <color> panel: pick(#f8fafc, #202124);
-    out property <color> text: primary-text(#30343b);
-    out property <color> muted-text: secondary-text(#62666d);
-    out property <color> disabled-text: inactive-text(#8b8f95);
-    out property <color> failure-text: pick(#d92d20, #ff9d96);
-    out property <color> danger-text: pick(#b42318, #ff9799);
+
+    // FlClash SurfaceLevel hierarchy: page -> card -> block -> inset
+    out property <color> page: pick(#efeff2, #121316);
+    out property <color> card: pick(#fafafc, #24262a);
+    out property <color> block: pick(#efeff2, #323439);
+    out property <color> inset: pick(#e3e4e8, #404348);
+    out property <color> chrome-surface: pick(#e3e4e8, #1b1c20);
+    out property <color> floating-surface: pick(#fafafc, #323439);
+
+    // FlClash Vivid primary (#007AFF light, +3 tones lifted in dark)
+    out property <color> primary: pick(#007aff, #2e8eff);
+    out property <color> primary-hover: pick(#006be0, #479bff);
+    out property <color> primary-pressed: pick(#005bc0, #1a7ae8);
+    out property <color> on-primary: #ffffff;
+
+    // FlClash seed-independent status & destructive palettes
+    out property <color> destructive: pick(#ff383c, #ff4245);
+    out property <color> destructive-hover: pick(#e52f33, #ff5d60);
+    out property <color> destructive-pressed: pick(#cc2428, #e03437);
+    out property <color> success: pick(#2e6c32, #9cd69b);
+    out property <color> success-container: pick(#b7f3b5, #13521a);
+    out property <color> on-success-container: pick(#13521a, #b7f3b5);
+    out property <color> warning: pick(#8b5000, #ffb870);
+    out property <color> warning-container: pick(#ffdcbe, #693c00);
+    out property <color> on-warning-container: pick(#693c00, #ffdcbe);
+    out property <color> error: pick(#ba1a1a, #ffb4ab);
+    out property <color> error-container: pick(#ffdad6, #93000a);
+    out property <color> on-error-container: pick(#93000a, #ffdad6);
+
+    // FlClash inks & translucent state layers (hex alpha is #RRGGBBAA in Slint)
+    out property <color> on-surface: pick(#1a1b1e, #f6f7fa);
+    out property <color> on-surface-variant: pick(#45474d, #c5c7ce);
+    out property <color> divider: pick(#1a1b1e24, #f6f7fa24);
+    out property <color> hover-overlay: pick(#1a1b1e0a, #f6f7fa0a);
+    out property <color> active-overlay: pick(#1a1b1e14, #f6f7fa14);
+    out property <color> press-overlay: pick(#1a1b1e1a, #f6f7fa1a);
+    out property <color> modal-scrim: #00000052;
+    out property <color> alert-scrim: pick(#00000033, #0000007a);
+    out property <color> card-shadow: pick(#00000014, #00000059);
+    out property <color> float-shadow: pick(#00000024, #00000080);
+
+    // Compatibility aliases mapped onto FlClash tokens
+    out property <color> surface: card;
+    out property <color> panel: page;
+    out property <color> text: on-surface;
+    out property <color> muted-text: on-surface-variant;
+    out property <color> disabled-text: pick(#1a1b1e61, #f6f7fa61);
+    out property <color> failure-text: error;
+    out property <color> danger-text: destructive;
 
     public pure function pick(day: color, night: color) -> color {
         return self.dark ? night : day;
     }
 
-    // Preserve the existing light colors while sharing the graphite palette.
-    public pure function primary-text(day: color) -> color { return pick(day, #ecedef); }
-    public pure function secondary-text(day: color) -> color { return pick(day, #b2b5bd); }
-    public pure function inactive-text(day: color) -> color { return pick(day, #878b94); }
-    public pure function error-text(day: color) -> color { return pick(day, #ffa6a8); }
-    public pure function subtle-text(day: color) -> color { return pick(day, #a5a8b0); }
-    public pure function accent-text(day: color) -> color { return pick(day, #a4c3ff); }
-    public pure function success-text(day: color) -> color { return pick(day, #9ae1bc); }
-    public pure function warning-text(day: color) -> color { return pick(day, #ffda9f); }
+    public pure function primary-text(day: color) -> color { return self.on-surface; }
+    public pure function secondary-text(day: color) -> color { return self.on-surface-variant; }
+    public pure function inactive-text(day: color) -> color { return self.disabled-text; }
+    public pure function error-text(day: color) -> color { return self.error; }
+    public pure function subtle-text(day: color) -> color { return pick(#5f636b, #a5a8b0); }
+    public pure function accent-text(day: color) -> color { return self.primary; }
+    public pure function success-text(day: color) -> color { return self.success; }
+    public pure function warning-text(day: color) -> color { return self.warning; }
 
-    public pure function neutral-fill(day: color) -> color { return pick(day, #2a2c30); }
-    public pure function accent-fill(day: color) -> color { return pick(day, #24344f); }
-    public pure function success-fill(day: color) -> color { return pick(day, #20382d); }
-    public pure function warning-fill(day: color) -> color { return pick(day, #463827); }
-    public pure function error-fill(day: color) -> color { return pick(day, #43292e); }
-    public pure function scrim(day: color) -> color { return pick(day, #00000080); }
+    public pure function neutral-fill(day: color) -> color { return self.block; }
+    public pure function accent-fill(day: color) -> color { return pick(#007aff1f, #2e8eff29); }
+    public pure function success-fill(day: color) -> color { return self.success-container; }
+    public pure function warning-fill(day: color) -> color { return self.warning-container; }
+    public pure function error-fill(day: color) -> color { return self.error-container; }
+    public pure function scrim(day: color) -> color { return self.alert-scrim; }
 }

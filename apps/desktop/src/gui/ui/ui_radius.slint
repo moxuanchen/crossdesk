@@ -1,8 +1,18 @@
-// Logical pixels: compact controls, popup menus, and larger surfaces.
-// Circular indicators, switches, progress bars, and native window chrome
-// retain radii derived from their own geometry.
+// [custom] FlClash AppCorner / DashboardCorner logical radius tokens.
 export global UiRadius {
-    out property <length> control: 6px;
-    out property <length> menu: 8px;
-    out property <length> surface: 12px;
+    out property <length> xs: 4px;
+    out property <length> sm: 8px;
+    out property <length> md: 14px;
+    out property <length> lg: 20px;
+    out property <length> xl: 24px;
+    out property <length> xxl: 28px;
+    out property <length> dashboard-card: 28px;
+    out property <length> alert: 30px;
+    out property <length> sidebar-item: 10px;
+    out property <length> full: 999px;
+
+    // Compatibility aliases mapped onto FlClash scale
+    out property <length> control: 12px;
+    out property <length> menu: 18px;
+    out property <length> surface: 24px;
 }

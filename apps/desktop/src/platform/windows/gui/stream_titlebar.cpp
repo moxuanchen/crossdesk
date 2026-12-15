@@ -43,6 +43,10 @@ bool ApplyCaptionAppearance(HWND window, ui_theme::ColorScheme scheme, bool high
   const BOOL dark = !high_contrast && (scheme == ui_theme::ColorScheme::Dark ||
       (scheme == ui_theme::ColorScheme::Unknown && ReadSetting(kPersonalize, L"AppsUseLightTheme").value_or(1) == 0));
   DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+  // [custom] Match Win11 native caption bar with FlClash chromeSurface (#E3E4E8 / #1B1C20).
+  const COLORREF caption = high_contrast ? DWMWA_COLOR_DEFAULT
+      : (dark ? RGB(27, 28, 32) : RGB(227, 228, 232));
+  DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
   return dark;
 }
 
@@ -68,9 +72,10 @@ void ApplyTitlebarTheme(HWND window, const auto& stream, bool multiple_displays)
   const bool dark = ApplyCaptionAppearance(window, scheme, high_contrast);
   // Extend the display tab surface under the system buttons without letting
   // the Windows accent override it. High contrast uses system colors throughout.
+  // [custom] Align stream titlebar caption with FlClash chromeSurface / card surfaces.
   const COLORREF background = multiple_displays
-      ? (dark ? RGB(29, 31, 36) : RGB(237, 240, 245))
-      : (dark ? RGB(35, 36, 39) : RGB(255, 255, 255));
+      ? (dark ? RGB(27, 28, 32) : RGB(227, 228, 232))
+      : (dark ? RGB(36, 38, 42) : RGB(250, 250, 252));
   if (theme.get_native_buttons()) {
     const COLORREF color = high_contrast ? DWMWA_COLOR_DEFAULT : background;
     DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &color, sizeof(color));
@@ -377,12 +382,8 @@ void ConfigureWindowsNativeTitlebar(const slint::ComponentHandle<Window>& compon
   const auto scheme = component->template global<ui::UiTheme>().get_color_scheme();
   DWORD_PTR previous = 0;
   const bool installed = GetWindowSubclass(window, NativeCaptionProc, kTitlebarSubclassId, &previous);
-  if (scheme == ui_theme::ColorScheme::Unknown) {
-    if (!installed) return;
-    RemoveWindowSubclass(window, NativeCaptionProc, kTitlebarSubclassId);
-  } else {
-    const auto data = static_cast<DWORD_PTR>(scheme);
-    if (installed && previous == data) return;
+  const auto data = static_cast<DWORD_PTR>(scheme);
+  if (!installed || previous != data) {
     SetWindowSubclass(window, NativeCaptionProc, kTitlebarSubclassId, data);
   }
   ApplyCaptionAppearance(window, scheme, HighContrastEnabled());

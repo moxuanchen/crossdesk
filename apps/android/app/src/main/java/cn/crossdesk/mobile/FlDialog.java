@@ -1,0 +1,239 @@
+package cn.crossdesk.mobile;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * FlClash iOS-27 style AlertDialog:
+ * 348dp max width, 34dp superellipse floating surface + e2 shadow, alertScrim (20% light / 48% dark),
+ * 404ms 1.2->1.0 scale+fade entrance, fade-only exit, and 48dp full-pill action buttons.
+ */
+final class FlDialog {
+    enum ButtonTone { NEUTRAL, PRIMARY, DESTRUCTIVE }
+
+    private static final PathInterpolator ENTER_SPRING = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    private static final PathInterpolator EXIT_FADE = new PathInterpolator(0.4f, 0f, 1f, 1f);
+
+    private static final class ActionSpec {
+        final String label;
+        final ButtonTone tone;
+        final Runnable callback;
+        final boolean autoDismiss;
+
+        ActionSpec(String label, ButtonTone tone, boolean autoDismiss, Runnable callback) {
+            this.label = label;
+            this.tone = tone;
+            this.autoDismiss = autoDismiss;
+            this.callback = callback;
+        }
+    }
+
+    private final MobileUi ui;
+    private String title;
+    private String message;
+    private View customView;
+    private boolean cancelable = true;
+    private boolean secure;
+    private Runnable onCancel;
+    private final List<ActionSpec> actions = new ArrayList<>();
+
+    FlDialog(MobileUi ui) {
+        this.ui = ui;
+    }
+
+    FlDialog title(String value) { this.title = value; return this; }
+    FlDialog message(String value) { this.message = value; return this; }
+    FlDialog view(View value) { this.customView = value; return this; }
+    FlDialog cancelable(boolean value) { this.cancelable = value; return this; }
+    FlDialog secure(boolean value) { this.secure = value; return this; }
+    FlDialog onCancel(Runnable value) { this.onCancel = value; return this; }
+
+    FlDialog action(String label, ButtonTone tone, Runnable callback) {
+        actions.add(new ActionSpec(label, tone, true, callback));
+        return this;
+    }
+
+    FlDialog action(String label, ButtonTone tone, boolean autoDismiss, Runnable callback) {
+        actions.add(new ActionSpec(label, tone, autoDismiss, callback));
+        return this;
+    }
+
+    Dialog show() {
+        Dialog dialog = new Dialog(ui.context, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(cancelable);
+        dialog.setCanceledOnTouchOutside(cancelable);
+        if (onCancel != null) {
+            dialog.setOnCancelListener(ignored -> onCancel.run());
+        }
+
+        final boolean[] dismissing = {false};
+        FrameLayout scrim = new FrameLayout(ui.context);
+        scrim.setBackgroundColor(ui.alertScrim);
+        if (cancelable) {
+            scrim.setOnClickListener(v -> dismissAnimated(dialog, scrim, null, dismissing, true));
+        }
+
+        int cornerPx = ui.dp(34);
+        FrameLayout shadowWrap = new FrameLayout(ui.context);
+        shadowWrap.setClipChildren(false);
+        shadowWrap.setClipToPadding(false);
+        shadowWrap.setBackground(new SuperellipseDrawable.Shadow(
+                cornerPx, SuperellipseDrawable.Shadow.Level.E2, ui.dark, ui.density));
+
+        LinearLayout card = ui.column();
+        card.setBackground(new SuperellipseDrawable(ui.floating, cornerPx));
+        SuperellipseDrawable.clipView(card, cornerPx);
+        card.setClickable(true);
+
+        boolean hasCustom = customView != null;
+        ScrollView bodyScroll = new ScrollView(ui.context);
+        bodyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout body = ui.column();
+        int hPad = ui.dp(hasCustom ? 20 : 28);
+        body.setPadding(hPad, ui.dp(24), hPad, ui.dp(actions.isEmpty() ? 24 : 20));
+
+        if (title != null && !title.isEmpty()) {
+            TextView titleView = ui.text(title, 18, true);
+            titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            titleView.setLineSpacing(ui.dp(3), 1f);
+            body.addView(titleView);
+        }
+        if (message != null && !message.isEmpty()) {
+            TextView msgView = ui.text(message, 15, false);
+            msgView.setTextColor(ui.dark ? ui.secondary : Color.argb(217, Color.red(ui.secondary), Color.green(ui.secondary), Color.blue(ui.secondary)));
+            msgView.setLineSpacing(ui.dp(4), 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = title != null && !title.isEmpty() ? ui.dp(8) : 0;
+            body.addView(msgView, lp);
+        }
+        if (customView != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = (title != null || message != null) ? ui.dp(16) : 0;
+            body.addView(customView, lp);
+        }
+        bodyScroll.addView(body, new FrameLayout.LayoutParams(-1, -2));
+        card.addView(bodyScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        if (!actions.isEmpty()) {
+            boolean sideBySide = actions.size() == 2
+                    && actions.get(0).label.length() <= 8
+                    && actions.get(1).label.length() <= 8;
+            LinearLayout footer = new LinearLayout(ui.context);
+            footer.setOrientation(sideBySide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            footer.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(16));
+            int gap = ui.dp(8);
+            for (int i = 0; i < actions.size(); i++) {
+                ActionSpec spec = actions.get(i);
+                TextView btn = buildActionButton(spec, dialog, scrim, card, dismissing);
+                LinearLayout.LayoutParams lp = sideBySide
+                        ? new LinearLayout.LayoutParams(0, ui.dp(48), 1f)
+                        : new LinearLayout.LayoutParams(-1, ui.dp(48));
+                if (i > 0) {
+                    if (sideBySide) lp.leftMargin = gap;
+                    else lp.topMargin = gap;
+                }
+                footer.addView(btn, lp);
+            }
+            card.addView(footer, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        shadowWrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
+        int screenWidth = ui.context.getResources().getDisplayMetrics().widthPixels;
+        int targetWidth = Math.min(ui.dp(348), screenWidth - ui.dp(40));
+        FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(targetWidth, -2, Gravity.CENTER);
+        scrim.addView(shadowWrap, cardLp);
+
+        dialog.setContentView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setDimAmount(0f);
+            window.setWindowAnimations(0);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            scrim.setAlpha(0f);
+            shadowWrap.setScaleX(1.18f);
+            shadowWrap.setScaleY(1.18f);
+            shadowWrap.setAlpha(0f);
+            dialog.setOnShowListener(ignored -> {
+                scrim.animate().alpha(1f).setDuration(240).setInterpolator(ENTER_SPRING).start();
+                shadowWrap.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(404).setInterpolator(ENTER_SPRING).start();
+            });
+        }
+        dialog.show();
+        return dialog;
+    }
+
+    private TextView buildActionButton(ActionSpec spec, Dialog dialog, View scrim, View card, boolean[] dismissing) {
+        int bg;
+        int fg;
+        if (spec.tone == ButtonTone.PRIMARY) {
+            bg = ui.primaryFill;
+            fg = Color.WHITE;
+        } else if (spec.tone == ButtonTone.DESTRUCTIVE) {
+            bg = ui.destructive;
+            fg = Color.WHITE;
+        } else {
+            bg = ui.dark ? ui.inset : ui.block;
+            fg = ui.ink;
+        }
+        TextView btn = ui.text(spec.label, 16, true);
+        btn.setTextColor(fg);
+        btn.setGravity(Gravity.CENTER);
+        btn.setClickable(true);
+        btn.setFocusable(true);
+        btn.setBackground(FlPressEffect.inkDrawable(bg, ui.dp(24), spec.tone != ButtonTone.NEUTRAL, ui.dark));
+        FlPressEffect.attachTint(btn, ui.dark);
+        btn.setOnClickListener(v -> {
+            if (spec.autoDismiss) {
+                dismissAnimated(dialog, scrim, spec.callback, dismissing, false);
+            } else if (spec.callback != null) {
+                spec.callback.run();
+            }
+        });
+        return btn;
+    }
+
+    private static void dismissAnimated(Dialog dialog, View scrim, Runnable after, boolean[] dismissing, boolean cancelled) {
+        if (dismissing[0]) return;
+        dismissing[0] = true;
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            if (cancelled) dialog.cancel(); else dialog.dismiss();
+            if (after != null) after.run();
+            return;
+        }
+        // FlClash rule: AlertDialog exits by fading only (holds scale 1.0).
+        scrim.animate().alpha(0f).setDuration(180).setInterpolator(EXIT_FADE)
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (dialog.isShowing()) {
+                            if (cancelled) dialog.cancel(); else dialog.dismiss();
+                        }
+                        if (after != null) after.run();
+                    }
+                }).start();
+    }
+}

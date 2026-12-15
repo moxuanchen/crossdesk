@@ -1,0 +1,205 @@
+package cn.crossdesk.mobile;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.Dialog;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+
+/**
+ * FlClash SnapSheet bottom sheet:
+ * - 38dp floating superellipse card with 8dp outer margin on compact screens (<=520dp centered on wide)
+ * - Dark mode automatically uses elevatedColorScheme (one level up) so sheet separates cleanly
+ * - 32% modal scrim, top drag handle, velocity-aware swipe-to-dismiss & spring snap-back
+ */
+final class FlSnapSheet {
+    private static final PathInterpolator SPRING_IN = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    private static final PathInterpolator EXIT_OUT = new PathInterpolator(0.4f, 0f, 1f, 1f);
+
+    private FlSnapSheet() {}
+
+    static Dialog show(MobileUi baseUi, View content, boolean cancelable, boolean showHandle, boolean secure, Runnable onCancel) {
+        MobileUi sheetUi = baseUi.elevated();
+        Dialog dialog = new Dialog(baseUi.context, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(cancelable);
+        dialog.setCanceledOnTouchOutside(cancelable);
+        if (onCancel != null) {
+            dialog.setOnCancelListener(ignored -> onCancel.run());
+        }
+
+        boolean wide = baseUi.context.getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        int cornerPx = baseUi.dp(wide ? 30 : 38);
+        final boolean[] dismissing = {false};
+
+        FrameLayout root = new FrameLayout(baseUi.context);
+        root.setBackgroundColor(baseUi.modalScrim);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+
+        FrameLayout shadowWrap = new FrameLayout(baseUi.context);
+        shadowWrap.setClipChildren(false);
+        shadowWrap.setClipToPadding(false);
+        shadowWrap.setBackground(new SuperellipseDrawable.Shadow(
+                cornerPx, SuperellipseDrawable.Shadow.Level.E2, baseUi.dark, baseUi.density));
+
+        LinearLayout sheet = sheetUi.column();
+        sheet.setBackground(new SuperellipseDrawable(sheetUi.page, cornerPx));
+        SuperellipseDrawable.clipView(sheet, cornerPx);
+        sheet.setClickable(true);
+
+        if (showHandle && !wide) {
+            FrameLayout handleBar = new FrameLayout(baseUi.context);
+            View handle = new View(baseUi.context);
+            handle.setBackground(new SuperellipseDrawable(sheetUi.dividerStrong, baseUi.dp(3)));
+            handleBar.addView(handle, new FrameLayout.LayoutParams(baseUi.dp(38), baseUi.dp(5), Gravity.CENTER));
+            sheet.addView(handleBar, new LinearLayout.LayoutParams(-1, baseUi.dp(22)));
+            if (cancelable) {
+                attachDragToDismiss(handleBar, shadowWrap, root, dialog, dismissing);
+            }
+        }
+
+        ScrollView scroll = new ScrollView(baseUi.context);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        shadowWrap.addView(sheet, new FrameLayout.LayoutParams(-1, -2));
+
+        int margin = baseUi.dp(wide ? 24 : 8);
+        int width = wide
+                ? Math.min(baseUi.dp(520), baseUi.context.getResources().getDisplayMetrics().widthPixels - margin * 2)
+                : FrameLayout.LayoutParams.MATCH_PARENT;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                width, FrameLayout.LayoutParams.WRAP_CONTENT, wide ? Gravity.CENTER : Gravity.BOTTOM);
+        lp.setMargins(margin, margin, margin, margin);
+        root.addView(shadowWrap, lp);
+
+        if (cancelable) {
+            root.setOnClickListener(v -> dismiss(dialog, root, shadowWrap, wide, dismissing, true));
+        }
+
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int bottom = insets.getSystemWindowInsetBottom();
+            int top = insets.getSystemWindowInsetTop();
+            v.setPadding(0, top, 0, bottom);
+            return insets;
+        });
+
+        dialog.setContentView(root, new FrameLayout.LayoutParams(-1, -1));
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.setDimAmount(0f);
+            window.setWindowAnimations(0);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        }
+
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            root.setAlpha(0f);
+            shadowWrap.setAlpha(wide ? 0f : 1f);
+            if (wide) {
+                shadowWrap.setScaleX(1.12f);
+                shadowWrap.setScaleY(1.12f);
+            } else {
+                shadowWrap.setTranslationY(baseUi.dp(240));
+            }
+            dialog.setOnShowListener(ignored -> {
+                root.animate().alpha(1f).setDuration(240).setInterpolator(SPRING_IN).start();
+                if (wide) {
+                    shadowWrap.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(360).setInterpolator(SPRING_IN).start();
+                } else {
+                    shadowWrap.animate().translationY(0f)
+                            .setDuration(360).setInterpolator(SPRING_IN).start();
+                }
+            });
+        }
+        dialog.show();
+        return dialog;
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private static void attachDragToDismiss(View handle, View target, View scrim, Dialog dialog, boolean[] dismissing) {
+        int slop = ViewConfiguration.get(handle.getContext()).getScaledTouchSlop();
+        float[] startY = {0f};
+        VelocityTracker[] tracker = {null};
+        handle.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    startY[0] = event.getRawY();
+                    if (tracker[0] != null) tracker[0].recycle();
+                    tracker[0] = VelocityTracker.obtain();
+                    tracker[0].addMovement(event);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (tracker[0] != null) tracker[0].addMovement(event);
+                    float dy = event.getRawY() - startY[0];
+                    // Rubber-band resistance when dragging upward past resting detent (0.55 coefficient).
+                    target.setTranslationY(dy >= 0 ? dy : dy * 0.25f);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    float velocityY = 0f;
+                    if (tracker[0] != null) {
+                        tracker[0].computeCurrentVelocity(1000);
+                        velocityY = tracker[0].getYVelocity();
+                        tracker[0].recycle();
+                        tracker[0] = null;
+                    }
+                    float offset = target.getTranslationY();
+                    int threshold = Math.max(slop * 6, target.getHeight() / 3);
+                    if (offset > threshold || velocityY > 900f) {
+                        dismiss(dialog, scrim, target, false, dismissing, true);
+                    } else {
+                        target.animate().translationY(0f).setDuration(280).setInterpolator(SPRING_IN).start();
+                    }
+                    return true;
+                default:
+                    return false;
+            }
+        });
+    }
+
+    private static void dismiss(Dialog dialog, View scrim, View target, boolean wide, boolean[] dismissing, boolean cancelled) {
+        if (dismissing[0]) return;
+        dismissing[0] = true;
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            if (cancelled) dialog.cancel(); else dialog.dismiss();
+            return;
+        }
+        scrim.animate().alpha(0f).setDuration(200).setInterpolator(EXIT_OUT).start();
+        if (!wide) {
+            target.animate().translationY(target.getHeight() + 120f).setDuration(220).setInterpolator(EXIT_OUT)
+                    .setListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            if (dialog.isShowing()) {
+                                if (cancelled) dialog.cancel(); else dialog.dismiss();
+                            }
+                        }
+                    }).start();
+        } else {
+            scrim.animate().setListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (dialog.isShowing()) {
+                        if (cancelled) dialog.cancel(); else dialog.dismiss();
+                    }
+                }
+            });
+        }
+    }
+}

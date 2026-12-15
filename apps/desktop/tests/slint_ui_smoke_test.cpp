@@ -660,7 +660,8 @@ bool VerifyMainWindowGeometry() {
     crossdesk::gallery::WindowState placement;
     const float width = component->get_minimum_window_width();
     const float height = component->get_minimum_window_height();
-    if (width != 640.0f || height != 472.0f) return false;
+    // [custom] Updated default host window size for FlClash sidebar + dashboard layout.
+    if (width != 760.0f || height != 540.0f) return false;
     if (restore) {
       placement.BeginRestore();
       placement.PrepareForShow(

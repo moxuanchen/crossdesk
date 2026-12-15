@@ -1,10 +1,11 @@
 package cn.crossdesk.mobile;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.view.*;
+import android.view.animation.PathInterpolator;
 import android.widget.*;
 import java.io.File;
 import java.util.function.IntConsumer;
@@ -52,7 +53,7 @@ final class SessionControls extends FrameLayout {
     private TextView videoFeedback,resolutionButton,resolutionFeedback;
     private RemoteDisplayResolutions resolutions=new RemoteDisplayResolutions();
     private int resolutionDisplay;
-    private android.app.AlertDialog resolutionDialog;
+    private android.app.Dialog resolutionDialog;
     private RemotePrivacyScreen privacy=new RemotePrivacyScreen();
     private final LinearLayout privacyNotice;
     private final TextView privacyNoticeText;
@@ -93,13 +94,11 @@ final class SessionControls extends FrameLayout {
         keyboard=new RemoteKeyboard(context,ui,actions,()->{requestLayout();positionMouse();});
         addView(keyboard,new LayoutParams(-1,ui.dp(44),Gravity.BOTTOM));
         // This container must remain transparent to remote touch outside its controls.
-        waiting=ui.column();waiting.setMinimumWidth(ui.dp(200));waiting.setGravity(Gravity.CENTER);waiting.setPadding(ui.dp(20),ui.dp(20),ui.dp(20),ui.dp(20));waiting.setBackground(sessionStatusBackground());
-        ProgressBar progress=new ProgressBar(context);progress.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));waiting.addView(progress,ui.size(28,28));ui.gap(waiting,12);TextView message=ui.text(L10n.tr("等待远端画面…"),14,false);message.setTextColor(Color.WHITE);message.setGravity(Gravity.CENTER);waiting.addView(message);addView(waiting,new LayoutParams(-2,-2,Gravity.CENTER));
+        waiting=ui.column();waiting.setMinimumWidth(ui.dp(208));waiting.setGravity(Gravity.CENTER);waiting.setPadding(ui.dp(22),ui.dp(20),ui.dp(22),ui.dp(20));waiting.setBackground(sessionStatusBackground());
+        FlSpinnerView progress=new FlSpinnerView(context,Color.WHITE);waiting.addView(progress,ui.size(30,30));ui.gap(waiting,12);TextView message=ui.text(L10n.tr("等待远端画面…"),14,false);message.setTextColor(Color.WHITE);message.setGravity(Gravity.CENTER);waiting.addView(message);addView(waiting,new LayoutParams(-2,-2,Gravity.CENTER));
         privacyNotice = ui.row();
-        android.graphics.drawable.GradientDrawable noticeBackground = ui.background(0xF224262B, 14);
-        noticeBackground.setStroke(ui.dp(1), 0xFF46494F);
-        privacyNotice.setBackground(noticeBackground);
-        privacyNotice.setPadding(ui.dp(14), 0, 0, 0);
+        privacyNotice.setBackground(ui.background(0xF224262A, 20));
+        privacyNotice.setPadding(ui.dp(16), 0, 0, 0);
         // Taps on the warning must not reach the remote desktop behind it.
         privacyNotice.setClickable(true);
         privacyNotice.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -131,10 +130,10 @@ final class SessionControls extends FrameLayout {
         // The face retracts at idle while the full button stays available for input.
         orbFace = new FrameLayout(context);
         orbFace.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        orbFace.setBackground(ui.background(ui.dark?ui.surface:0xFFF5F5F7,27));
-        orbFace.setElevation(ui.dp(7));
+        orbFace.setBackground(ui.background(ui.floating,27));
+        orbFace.setElevation(ui.dp(8));
         orb.addView(orbFace, new LayoutParams(-1, -1));
-        ImageView brand=new ImageView(context);brand.setImageResource(R.drawable.mobile_brand);brand.setScaleType(ImageView.ScaleType.CENTER_CROP);brand.setBackground(ui.background(Color.WHITE,23));brand.setClipToOutline(true);brand.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ImageView brand=new ImageView(context);brand.setImageResource(R.drawable.mobile_brand);brand.setScaleType(ImageView.ScaleType.CENTER_CROP);brand.setBackground(ui.background(Color.WHITE,23));SuperellipseDrawable.clipView(brand, ui.dp(23));brand.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         orbFace.addView(brand, new LayoutParams(ui.dp(46), ui.dp(46), Gravity.CENTER));
         drag(orb,orb,()->{if(menu==null)openMenu("controls");else closeMenu();});
         orbY = ui.dp(17);
@@ -186,8 +185,8 @@ final class SessionControls extends FrameLayout {
         positionMouse();
         if (menu != null && menuPage.equals("controls")) openMenu("controls");
     }
-    private GradientDrawable sessionStatusBackground() {
-        return ui.background(0xB0202024, 14);
+    private SuperellipseDrawable sessionStatusBackground() {
+        return ui.background(0xCC24262A, 20);
     }
     void showViewOnlyNotice() {
         TextView notice = ui.text(L10n.tr("当前处于仅观看模式"), 20, false);
@@ -365,11 +364,15 @@ final class SessionControls extends FrameLayout {
         updateOrbIdleTimer();
     }
     private void openMenu(String page){
+        boolean firstOpen = menu == null;
         cancelMouseInput();
         closeMenu(false);menuPage=page;
         shield=new View(getContext());
         shield.setOnClickListener(v->closeMenu());addView(shield,new LayoutParams(-1,-1));
-        menu=ui.column();menu.setPadding(ui.dp(12),ui.dp(12),ui.dp(12),ui.dp(12));ui.card(menu,18);menu.setElevation(ui.dp(12));
+        menu=ui.column();menu.setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(14));
+        menu.setBackground(ui.background(ui.floating, 26));
+        SuperellipseDrawable.clipView(menu, ui.dp(26));
+        menu.setElevation(ui.dp(14));
         menu.setClickable(true);
         menu.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         LinearLayout header=ui.row();
@@ -460,19 +463,23 @@ final class SessionControls extends FrameLayout {
                 visibleControls.add(index);
             }
             int controlCount=visibleControls.size();
-            for(int row=0;row<(controlCount+menuColumns-1)/menuColumns;row++){LinearLayout line=ui.row();for(int col=0;col<menuColumns;col++){int position=row*menuColumns+col;if(position>=controlCount){View spacer=new View(getContext());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(52),1);if(col>0)p.leftMargin=ui.dp(7);line.addView(spacer,p);continue;}int index=visibleControls.get(position);LinearLayout control=ui.column();control.setGravity(Gravity.CENTER);control.setBackground(ui.background(ui.dark?ui.control:0xFFF0F0F2,10));MobileUi.Icon icon=ui.icon(icons[index],ui.ink);
-                    control.addView(index == PIN_POINTER ? pointerLockIcon(icon, pinned) : icon, ui.size(19,19));
-                    ui.gap(control,4);TextView caption=ui.text(labels[index],10,false);caption.setMaxLines(2);caption.setAutoSizeTextTypeUniformWithConfiguration(8,10,1,android.util.TypedValue.COMPLEX_UNIT_SP);caption.setGravity(Gravity.CENTER);control.addView(caption);control.setContentDescription(labels[index]);control.setClickable(true);control.setFocusable(true);control.setOnClickListener(v->clicks[index].run());
-                    if ((index == 11 && gameVideo.nativeTouchEnabled()) || (index == 12 && gameSession.isViewOnly())
+            for(int row=0;row<(controlCount+menuColumns-1)/menuColumns;row++){LinearLayout line=ui.row();for(int col=0;col<menuColumns;col++){int position=row*menuColumns+col;if(position>=controlCount){View spacer=new View(getContext());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(56),1);if(col>0)p.leftMargin=ui.dp(8);line.addView(spacer,p);continue;}int index=visibleControls.get(position);
+                    boolean active = (index == 11 && gameVideo.nativeTouchEnabled()) || (index == 12 && gameSession.isViewOnly())
                             || (index == 8 && gameSession != null && gameSession.clipboardSync.enabled())
                             || (index == 15 && gameSession.microphoneSharing) || (index == 13 && actions.autoRotate())
-                            || (index == PIN_POINTER && pinned) || (index == INVERT_WHEEL && inverted)) {
-                        control.setSelected(true);
-                        control.setBackground(ui.background(ui.accentSurface,10));
-                    }
+                            || (index == PIN_POINTER && pinned) || (index == INVERT_WHEEL && inverted);
+                    LinearLayout control=ui.column();control.setGravity(Gravity.CENTER);
+                    int tileBg = active ? ui.primaryFill : (ui.dark ? ui.inset : ui.block);
+                    int tileFg = active ? Color.WHITE : ui.ink;
+                    control.setBackground(FlPressEffect.inkDrawable(tileBg, ui.dp(16), active, ui.dark));
+                    MobileUi.Icon icon=ui.icon(icons[index],tileFg);
+                    icon.setFilled(active);
+                    control.addView(index == PIN_POINTER ? pointerLockIcon(icon, pinned, tileFg) : icon, ui.size(20,20));
+                    ui.gap(control,4);TextView caption=ui.text(labels[index],10,active);caption.setTextColor(tileFg);caption.setMaxLines(2);caption.setAutoSizeTextTypeUniformWithConfiguration(8,10,1,android.util.TypedValue.COMPLEX_UNIT_SP);caption.setGravity(Gravity.CENTER);control.addView(caption);control.setContentDescription(labels[index]);control.setClickable(true);control.setFocusable(true);control.setOnClickListener(v->clicks[index].run());
+                    if (active) control.setSelected(true);
                     if(index==9){privacyButton=control;privacyIcon=icon;privacyCaption=caption;}
-                    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(52),1);if(col>0)p.leftMargin=ui.dp(7);line.addView(control,p);
-                }body.addView(line);if((row+1)*menuColumns<controlCount)ui.gap(body,7);}
+                    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(56),1);if(col>0)p.leftMargin=ui.dp(8);line.addView(control,p);
+                }body.addView(line);if((row+1)*menuColumns<controlCount)ui.gap(body,8);}
             privacyFeedback=ui.text("",11,false);privacyFeedback.setTextColor(ui.secondary);privacyFeedback.setPadding(0,ui.dp(7),0,0);privacyFeedback.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(privacyFeedback);renderPrivacy();
             ui.gap(body,7);
             sendLabel=ui.text("",11,false);sendLabel.setTextColor(ui.secondary);sendLabel.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(sendLabel);
@@ -492,16 +499,28 @@ final class SessionControls extends FrameLayout {
             settingRows.add(new SettingRow(body,2,L10n.tr("画面偏好"),RemoteVideoSettings.preferences(),new int[]{0,1,2}));renderVideoSettings();
         }
         if (!filePage) {
-            ui.gap(menu, 9);
+            ui.gap(menu, 10);
             TextView disconnect = ui.action(L10n.tr("断开连接"), Color.WHITE, () -> {
                 closeMenu(); closeKeyboard(); actions.disconnect();
             });
-            disconnect.setMinHeight(ui.dp(34));
+            disconnect.setMinHeight(ui.dp(40));
             disconnect.setTextSize(14);
-            disconnect.setBackground(ui.background(DANGER_FILL, 8));
-            menu.addView(disconnect, ui.size(-1, 34));
+            disconnect.setBackground(FlPressEffect.inkDrawable(ui.destructive, ui.dp(20), true, ui.dark));
+            FlPressEffect.attachTint(disconnect, ui.dark);
+            menu.addView(disconnect, ui.size(-1, 40));
         }
         addView(menu,new LayoutParams(panelWidth(getWidth()),panelHeight(getHeight())));orb.bringToFront();orb.setContentDescription(L10n.tr("收起远程控制菜单"));
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            menu.setAlpha(0f);
+            if (firstOpen) {
+                menu.setScaleX(0.92f);
+                menu.setScaleY(0.92f);
+                menu.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240)
+                        .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+            } else {
+                menu.animate().alpha(1f).setDuration(180).start();
+            }
+        }
         positionMouse();
         updateOrbIdleTimer();
     }
@@ -525,7 +544,12 @@ final class SessionControls extends FrameLayout {
         if(privacyButton==null)return;
         boolean enabled=privacy.enabled(now);String action=privacy.active()?L10n.tr("关闭隐私屏"):L10n.tr("开启隐私屏");
         privacyIcon.setName(enabled?"eye_off":"eye");
+        privacyIcon.setColor(enabled ? Color.WHITE : ui.ink);
+        privacyIcon.setFilled(enabled);
         privacyCaption.setText(privacy.buttonTitle(now));
+        privacyCaption.setTextColor(enabled ? Color.WHITE : ui.ink);
+        privacyButton.setBackground(FlPressEffect.inkDrawable(
+                enabled ? ui.primaryFill : (ui.dark ? ui.inset : ui.block), ui.dp(16), enabled, ui.dark));
         privacyButton.setSelected(enabled);
         privacyButton.setContentDescription(action+"，"+privacy.status(now));
         privacyButton.setEnabled(privacy.canToggle(now));privacyButton.setAlpha(privacyButton.isEnabled()?1f:.45f);
@@ -564,14 +588,39 @@ final class SessionControls extends FrameLayout {
     private void chooseResolution(){
         RemoteDisplayResolutions.Display display=resolutions.display(resolutionDisplay);
         if(display==null||resolutions.pending||display.modes.isEmpty())return;
-        String[] labels=new String[display.modes.size()];int selected=-1;
-        for(int i=0;i<labels.length;i++){labels[i]=display.modes.get(i).label();if(display.current.same(display.modes.get(i)))selected=i;}
-        resolutionDialog=new android.app.AlertDialog.Builder(getContext()).setTitle(L10n.tr("被控端分辨率"))
-            .setSingleChoiceItems(labels,selected,(dialog,index)->{
-                dialog.dismiss();resolutionDialog=null;
-                RemoteDisplayResolutions.Display current=resolutions.display(resolutionDisplay);
-                if(current!=null&&current.id==display.id&&current.key.equals(display.key))actions.displayResolution(display.modes.get(index));
-            }).setNegativeButton(L10n.tr("取消"),null).show();
+        LinearLayout list = ui.column();
+        final android.app.Dialog[] holder = {null};
+        for (int i = 0; i < display.modes.size(); i++) {
+            final int index = i;
+            boolean selected = display.current.same(display.modes.get(i));
+            if (i > 0) ui.divider(list);
+            LinearLayout item = ui.row();
+            item.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+            item.setMinimumHeight(ui.dp(48));
+            FlPressEffect.attachInk(item, Color.TRANSPARENT, 0, false, ui.dark);
+            TextView label = ui.text(display.modes.get(i).label(), 15, selected);
+            label.setTextColor(selected ? ui.blue : ui.ink);
+            label.setFontFeatureSettings("tnum");
+            item.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            if (selected) item.addView(ui.icon("check", ui.blue), ui.size(18, 18));
+            item.setClickable(true);
+            item.setFocusable(true);
+            item.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                resolutionDialog = null;
+                RemoteDisplayResolutions.Display current = resolutions.display(resolutionDisplay);
+                if (current != null && current.id == display.id && current.key.equals(display.key)) {
+                    actions.displayResolution(display.modes.get(index));
+                }
+            });
+            list.addView(item);
+        }
+        holder[0] = new FlDialog(ui)
+                .title(L10n.tr("被控端分辨率"))
+                .view(list)
+                .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
+                .show();
+        resolutionDialog = holder[0];
     }
     private void renderVideoSettings(){
         if (videoFeedback != null) {
@@ -640,14 +689,16 @@ final class SessionControls extends FrameLayout {
         // Reassigning identical text every statistics tick restarts the marquee.
         for(int i=0;i<values.length;i++)if(!android.text.TextUtils.equals(networkDetails[i].getText(),values[i]))networkDetails[i].setText(values[i]);
         networkDetails[CONNECTION_MODE].setTextColor(direct?ui.blue:ui.ink);
+        networkDetails[2].setTextColor(Double.isNaN(network.latency) ? ui.ink : ui.delayColor(Math.round(network.latency)));
+        networkDetails[3].setTextColor(network.rtt <= 0 ? ui.ink : ui.delayColor(Math.round(network.rtt)));
         networkDetails[ENCRYPTION].setTextColor(network.report!=null&&network.report.srtp?ui.green:ui.secondary);
         encryptionLock.setVisibility(network.report!=null&&network.report.srtp?VISIBLE:GONE);encryptionOpen.setVisibility(network.report!=null&&!network.report.srtp?VISIBLE:GONE);
     }
-    private View pointerLockIcon(MobileUi.Icon body, boolean pinned) {
+    private View pointerLockIcon(MobileUi.Icon body, boolean pinned, int color) {
         FrameLayout icon = new FrameLayout(getContext());
         icon.addView(body);
-        pointerShackle = ui.icon("cursor_shackle", ui.ink);
-        pointerShackle.setPivotX(ui.dp(19) * 18.5f / 24);
+        pointerShackle = ui.icon("cursor_shackle", color);
+        pointerShackle.setPivotX(ui.dp(20) * 18.5f / 24);
         pointerShackle.setRotationY(pinned ? 0 : 180);
         icon.addView(pointerShackle);
         return icon;

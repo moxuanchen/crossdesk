@@ -1,7 +1,6 @@
 package cn.crossdesk.mobile;
 
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.text.format.Formatter;
 import android.view.View;
@@ -210,9 +209,9 @@ final class RemoteFileList extends BaseAdapter {
         final FileUi.Badge badge = new FileUi.Badge(ui, 34);
         final TextView name = ui.text("", 14, false), size = ui.text("", 12, false);
         final MobileUi.Icon check = ui.icon("check", ui.blue);
-        final GradientDrawable ring = ui.background(Color.TRANSPARENT, 10);
-        final GradientDrawable filled = ui.background(ui.primaryFill, 10);
-        final GradientDrawable highlight = ui.background(FileUi.tint(ui.blue), 12);
+        final SuperellipseDrawable ring = ui.background(Color.TRANSPARENT, 10);
+        final SuperellipseDrawable filled = ui.background(ui.primaryFill, 10);
+        final SuperellipseDrawable highlight = ui.background(FileUi.tint(ui.blue), 14);
         boolean folder, checked;
         Row() {
             root.setTag(this);

@@ -18,7 +18,8 @@
 | **被控端隐私熄屏** | 连接时自动开启隐私屏，且默认使用 **物理熄屏**（`display_off`）模式 | Windows 设置与 Android 会话悬浮菜单均可随时开关/切换 |
 | **断开自动锁屏** | 控制端断开会话后，Windows 被控端自动锁屏（`lock_on_disconnect = true`） | Windows 设置中可开关 |
 | **锁屏密码支持空格** | Windows 输入注入对空格发送标准 `VK_SPACE`；Android 密码框关闭输入法联想并提供「显示密码」切换 | 开箱即用，支持含前导/中间/尾随空格的 Windows 登录密码 |
-| **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈与赞助商广告；Windows 主界面仅保留本机被控卡片（全宽） | 上游板块均以注释保留，按需可还原 |
+| **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈与赞助商广告；Windows 主界面仅保留本机被控视图 | 上游板块均以注释保留，按需可还原 |
+| **FlClash 风格双端界面** | 双端视觉、交互与动效全面对齐 FlClash（`prism_ui`）：四层无边框表面、Vivid `#007AFF` 色板、超椭圆圆角；Windows 端采用可折叠侧边栏 + 本机概览看板 + Win11 DWM 标题栏同色；Android 端采用悬浮胶囊底栏 + 弹性拨动开关 + 浮动抽屉与流畅动效 | 仅外观与交互升级，不改动任何既有功能逻辑，支持浅色 / 深色 / 跟随系统 |
 | **独立版本与手动更新** | 版本号采用 `v<上游基线>-<补丁号>`（如 `v1.7.11-1`），更新源指向本仓库 GitHub Releases；双端均为**用户主动检查、手动应用内下载、Ed25519 + SHA-256 校验后原地覆盖安装** | 无后台自动轮询、无静默自动下载，临时包自动清理 |
 | **专属签名发布 CI** | 独立工作流一键编译并签名 **Windows x64 安装包** 与 **Android arm64 APK**，自动发布 GitHub Release 并生成 Ed25519 签名 `version.json` | 手动触发，支持 `patch`、`use_cuda`、`publish_release`、`release_notes` |
 
@@ -47,7 +48,7 @@
 2. 启动 CrossDesk，主界面默认即为 **本机桌面（IP 直连模式）**：
    - 查看显示的本机 `IP:端口`（默认端口 `52888`）和 **6 位 IP 直连密码**（可自定义固定密码）。
    - 确认 Windows 防火墙放行 `52888` 端口的 **TCP 与 UDP** 入站流量。
-3. 隐私熄屏（默认物理熄屏）与断开自动锁屏已默认开启，如需微调可在右上角菜单 **设置** 中修改。
+3. 隐私熄屏（默认物理熄屏）与断开自动锁屏已默认开启，如需微调可在左侧边栏 **设置** 中修改。
 
 ### 3. 使用 Android arm64 控制端连接
 
@@ -88,6 +89,9 @@
   - `apps/android/app/src/main/java/cn/crossdesk/mobile/RemotePreviewStore.java`：仅 IP 直连模式下允许正常启用本地画面预览。
   - `apps/android/app/src/main/java/cn/crossdesk/mobile/AboutPages.java`：注释关于页官方更新链接与检查更新按钮。
   - `apps/android/test/android/java/cn/crossdesk/mobile/ControllerTest.java`：补充含空格锁屏密码校验单元测试。
+- **双端 FlClash (`prism_ui`) 风格 UI/UX 与动效改造**
+  - Windows 端：`apps/desktop/src/gui/ui/ui_theme.slint`、`ui_radius.slint`、`ui_surface.slint`、`common.slint`、`main_window.slint` 及辅助控件/弹窗 Slint 文件、`apps/desktop/src/platform/windows/gui/stream_titlebar.cpp`：实现四层无边框表面、可折叠左侧边栏（本机概览 / 设置 / 关于）、Hero 地址与只读状态概览卡片、弹性开关与胶囊分段控件、Win11 DWM 标题栏同色适配。
+  - Android 端：`apps/android/app/src/main/java/cn/crossdesk/mobile/SuperellipseDrawable.java`、`FlPressEffect.java`、`FlSwitch.java`、`FlSpinnerView.java`、`FlNavigationDock.java`、`FlDialog.java`、`FlSnapSheet.java`、`FlToastHost.java` 及 `MobileUi.java`、`MainActivity.java`、`SessionControls.java`、`AboutPages.java`、`PageHost.java` 等：零外部依赖实现超椭圆表面、悬浮胶囊导航栏、居中缩放弹窗、可拖拽浮动底部抽屉、顶部浮动提示条及远控悬浮 HUD 动效升级。
 - **独立版本号与自定义更新机制（GitHub Releases + Ed25519 + 原地覆盖）**
   - `apps/desktop/src/version_checker/version_checker.h` / `version_checker.cpp`、`update_checker.h` / `update_checker.cpp`、`network/https_proxy.h` / `https_proxy.cpp`：更新清单指向本仓库 `releases/latest/download/version.json`，改为严格手动检查（不自动后台轮询），通过 libcurl 支持 HTTPS-only 跨域名重定向。
   - `apps/desktop/src/updater/update_core.h` / `update_core.cpp`、`package_download.cpp`：校验下载 URL 归属本仓库 GitHub Releases 并支持 HTTPS 302 分片下载，使用内置 Ed25519 公钥验签与 SHA-256 校验后原地静默覆盖安装并清理临时目录。

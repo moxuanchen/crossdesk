@@ -1,8 +1,6 @@
 package cn.crossdesk.mobile;
 
-import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -10,11 +8,11 @@ import android.widget.TextView;
 import java.util.Locale;
 import java.util.Objects;
 
-/** Shared visuals for remote entries and transfer history. */
+/** Shared visuals for remote entries and transfer history. [custom] FlClash superellipse pills & badges. */
 final class FileUi {
     private FileUi() {}
 
-    static int tint(int color) { return (color & 0x00FFFFFF) | 0x1B000000; }
+    static int tint(int color) { return (color & 0x00FFFFFF) | 0x1F000000; }
     static int teal(MobileUi ui) { return ui.dark ? 0xFF65DDCD : 0xFF087D78; }
 
     static final class Badge extends MobileUi.Icon {
@@ -50,7 +48,7 @@ final class FileUi {
         private void style(String icon, int color) {
             setName(icon);
             setColor(color);
-            setBackground(ui.background(tint(color), 10));
+            setBackground(ui.background(tint(color), 12));
         }
     }
 
@@ -59,9 +57,10 @@ final class FileUi {
         int iconSize = compact ? 17 : 20;
         LinearLayout button = ui.row();
         button.setGravity(Gravity.CENTER);
-        int pad = ui.dp(compact ? 2 : 4);
+        int pad = ui.dp(compact ? 4 : 10);
         button.setPadding(pad, 0, pad, 0);
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(tint(color)), ui.background(fill, 12), null));
+        button.setBackground(FlPressEffect.inkDrawable(fill, ui.dp(compact ? 12 : 24), false, ui.dark));
+        FlPressEffect.attachTint(button, ui.dark);
         button.addView(ui.icon(icon, color), ui.size(iconSize, iconSize));
         TextView text = ui.text(label, 14, true);
         text.setPaddingRelative(ui.dp(compact ? 4 : 6), 0, 0, 0);
@@ -73,7 +72,8 @@ final class FileUi {
         button.setFocusable(true);
         button.setContentDescription(label);
         button.setAccessibilityDelegate(new View.AccessibilityDelegate() {
-            @Override public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
                 super.onInitializeAccessibilityNodeInfo(host, info);
                 info.setClassName("android.widget.Button");
             }

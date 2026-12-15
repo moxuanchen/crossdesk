@@ -1,11 +1,15 @@
 import { FlatSurface, UiSurface } from "ui_surface.slint";
 import { UiRadius } from "ui_radius.slint";
+import { UiTheme } from "ui_theme.slint";
 import { WorkbenchStyle } from "workbench_controls.slint";
 
 export component DetailPopup inherits FlatSurface {
-    background: WorkbenchStyle.surface;
-    outline-color: UiSurface.edge;
-    border-radius: UiRadius.menu;
+    background: UiTheme.floating-surface;
+    outline-enabled: false;
+    border-radius: UiRadius.lg;
+    drop-shadow-blur: 24px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: UiTheme.float-shadow;
     @children
 }
 
@@ -16,15 +20,15 @@ export component DetailPopupRow inherits Rectangle {
     in property <TextWrap> wrap: no-wrap;
     out property <length> label-text-width: caption.preferred-width;
     out property <length> value-text-width: reading.preferred-width;
-    height: max(16px, reading.preferred-height);
+    height: max(18px, reading.preferred-height);
     caption := Text {
-        x: 0px; y: 0px; width: root.label-width; height: 16px;
-        text: root.label; color: WorkbenchStyle.muted-text; font-size: 10px;
+        x: 0px; y: 0px; width: root.label-width; height: 18px;
+        text: root.label; color: WorkbenchStyle.muted-text; font-size: 11px;
         vertical-alignment: center;
     }
     reading := Text {
-        x: root.label-width + 8px; width: parent.width - self.x; height: parent.height;
-        text: root.value; color: WorkbenchStyle.text; font-size: 11px; font-weight: 600;
+        x: root.label-width + 10px; width: parent.width - self.x; height: parent.height;
+        text: root.value; color: WorkbenchStyle.text; font-size: 12px; font-weight: 600;
         horizontal-alignment: right; vertical-alignment: center; wrap: root.wrap;
     }
 }
@@ -36,16 +40,16 @@ export component EndpointPopup inherits DetailPopup {
     in property <string> remote-address;
     in property <length> available-width;
     private property <length> label-width: max(local-row.label-text-width, remote-row.label-text-width);
-    width: min(root.available-width, max(160px,
-        root.label-width + max(local-row.value-text-width, remote-row.value-text-width) + 32px));
-    height: remote-row.y + remote-row.height + 10px;
+    width: min(root.available-width, max(180px,
+        root.label-width + max(local-row.value-text-width, remote-row.value-text-width) + 36px));
+    height: remote-row.y + remote-row.height + 12px;
     local-row := DetailPopupRow {
-        x: 12px; y: 10px; width: parent.width - 24px;
+        x: 14px; y: 12px; width: parent.width - 28px;
         label: root.local-label; value: root.local-address;
         label-width: root.label-width; wrap: char-wrap;
     }
     remote-row := DetailPopupRow {
-        x: local-row.x; y: local-row.y + local-row.height + 4px; width: local-row.width;
+        x: local-row.x; y: local-row.y + local-row.height + 6px; width: local-row.width;
         label: root.remote-label; value: root.remote-address;
         label-width: root.label-width; wrap: char-wrap;
     }
