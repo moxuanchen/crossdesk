@@ -12,7 +12,42 @@ import javax.net.ssl.HttpsURLConnection;
 /** One check per desktop session. State and completion callbacks run on main. */
 final class RemoteVersionCheck {
     static final String NOTICE = "被控端版本过低，请升级到最新版本。";
-    static final String RELEASE_URL = "https://version.crossdesk.cn/version.json";
+    // [upstream default] static final String RELEASE_URL = "https://version.crossdesk.cn/version.json";
+    static final String RELEASE_URL =
+            "https://github.com/moxuanchen/crossdesk/releases/latest/download/version.json";
+    private static final int MAX_HTTPS_REDIRECTS = 6;
+
+    // [custom] Open an HTTPS URL following only HTTPS redirects (never downgrading to HTTP).
+    static HttpsURLConnection openFollowingHttpsRedirects(
+            String urlString, int connectTimeoutMs, int readTimeoutMs) throws Exception {
+        URL current = new URL(urlString);
+        for (int hop = 0; hop <= MAX_HTTPS_REDIRECTS; hop++) {
+            if (!"https".equalsIgnoreCase(current.getProtocol())) {
+                throw new SecurityException("Non-HTTPS URL rejected");
+            }
+            HttpsURLConnection conn = (HttpsURLConnection) current.openConnection();
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
+            conn.setUseCaches(false);
+            conn.setInstanceFollowRedirects(false);
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null || location.isEmpty()) {
+                    throw new IllegalStateException("Redirect missing Location header");
+                }
+                URL next = new URL(current, location);
+                if (!"https".equalsIgnoreCase(next.getProtocol())) {
+                    throw new SecurityException("Redirect to non-HTTPS URL rejected");
+                }
+                current = next;
+                continue;
+            }
+            return conn;
+        }
+        throw new IllegalStateException("Too many HTTPS redirects");
+    }
     interface Cancellation { void cancel(); }
     interface Fetcher { Cancellation fetch(Consumer<byte[]> completion); }
 
@@ -83,16 +118,12 @@ final class RemoteVersionCheck {
             byte[] result = null;
             HttpsURLConnection opened = null;
             try {
-                // Fetch public metadata only: no peer identity, version or credentials.
-                opened = (HttpsURLConnection)new URL(RELEASE_URL).openConnection();
+                // [custom] Follow HTTPS-only redirects for GitHub Releases latest manifest.
+                opened = openFollowingHttpsRedirects(RELEASE_URL, 5000, 10000);
                 synchronized (this) {
                     if (cancelled) return;
                     connection = opened;
                 }
-                opened.setConnectTimeout(5000);
-                opened.setReadTimeout(10000);
-                opened.setUseCaches(false);
-                opened.setInstanceFollowRedirects(false);
                 if (opened.getResponseCode() == 200 && opened.getContentLengthLong() <= MAX_BYTES) {
                     try (InputStream input = opened.getInputStream();
                          ByteArrayOutputStream output = new ByteArrayOutputStream()) {

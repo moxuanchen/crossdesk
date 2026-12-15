@@ -11,6 +11,7 @@
 #include <web_clipboard_protocol.h>
 #include <display_stream_id.h>
 #include <nlohmann/json.hpp>
+#include <openssl/evp.h>
 #include <array>
 #include <atomic>
 #include <algorithm>
@@ -533,6 +534,45 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nCheckMobileUpdate)(
   const auto result = crossdesk::CheckPlatformAppUpdate(
       String(env, version), data, "android-arm64");
   return result ? env->NewStringUTF(result->c_str()) : nullptr;
+}
+// [custom] Verify Ed25519 signature over UTF-8 update manifest payload using linked OpenSSL 3.
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nVerifyEd25519)(
+    JNIEnv* env, jclass, jbyteArray payload, jstring signature_hex, jstring public_key_hex) {
+  if (!payload || !signature_hex || !public_key_hex) return JNI_FALSE;
+  const auto payload_len = env->GetArrayLength(payload);
+  if (payload_len <= 0 || payload_len > 65536) return JNI_FALSE;
+  const std::string sig_str = String(env, signature_hex);
+  const std::string key_str = String(env, public_key_hex);
+  if (sig_str.size() != 128 || key_str.size() != 64) return JNI_FALSE;
+  auto unhex = [](const std::string& hex, std::vector<unsigned char>& out) -> bool {
+    out.resize(hex.size() / 2);
+    auto digit = [](char c) -> int {
+      if (c >= '0' && c <= '9') return c - '0';
+      if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+      return -1;
+    };
+    for (size_t i = 0; i < out.size(); ++i) {
+      int hi = digit(hex[2 * i]);
+      int lo = digit(hex[2 * i + 1]);
+      if (hi < 0 || lo < 0) return false;
+      out[i] = static_cast<unsigned char>(hi * 16 + lo);
+    }
+    return true;
+  };
+  std::vector<unsigned char> sig_bytes, key_bytes;
+  if (!unhex(sig_str, sig_bytes) || !unhex(key_str, key_bytes)) return JNI_FALSE;
+  std::vector<unsigned char> data(static_cast<size_t>(payload_len));
+  env->GetByteArrayRegion(payload, 0, payload_len, reinterpret_cast<jbyte*>(data.data()));
+  if (env->ExceptionCheck()) return JNI_FALSE;
+  std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+      EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, nullptr, key_bytes.data(), key_bytes.size()),
+      EVP_PKEY_free);
+  std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  if (!key || !ctx) return JNI_FALSE;
+  const bool ok = EVP_DigestVerifyInit(ctx.get(), nullptr, nullptr, nullptr, key.get()) == 1 &&
+                  EVP_DigestVerify(ctx.get(), sig_bytes.data(), sig_bytes.size(),
+                                   data.data(), data.size()) == 1;
+  return ok ? JNI_TRUE : JNI_FALSE;
 }
 extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     JNIEnv* env, jclass, jobject owner, jstring host, jint port, jstring identity,

@@ -4,23 +4,33 @@ on:
   workflow_dispatch:
     inputs:
       desktop_version:
-        description: "Optional version override (e.g. 1.7.12). Leave blank to use source version."
+        description: "Optional base version override (e.g. 1.7.12). Leave blank to use upstream base version."
         required: false
         type: string
       patch:
-        description: "Optional hotfix/build patch number (e.g. 1, 2). Increment for Android upgrade over same base version."
+        description: "Custom release patch number (1, 2, 3...). Increment on each release over the same upstream base version."
         required: false
         type: string
-        default: "0"
+        default: "1"
       use_cuda:
         description: "Enable CUDA hardware encode/decode in Windows x64 build."
         required: false
         type: boolean
         default: true
+      publish_release:
+        description: "Publish signed Windows installer, Android APK, and signed version.json to GitHub Releases."
+        required: false
+        type: boolean
+        default: true
+      release_notes:
+        description: "Optional changelog summary shown in GitHub Release and client update dialog."
+        required: false
+        type: string
+        default: ""
 
 permissions:
   actions: read
-  contents: read
+  contents: write
 
 env:
   XMAKE_MIN_VERSION: "3.1.1"
@@ -32,13 +42,14 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v5
       - name: Resolve version
         id: version
         shell: bash
         env:
-          PATCH_NUMBER: ${{ inputs.patch || '0' }}
+          PATCH_NUMBER: ${{ inputs.patch || '1' }}
         run: |
           VERSION_REF="${CROSSDESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
           if [[ ! "${VERSION_REF}" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]]; then
@@ -47,16 +58,20 @@ jobs:
           fi
           VERSION_BASE="${VERSION_REF#v}"
           BUILD_DATE=$(TZ=Asia/Shanghai date +%Y%m%d)
-          if [[ ! "${PATCH_NUMBER}" =~ ^[0-9]+$ ]]; then
-            PATCH_NUMBER=0
+          if [[ ! "${PATCH_NUMBER}" =~ ^[0-9]+$ ]] || (( PATCH_NUMBER > 99 )); then
+            echo "::error::patch must be an integer between 0 and 99"
+            exit 1
           fi
           if [[ "${PATCH_NUMBER}" != "0" ]]; then
+            RELEASE_TAG="v${VERSION_BASE}-${PATCH_NUMBER}"
             VERSION_NUM="v${VERSION_BASE}-${PATCH_NUMBER}-${BUILD_DATE}"
           else
+            RELEASE_TAG="v${VERSION_BASE}"
             VERSION_NUM="v${VERSION_BASE}-${BUILD_DATE}"
           fi
           echo "version=${VERSION_NUM}" >> "$GITHUB_OUTPUT"
-          echo "Resolved build version: ${VERSION_NUM}"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release tag: ${RELEASE_TAG} (artifact version: ${VERSION_NUM})"
 
   build-windows-x64:
     name: Build & Sign Windows x64 Installer
@@ -68,6 +83,7 @@ jobs:
       USE_CUDA: ${{ inputs.use_cuda && 'true' || 'false' }}
       AMD_AMF_SDK_DIR: ${{ github.workspace }}/build/amf-sdk
       XMAKE_GLOBALDIR: D:\xmake_global
+      CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
     steps:
       - name: Cache xmake dependencies
         uses: actions/cache@v5
@@ -123,7 +139,18 @@ jobs:
       - name: Build Windows x64 binaries
         shell: pwsh
         run: |
-          xmake f -v -p windows -a x64 -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=false --USE_CUDA=$env:USE_CUDA --AMD_AMF_SDK_DIR=$env:AMD_AMF_SDK_DIR -y
+          $xmakeArgs = @(
+            "f", "-v", "-p", "windows", "-a", "x64", "-m", "release",
+            "--CROSSDESK_VERSION=$env:VERSION_NUM",
+            "--CROSSDESK_PORTABLE=false",
+            "--USE_CUDA=$env:USE_CUDA",
+            "--AMD_AMF_SDK_DIR=$env:AMD_AMF_SDK_DIR"
+          )
+          if (![string]::IsNullOrEmpty($env:CROSSDESK_UPDATE_PUBLIC_KEY)) {
+            $xmakeArgs += "--CROSSDESK_UPDATE_PUBLIC_KEY=$env:CROSSDESK_UPDATE_PUBLIC_KEY"
+          }
+          $xmakeArgs += "-y"
+          & xmake @xmakeArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           xmake b -vy crossdesk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -216,7 +243,7 @@ jobs:
     name: Build Android arm64 APK
     uses: ./.github/workflows/build-android.yml
     with:
-      patch: ${{ inputs.patch || '0' }}
+      patch: ${{ inputs.patch || '1' }}
 
   sign-android-arm64:
     name: Sign Android arm64 Release APK
@@ -225,3 +252,86 @@ jobs:
     with:
       version: ${{ needs.build-android-arm64.outputs.version }}
     secrets: inherit
+
+  publish-release:
+    name: Publish GitHub Release & Signed version.json
+    needs: [prepare-version, build-windows-x64, build-android-arm64, sign-android-arm64]
+    if: ${{ inputs.publish_release }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
+      ANDROID_VERSION_NUM: ${{ needs.build-android-arm64.outputs.version }}
+      RELEASE_TAG: ${{ needs.prepare-version.outputs.release_tag }}
+      CUSTOM_NOTES: ${{ inputs.release_notes }}
+      CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
+      CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Download signed Windows x64 installer
+        uses: actions/download-artifact@v8
+        with:
+          name: crossdesk-win-x64-${{ env.VERSION_NUM }}
+          path: release-assets
+
+      - name: Download signed Android arm64 APK
+        uses: actions/download-artifact@v8
+        with:
+          name: crossdesk-android-arm64-${{ env.ANDROID_VERSION_NUM }}
+          path: release-assets
+
+      - name: Generate and Ed25519-sign version.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '{"downloads":{}}\n' > current-version.json
+          if [[ -n "${CUSTOM_NOTES}" ]]; then
+            printf '%s\n' "${CUSTOM_NOTES}" > release-notes.md
+          else
+            cat > release-notes.md <<EOF
+          CrossDesk 定制版 ${RELEASE_TAG}（Windows x64 被控端 + Android arm64 控制端）
+
+          - 包含已签名的 Windows x64 安装包与 Android arm64 APK（支持原地覆盖升级）
+          - 版本清单与安装包均经过 Ed25519 签名与 SHA-256 校验
+          EOF
+          fi
+          DOWNLOAD_BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/"
+          python3 .github/scripts/update_version_manifest.py \
+            --current current-version.json \
+            --output release-assets/version.json \
+            --artifacts release-assets \
+            --download-base "${DOWNLOAD_BASE}" \
+            --tag "${VERSION_NUM}" \
+            --release-tag "${RELEASE_TAG}" \
+            --name "CrossDesk Custom ${RELEASE_TAG}" \
+            --notes release-notes.md
+          cat release-assets/version.json
+
+      - name: Publish GitHub Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              "release-assets/crossdesk-win-x64-${VERSION_NUM}.exe" \
+              "release-assets/crossdesk-android-arm64-${ANDROID_VERSION_NUM}.apk" \
+              "release-assets/version.json" \
+              --clobber --repo "${GITHUB_REPOSITORY}"
+            gh release edit "${RELEASE_TAG}" \
+              --title "CrossDesk Custom ${RELEASE_TAG}" \
+              --notes-file release-notes.md \
+              --latest \
+              --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${RELEASE_TAG}" \
+              "release-assets/crossdesk-win-x64-${VERSION_NUM}.exe" \
+              "release-assets/crossdesk-android-arm64-${ANDROID_VERSION_NUM}.apk" \
+              "release-assets/version.json" \
+              --title "CrossDesk Custom ${RELEASE_TAG}" \
+              --notes-file release-notes.md \
+              --target "${GITHUB_SHA}" \
+              --latest \
+              --repo "${GITHUB_REPOSITORY}"
+          fi

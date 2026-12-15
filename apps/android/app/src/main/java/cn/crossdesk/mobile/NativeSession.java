@@ -844,6 +844,8 @@ final class NativeSession implements AutoCloseable {
     static native boolean nValidAppVersion(String version);
     static native boolean nHasAppUpdate(String version, byte[] releaseJson);
     static native String nCheckMobileUpdate(String version, byte[] releaseJson);
+    // [custom] Verify Ed25519 update manifest signature via linked OpenSSL 3.
+    static native boolean nVerifyEd25519(byte[] payload, String signatureHex, String publicKeyHex);
     static native String diagnosticReport(String directory, String host, int port, boolean failure);
     private static native long nCreate(NativeSession owner, String host, int port, String identity, String logs, String roots, String trustKey, boolean controllerOnly);
     private static native String nGenerateTrustKey();

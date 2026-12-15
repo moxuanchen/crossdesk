@@ -228,6 +228,8 @@ jobs:
       - name: Build APKs
         working-directory: apps/android
         shell: bash
+        env:
+          CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
         run: |
           log="${RUNNER_TEMP}/gradle-assemble.log"
           for attempt in 1 2 3; do

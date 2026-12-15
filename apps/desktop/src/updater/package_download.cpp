@@ -91,6 +91,8 @@ struct Transfer {
     const size_t length = size * count;
     long status = 0;
     curl_easy_getinfo(t.request.get(), CURLINFO_RESPONSE_CODE, &status);
+    // [custom] Ignore intermediate 3xx redirect response bodies (e.g. GitHub Releases -> CDN).
+    if (status >= 300 && status < 400) return length;
     if (t.cancel || length > t.part.length - t.received) return 0;
     if (t.expected_range.empty()) {
       if (status != 200) return 0;
@@ -195,8 +197,9 @@ class Download {
 
  private:
   void Start(Part part, bool ranges) {
+    // [custom] Enable HTTPS-only redirects for GitHub Releases CDN downloads.
     auto request =
-        MakeHttpsRequest(proxy_, artifact_.url, false, static_cast<long>(kTimeout.count()));
+        MakeHttpsRequest(proxy_, artifact_.url, true, static_cast<long>(kTimeout.count()));
     auto* c = request.get();
     if (!c) throw std::runtime_error("Cannot initialize update request");
     auto& t =
@@ -299,7 +302,7 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
                      const HttpProxyRoute& proxy) {
   if (!proxy.valid) throw std::runtime_error("Update proxy configuration unavailable");
   if (!artifact.size || artifact.size > kMaxPackageSize ||
-      artifact.url != std::string(kDownloadOrigin) + "/" + artifact.filename)
+      !IsAllowedDownloadUrl(artifact.url, artifact.filename))
     throw std::runtime_error("Invalid update request");
   if (!InitializeCurl()) throw std::runtime_error("Cannot initialize update download");
   const auto deadline = Clock::now() + kTimeout;

@@ -24,5 +24,9 @@ struct HttpProxyResult {
 HttpProxyResult GetViaProxy(const HttpProxyRoute& proxy, const std::string& url,
     bool redirects, long timeout_seconds, const std::function<bool(const char*, size_t)>& receive,
     const std::function<bool()>& cancelled = {});
+// [custom] Direct or proxied HTTPS GET via libcurl (supports cross-host HTTPS-only redirects).
+HttpProxyResult GetHttps(const HttpProxyRoute& proxy, const std::string& url,
+    bool redirects, long timeout_seconds, const std::function<bool(const char*, size_t)>& receive,
+    const std::function<bool()>& cancelled = {});
 }  // namespace crossdesk
 #endif

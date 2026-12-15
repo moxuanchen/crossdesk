@@ -50,7 +50,8 @@ class UpdateChecker {
   Fetch fetch_;
   std::future<UpdateCheckResult> pending_;
   std::optional<VersionInfo> latest_;
-  TimePoint next_check_{};
+  // [custom] Default to manual-only checks (no automatic startup or background polling).
+  TimePoint next_check_ = TimePoint::max();
   Status status_ = Status::Idle;
   unsigned int failures_ = 0;
   bool update_available_ = false;

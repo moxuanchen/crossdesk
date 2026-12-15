@@ -2558,7 +2558,8 @@ export component MainWindow inherits Window {
                     font-size: 11px;
                     vertical-alignment: center;
                 }
-                /* [custom] Official update badge in status bar commented out.
+                // [custom] Status bar update badge restored for manual GitHub Releases updates
+                // (only visible after user manually checks and finds a newer version).
                 if root.update-available && (status-bar.show-version || root.update-download-state != UpdateDownloadState.idle): VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 0;
@@ -2602,7 +2603,6 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                */
                 if status-bar.show-version: Text {
                     text: root.current-version;
                     horizontal-stretch: 0;
@@ -4491,7 +4491,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    /* [custom] Official update summary and sponsor sections in About dialog commented out.
+                    // [custom] Update summary card restored for manual GitHub Releases updates.
                     if root.update-available: FlatSurface {
                         height: update-summary.preferred-height + 24px;
                         background: WorkbenchStyle.field-surface;
@@ -4535,6 +4535,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    /* [custom] Official sponsor sections in About dialog remain commented out.
                     if SponsorDirectory.special.length > 0: SpecialSponsorStrip {
                         active: root.window-active;
                         open-link(url) => { root.open-about-link(url); }
@@ -4597,7 +4598,7 @@ export component MainWindow inherits Window {
                 }
                 HorizontalLayout {
                     alignment: end; spacing: 8px;
-                    /* [custom] Official update check buttons commented out.
+                    // [custom] Manual check-for-updates and install buttons restored for custom GitHub Releases.
                     if root.update-available: WorkbenchButton {
                         width: max(80px, about-update-button-metrics.preferred-width + 24px);
                         height: 32px;
@@ -4615,7 +4616,6 @@ export component MainWindow inherits Window {
                         clicked => { root.check-for-updates(); }
                         check-button-metrics := Text { visible: false; text: UiStrings.check-for-updates; font-size: 12px; }
                     }
-                    */
                     SettingsButton { width: 80px; primary: true; text: UiStrings.ok; clicked => { root.about-open = false; } }
                 }
             }
@@ -4666,7 +4666,7 @@ export component MainWindow inherits Window {
                             accessible-label: update-website-label.text;
                             accessible-action-default => { root.open-website(); }
                             update-website-label := Text {
-                                text: UiStrings.access-website + "https://crossdesk.cn";
+                                text: UiStrings.access-website + "https://github.com/moxuanchen/crossdesk/releases";
                                 color: website-touch.has-hover ? UiTheme.pick(#254cc0, #b3ceff) : WorkbenchStyle.accent;
                                 font-size: 13px;
                                 vertical-alignment: center;

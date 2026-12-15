@@ -17,11 +17,12 @@ final class AboutPages {
     private final Runnable settings;
     private final LicenseCatalog catalog;
     private final AppUpdateChecker updates;
-    private TextView updateStatus, updateLink, checkButton;
+    private final AppUpdateInstaller installer;
+    private TextView updateStatus, updateLink, downloadButton, checkButton;
     private LinearLayout updateRow;
 
-    AboutPages(MainActivity activity,MobileUi ui,Runnable settings,AppUpdateChecker updates){
-        this.activity=activity;this.ui=ui;this.settings=settings;this.updates=updates;
+    AboutPages(MainActivity activity,MobileUi ui,Runnable settings,AppUpdateChecker updates,AppUpdateInstaller installer){
+        this.activity=activity;this.ui=ui;this.settings=settings;this.updates=updates;this.installer=installer;
         LicenseCatalog loaded;try{loaded=new LicenseCatalog(activity);}catch(Exception error){loaded=null;}catalog=loaded;
     }
     // A document route stores its parent and catalog asset, never the document body.
@@ -61,13 +62,20 @@ final class AboutPages {
     void show(){
         LinearLayout content=activity.formPage("about",L10n.tr("关于 CrossDesk"),settings);
         LinearLayout version=activity.section(content,"");value(version,L10n.tr("版本"),applicationVersion());
-        /* [custom] Official update link and check-for-updates button commented out.
-        updateRow=ui.row();updateRow.setPadding(ui.dp(16),0,ui.dp(16),0);updateRow.addView(activity.updateDot(),ui.size(8,8));
-        updateLink=ui.action("",ui.blue,()->open("https://crossdesk.cn"));updateLink.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);updateLink.setPadding(ui.dp(8),ui.dp(12),0,ui.dp(12));updateRow.addView(updateLink,new LinearLayout.LayoutParams(0,-2,1));version.addView(updateRow);
-        updateStatus=ui.text("",13,false);updateStatus.setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(8));version.addView(updateStatus);
-        checkButton=ui.action(L10n.tr("检查更新"),ui.blue,activity::checkAppUpdates);version.addView(checkButton);renderUpdates();
-        */
-        updateRow=null;updateLink=null;updateStatus=null;checkButton=null;
+        // [custom] Manual check-for-updates & in-app overwrite download/install section.
+        updateRow=ui.row();updateRow.setPadding(ui.dp(16),ui.dp(8),ui.dp(16),ui.dp(4));updateRow.addView(activity.updateDot(),ui.size(8,8));
+        updateLink=ui.text("",14,true);updateLink.setTextColor(ui.ink);updateLink.setPadding(ui.dp(8),0,0,0);
+        updateRow.addView(updateLink,new LinearLayout.LayoutParams(0,-2,1));version.addView(updateRow);
+        downloadButton=ui.action(L10n.tr("下载并覆盖安装"),ui.blue,activity::downloadOrInstallAppUpdate);
+        downloadButton.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        downloadButton.setPadding(ui.dp(16),ui.dp(10),ui.dp(16),ui.dp(10));
+        version.addView(downloadButton);
+        updateStatus=ui.text("",13,false);updateStatus.setPadding(ui.dp(16),ui.dp(4),ui.dp(16),ui.dp(8));version.addView(updateStatus);
+        checkButton=ui.action(L10n.tr("检查更新"),ui.blue,activity::checkAppUpdates);
+        checkButton.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        checkButton.setPadding(ui.dp(16),ui.dp(10),ui.dp(16),ui.dp(10));
+        version.addView(checkButton);
+        renderUpdates();
         ui.gap(content,28);
         actionLink(version,L10n.tr("复制诊断 ID"),()->activity.copyDiagnostics(false));
         actionLink(version,L10n.tr("复制最近故障信息"),()->activity.copyDiagnostics(true));
@@ -83,18 +91,59 @@ final class AboutPages {
     }
     void renderUpdates(){
         if(updateStatus==null)return;
-        updateRow.setVisibility(updates.updateAvailable()?View.VISIBLE:View.GONE);
-        updateLink.setText(L10n.format("新版本可用：v{0}",updates.availableVersion));
-        String status=!activity.hasNetworkConsent()?L10n.tr("完成隐私授权后可检查更新"):switch(updates.status){
-            case CHECKING -> L10n.tr("正在检查更新…");
-            case UP_TO_DATE -> L10n.tr("当前已是最新版本");
-            case FAILED -> L10n.tr("检查失败，请稍后重试");
-            default -> "";
-        };
+        boolean hasUpdate=updates.updateAvailable()&&updates.availablePackage!=null;
+        updateRow.setVisibility(hasUpdate?View.VISIBLE:View.GONE);
+        downloadButton.setVisibility(hasUpdate?View.VISIBLE:View.GONE);
+        if(hasUpdate){
+            double sizeMb=updates.availablePackage.size/(1024.0*1024.0);
+            updateLink.setText(String.format(java.util.Locale.US,"新版本可用：v%s（%.1f MB）",updates.availableVersion,sizeMb));
+        }
+        boolean downloading=installer!=null&&installer.status==AppUpdateInstaller.Status.DOWNLOADING;
+        boolean verifying=installer!=null&&installer.status==AppUpdateInstaller.Status.VERIFYING;
+        boolean ready=installer!=null&&hasUpdate&&installer.isReadyFor(updates.availableVersion);
+        boolean installFailed=installer!=null&&installer.status==AppUpdateInstaller.Status.FAILED;
+        if(downloading){
+            downloadButton.setText(L10n.format("取消下载（{0}%）",installer.progress));
+            downloadButton.setTextColor(ui.red);
+            downloadButton.setEnabled(true);
+        }else if(verifying){
+            downloadButton.setText(L10n.tr("正在校验安装包…"));
+            downloadButton.setTextColor(ui.secondary);
+            downloadButton.setEnabled(false);
+        }else if(ready){
+            downloadButton.setText(L10n.tr("立即覆盖安装"));
+            downloadButton.setTextColor(ui.blue);
+            downloadButton.setEnabled(true);
+        }else{
+            downloadButton.setText(L10n.tr("下载并覆盖安装"));
+            downloadButton.setTextColor(ui.blue);
+            downloadButton.setEnabled(true);
+        }
+        String status;
+        boolean isError=false;
+        if(downloading){
+            status=L10n.format("正在应用内下载更新… {0}%",installer.progress);
+        }else if(verifying){
+            status=L10n.tr("正在校验 SHA-256 完整性…");
+        }else if(ready){
+            status=L10n.tr("安装包已校验通过，点击上方按钮即可覆盖安装");
+        }else if(installFailed){
+            status=installer.error;
+            isError=true;
+        }else{
+            status=switch(updates.status){
+                case CHECKING -> L10n.tr("正在检查更新…");
+                case UP_TO_DATE -> L10n.tr("当前已是最新版本");
+                case FAILED -> L10n.tr("检查失败，请确认网络可访问 GitHub 后重试");
+                default -> "";
+            };
+            isError=updates.status==AppUpdateChecker.Status.FAILED;
+        }
         updateStatus.setText(status);updateStatus.setVisibility(status.isEmpty()?View.GONE:View.VISIBLE);
-        updateStatus.setTextColor(updates.status==AppUpdateChecker.Status.FAILED?ui.red:ui.secondary);
-        checkButton.setEnabled(updates.status!=AppUpdateChecker.Status.CHECKING);
-        checkButton.setAlpha(checkButton.isEnabled()?1f:.5f);
+        updateStatus.setTextColor(isError?ui.red:ui.secondary);
+        boolean checkEnabled=updates.status!=AppUpdateChecker.Status.CHECKING&&!downloading&&!verifying;
+        checkButton.setEnabled(checkEnabled);
+        checkButton.setAlpha(checkEnabled?1f:.5f);
     }
     private void components(){
         LinearLayout content=activity.formPage("open-source",L10n.tr("开源组件"),this::show);

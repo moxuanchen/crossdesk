@@ -1,191 +1,85 @@
-# 常见问题 / FAQ
+# 常见问题 (FAQ)
 
-[返回 README](../README_ZH.md) · [English](#english)
-
-## 未连接服务器，或提示 TLS 证书错误
-
-先确认网络可用、两端使用预期的服务器配置。自托管环境检查信令端口、证书有效期、主机名匹配和系统信任；详见 [自托管指南](SELF_HOSTING.md)。这一步解决后，再排查远程设备和 P2P 连接。
-
-## 已连接服务器，但远程设备离线
-
-确认被控端 CrossDesk 仍在运行，双方连接同一个信令服务，并重新复制被控端当前的本机 ID。切换服务器后，原来的 ID 和连接记录可能不再适用。
-
-## 对等连接失败
-
-默认连接策略已允许 TURN 中继回退。可在 **☰ → 设置** 中开启 **强制中继连接**，保存后重新连接以排查直连问题。自托管用户还需检查 Coturn 是否正常运行，以及中继端口 TCP/UDP、媒体端口范围 UDP 是否放通。
-
-公共服务的兼容性变更也会影响旧客户端；请核对 [Release 说明](https://github.com/kunkundi/crossdesk/releases)，尽量让两端使用兼容的近期版本。
-
-## Mac mini 没有接显示器，如何远程连接？
-
-在已登录的 Mac 上为 CrossDesk 授予录屏权限。「设置」中的「未连接显示器时自动创建虚拟屏」默认开启。只剩 macOS 占位屏或没有显示器时，CrossDesk 会创建 **CrossDesk Virtual Display**，默认分辨率为 1920×1080。连接后，可在控制栏的「设置 → 分辨率」中切换到 2560×1440 或 3840×2160（4K）。已有实体显示器或 Snug 虚拟屏时，CrossDesk 使用现有屏幕。无屏时断开连接会保留虚拟屏供下次连接。接回显示器或关闭该设置后，CrossDesk 会在空闲时撤掉自己创建的屏幕。
-
-## macOS 有连接但黑屏，或无法操作键鼠
-
-### Mac 作为控制端，工具栏正常但远程画面全黑
-
-当 Slint 无法提供可叠加视频的 Metal 图层时，CrossDesk 会自动改用 CPU 处理视频帧，在窗口内直接绘制，并在日志中记录回退。如果仍然黑屏，从菜单栏彻底退出 CrossDesk，在终端运行以下命令，让界面和视频都使用软件渲染。
-
-```bash
-SLINT_BACKEND=winit-software CROSSDESK_MACOS_VIDEO_RENDERER=software /Applications/CrossDesk.app/Contents/MacOS/CrossDesk
-```
-
-如需单独排查 VideoToolbox 原生纹理，退出后运行下面的命令。有可用的 Metal 图层时，CrossDesk 会通过 CPU 拷贝并上传 NV12 帧，再由 Metal 绘制。两条命令都只影响本次启动，正常重新打开应用即可恢复原设置。
-
-```bash
-CROSSDESK_MACOS_VIDEO_RENDERER=cpu-upload /Applications/CrossDesk.app/Contents/MacOS/CrossDesk
-```
-
-### Mac 作为被控端，无法共享屏幕或操作键鼠
-
-在“系统设置 → 隐私与安全性”中检查 CrossDesk 的屏幕录制与辅助功能权限。更换应用位置或签名、更新开发构建后，可能需要重新授权并重启应用。
-
-同一团队正式签名且应用标识与签名要求兼容的版本，正常升级通常可以沿用权限。从未签名或 ad-hoc 旧版升级后，退出旧版并启动新版，新版会在后台处理当前用户的辅助功能和录屏权限迁移，再引导重新授权。每项权限的完成状态会单独保存。
-
-迁移失败或中断时，打开“设置 → 系统权限”，点击“重试权限迁移”。也可选择“稍后”继续使用客户端，受影响的被控功能在授权后启用。若系统设置仍显示已授权但功能异常，彻底退出 CrossDesk，在对应权限列表中移除旧条目后重新添加 `/Applications/CrossDesk.app`，再启动应用。
-
-问题仍存在时，再次退出 CrossDesk，在当前登录用户的终端中仅执行与故障对应的一条命令，重置 CrossDesk 的该项授权。
-
-```bash
-# 录屏权限异常
-tccutil reset ScreenCapture cn.crossdesk.app
-# 辅助功能权限异常
-tccutil reset Accessibility cn.crossdesk.app
-```
-
-执行后重新启动 CrossDesk，按提示在系统设置中授权。仍有旧路径或旧版本条目时，可在对应权限列表中移除旧条目后重新添加当前应用。
-
-## 会话工具栏里没有麦克风，或被控电脑录不到声音
-
-- **没有麦克风图标。** 在控制端打开会话工具栏或移动端悬浮菜单，确认已关闭仅观看，且被控电脑和控制端的 CrossDesk 都支持麦克风透传。
-- **有图标，但录不到声音。** 在控制端开启麦克风共享，确认系统默认麦克风有输入，并允许 CrossDesk 访问它。然后在被控端的会议或录音应用中选对应的虚拟麦克风。[各系统的输入设备名称](USER_GUIDE.md#microphone-forwarding)
-- **被控 Mac 提示虚拟麦克风不可用。** 先到 macOS **系统设置 → 声音 → 输入** 查找 `CrossDesk Microphone`。如果缺少设备，按安装状态处理。[检查被控 Mac 的虚拟麦克风](USER_GUIDE.md#macos-virtual-microphone)
-
-## Linux Wayland 无法捕获画面
-
-Wayland 画面捕获依赖启用了 Wayland 支持的构建、宿主系统 PipeWire 0.3 和桌面门户授权；无法捕获时也可在 X11 会话中对比验证。构建选项见 [Linux 构建说明](BUILD.md#linux)。
-
-## Linux 电脑未连接显示器或没有图形会话
-
-正常启动 CrossDesk 即可自动发现并选择当前用户的已有 X11 桌面，保留原来的 Dock 和应用，无需知道显示编号；多个会话会根据登录状态和活动状态自动选择。只看到 CrossDesk、背景一片黑，通常是创建了未运行桌面环境的裸 Xvfb；请改为复用原桌面。需要独立虚拟桌面时安装 `xvfb xfce4 dbus`，使用 `--headless-size 1920x1080 --headless-session startxfce4`。部署与限制见 [Linux 无头运行](HEADLESS.md)。
-
-## Windows 锁屏后无法操作
-
-在被控电脑检查 CrossDesk Service 是否安装、是否运行，并保持 CrossDesk 客户端运行。便携版可在“设置 → 锁屏控制服务”安装。服务状态检查命令见 [Windows 服务说明](../README_ZH.md#windows-service)。
-
-“断开连接后自动锁屏”可用不代表锁屏控制服务可用：锁屏由客户端调用系统功能，输入登录密码则需要服务。若 Android 手机能看到登录界面但输入法无法输入，可在远程键盘中切换到 **电脑键盘**，对比数字、字母与回车是否有效；反馈时注明两端版本、安装版或便携版，以及两种键盘的表现。
-
-若电脑键盘可用而手机系统输入法不可用，请用完整 Windows 安装包更新被控电脑，使客户端、服务和会话辅助程序来自同一版本。只更新手机端或替换 `CrossDesk.exe` 可能仍使用旧服务。
-
-若日志出现 `Secure desktop text injection failed: error=unknown_command`，通常表示服务与主程序版本不匹配。安装版请用完整安装包修复；自行部署构建的用户按 [Windows 服务更新步骤](USER_GUIDE.md#windows-service-development-update) 更新服务后重连。
-
-## Windows 被控端用百度输入法时，中文双引号打不出来
-
-先看会话工具栏中的隐私屏是否开启。百度输入法 6.1.13.13 在中文标点模式下会自动补齐一对 `“”`，再把光标移到中间。隐私屏的本地输入屏蔽会拦下输入法生成的这些按键，因此可能出现中文逗号正常、双引号没有上屏的情况。
-
-需要保持隐私屏时，可在被控端切换到微软拼音。桌面会话若已启用剪贴板同步，也可在控制端复制 `“”` 后粘贴到远端。如果隐私屏原本就没有开启，请在反馈中注明在哪一端切换了输入法、输入文字的应用和两端 CrossDesk 版本。
-
-## 移动端连接后没有进入隐私屏
-
-Android、iOS 和鸿蒙原生移动端可在悬浮菜单直接开关“隐私屏”，按钮显示电脑确认的状态。开启时会遮住电脑画面并屏蔽本地键鼠。自动开启还需电脑勾选“被连接时开启隐私屏”，并处于支持遮罩的桌面；锁屏、登录界面及尚未附加用户界面的无人值守模式不提供遮罩。
-
-旧客户端可能不提供隐私屏控制，请确认两端已更新且移动端有该入口。若提示失败，查看电脑返回的原因；旧版或 Web 控制端同时在线时可能阻止开启。“断开连接后自动锁屏”是独立功能。Windows 被控端可通过 Ctrl+Alt+Shift+F12 应急恢复本地显示与输入。
-
-## 被控 Windows 电脑没有接显示器
-
-CrossDesk 会自动选择可用的采集方式，并尝试使用随 Windows 安装包或便携包提供的虚拟显示器。请确认 CrossDesk Service 已安装且可运行；未安装服务时，普通权限下可能无法准备虚拟显示器。
-
-无人值守模式会优先恢复已记录的显示分辨率，没有记录时使用 1920×1080。驱动不可用时，仍可能进入系统提供的兼容画面，分辨率和帧率会降低。接入真实显示器后重新连接，也可以检查是否恢复正常画面。
-
-安装包附带的驱动位于 `usbmmidd_v2`，许可文件随包提供。卸载安装版会移除由 CrossDesk 安装的驱动，原先为其他软件安装的驱动保持不动。便携版需要手动移除时，可在设备管理器中卸载“USB Mobile Monitor Virtual Display”。
-
-## 修改密码后连接失败
-
-密码使用 6 位数字或英文字母，区分大小写。ID 模式修改时需连接服务器，等待成功并重新连接后使用新密码；IP 直连使用独立密码，修改成功后立即生效。控制端保存的旧密码需要重新输入。
-
-## 密码正确，仍提示不是可信设备
-
-被控电脑可能开启了“仅允许可信设备控制”。先在控制端复制配对信息，再到被控端的可信名单添加并核对指纹；手机入口为 **设置 → 本机配对信息**。旧客户端、当前终端 CLI 和 MCP 都无法进行此配对。换设备或清除应用数据后可能需要重新配对，详见 [可信设备说明](CONNECTIONS.md#trusted-devices)。
-
-## 收到的文件在哪里
-
-桌面端见 **☰ → 设置 → 文件保存路径**。iOS 收到的文件位于应用的 `Documents/Received`，可从分享入口导出。Android 和鸿蒙通过会话中的保存 / 导出入口保留文件；Android 会在结束会话后清除临时接收文件，请在断开前导出。
-
-## 关闭主窗口后为什么还能连接
-
-关闭主窗口会隐藏窗口，客户端仍在后台运行。需要结束程序时，从系统托盘或 macOS 菜单栏中选择退出。
-
-## Windows 没有安装 CUDA，如何编译
-
-可以先使用 `--USE_CUDA=false` 构建。需要 CUDA 编解码支持时，按 [构建指南](BUILD.md) 安装对应依赖；PowerShell 中设置环境变量应使用 `$env:CUDA_PATH = "实际安装目录"`。
-
-## iOS 构建产物为什么不能直接安装
-
-从 [App Store](https://apps.apple.com/app/id6828859211) 可直接安装。GitHub 构建产物若标为未签名，需要自己的签名才能装到设备上，也可通过 Xcode 签名运行。见 [iOS 构建要求](../apps/ios/README.md)。
+[返回首页](../README.md) · [文档导航](README.md) · [使用指南](USER_GUIDE.md) · [连接与安全](CONNECTIONS.md)
 
 ---
 
-<a id="english"></a>
+## 连接与网络
 
-## English
+### 1. Android 端提示「当前为仅 IP 直连模式，请输入 IP 或域名」
 
-[Back to README](../README.md)
+这是本定制版的默认保护机制。在仅 IP 直连模式下，客户端不会连接官方信令服务器，因此不接受 9 位设备 ID。
 
-| Symptom | What to check |
-| --- | --- |
-| Server disconnected / TLS error | Network access, signaling endpoint, certificate dates, hostname, and system trust. See [self-hosting](SELF_HOSTING_EN.md). |
-| Remote device offline | Keep the host running, connect both sides to the same signaling server, and copy its current ID again. |
-| P2P connection failed | The default connection policy already allows TURN relay fallback. Enable Force Relay in Settings, save, and reconnect to troubleshoot direct connections. For self-hosting, check Coturn and relay/media firewall ports. Review [release compatibility notes](https://github.com/kunkundi/crossdesk/releases). |
-| Mac client shows the toolbar but the remote video is black | [Try software video rendering](#mac-client-video-rendering). |
-| Black screen / no input on a Mac host | Grant Screen Recording and Accessibility, then reopen the app. Release updates with compatible signing identities normally retain permissions. For migration or stale grants, see [macOS permission repair](#repair-macos-permissions). |
-| Microphone icon missing | Open the session toolbar or the mobile floating menu and turn off view-only mode. Both the controller and the desktop host need a version that supports microphone forwarding. |
-| Host app receives no microphone audio | Enable microphone sharing on the controller and check its default input and microphone permission. Select the virtual microphone in the host app. [Device names by platform](USER_GUIDE_EN.md#microphone-forwarding) |
-| Virtual microphone unavailable on a Mac host | Look for `CrossDesk Microphone` in **System Settings → Sound → Input** on that Mac. [Check the Mac host’s virtual microphone](USER_GUIDE_EN.md#macos-virtual-microphone) |
-| No capture on Linux Wayland | Check the Wayland build option, host PipeWire 0.3, and desktop portal permission. Compare with an X11 session. See [Linux build instructions](BUILD_EN.md#linux). |
-| Linux host has no monitor or graphical session | Start CrossDesk normally to automatically discover and select your existing desktop, preserving its Dock and apps; no display number is needed. A bare Xvfb shows only CrossDesk on a black background; use an existing session or install Xfce and specify `--headless-session startxfce4`. See [Linux headless operation](HEADLESS_EN.md). |
-| Cannot control a Windows lock screen | Install/start CrossDesk Service and keep the host client running. See [service commands](../README.md#windows-service). |
-| Android can connect but cannot type a Windows login password | Locking on disconnect does not verify service availability. Check CrossDesk Service, then compare the phone IME with **Computer keyboard** in the remote keyboard panel. Include both client versions, installer/portable edition, and both keyboard results in the report. |
-| Chinese double quotes disappear with Baidu Pinyin on a Windows host | Check whether the privacy screen is on. Its local input guard blocks the keystrokes Baidu Pinyin 6.1.13.13 generates to complete paired quotes. To keep the screen private, switch to Microsoft Pinyin on the host or paste the quotes if clipboard sync is already enabled. If the privacy screen was off, report which computer switched input methods, the affected app, and both CrossDesk versions. |
-| Privacy screen does not activate for a mobile connection | Use **Privacy screen** in the native mobile floating menu. Update both clients if the entry is missing. Automatic activation also requires the host setting and a supported user desktop; older or Web controllers connected at the same time may prevent it. Locking on disconnect is separate. |
-| Mac host has no monitor attached | In a signed-in session with Screen Recording permission, **Create a virtual display when no monitor is connected** is on by default. When only the macOS placeholder or no output is available, CrossDesk creates a virtual display at 1920×1080. During a connection, select **Settings → Resolution** in the control bar to switch to 2560×1440 or 3840×2160 (4K). CrossDesk reuses existing displays, including Snug. The managed display remains available between connections and is released when idle after a monitor is attached or the setting is disabled. |
-| Windows host has no monitor attached | CrossDesk automatically selects a capture method and tries the bundled virtual display. Check that CrossDesk Service is installed and running. Unattended mode prefers a saved resolution, otherwise 1920×1080. If the driver is unavailable, resolution and frame rate may be limited. Reconnect after attaching a physical monitor to check recovery. |
-| Removing the bundled virtual display driver | The installer removes a driver installed by CrossDesk. For a portable build, uninstall “USB Mobile Monitor Virtual Display” in Device Manager when it is no longer needed. |
-| Saved password no longer works | Use six case-sensitive ASCII letters or digits. ID password changes require a server connection; wait for confirmation. Direct IP has a separate password that applies immediately after a successful change. Enter the new password on the controller. |
-| Correct password but device is not trusted | Copy the controller’s pairing information, add it to the host’s trusted list, and compare fingerprints. Mobile: Settings → This device’s pairing info. Older clients, the current terminal CLI and MCP cannot complete this pairing. |
-| Cannot find received files | Desktop: Settings → File Save Path. iOS: share from `Documents/Received`. Android / HarmonyOS: use the save/export action. Export Android files before disconnecting, as its temporary received files are cleared when the session ends. |
-| Main window closed but app still running | Closing hides the window. Use the tray/menu-bar exit command to quit. |
-| Windows build without CUDA | Build with `--USE_CUDA=false`, or follow the [CUDA build instructions](BUILD_EN.md). Use `$env:CUDA_PATH` in PowerShell. |
-| iOS artifact cannot be installed directly | Install from the [App Store](https://apps.apple.com/app/id6828859211), or sign the unsigned build yourself. See [iOS installation](../apps/ios/README.md). |
+- 请直接输入 Windows 电脑的局域网 IP、私网 VPN IP（如 Tailscale/WireGuard IP）、IPv6 地址或域名（默认端口 `52888` 可省略）。
+- 如果确实需要使用 9 位设备 ID 或自建信令服务器，请前往 Android 端 **设置 → 连接模式** 关闭 **仅 IP 直连**（Windows 端也需同步关闭）。
 
-### Mac client video rendering
+### 2. IP 直连一直连不上或超时怎么办？
 
-If Slint has no compatible Metal layer, CrossDesk draws video in the window using CPU pixel buffers and logs the fallback. If the video stays black, quit CrossDesk from the menu bar and run this command in Terminal to use software rendering for both the interface and the video.
+按顺序排查以下四项：
 
-```bash
-SLINT_BACKEND=winit-software CROSSDESK_MACOS_VIDEO_RENDERER=software /Applications/CrossDesk.app/Contents/MacOS/CrossDesk
-```
+1. **网络互通**：确认手机与电脑在同一局域网或同一个私网 VPN 中（例如手机尝试 ping 或访问电脑 IP）。
+2. **端口一致**：确认 Windows 主界面显示的端口号与 Android 端输入一致（默认 `52888`）。IPv6 带端口需加方括号，例如 `[2001:db8::20]:52888`。
+3. **防火墙放行**：Windows 防火墙需允许 `52888` 端口的 **TCP 与 UDP** 入站连接，且注意网络配置文件（公用网络 / 专用网络）是否拦住了入站规则。
+4. **冷却限流**：若刚才多次输错 IP 密码触发限流，需等待 **15 分钟** 冷却期结束后重试。
 
-To isolate native VideoToolbox texture handling, quit the app and try the command below. When a compatible Metal layer is available, CrossDesk copies NV12 frames through the CPU and uploads them to Metal for drawing. Both commands apply to one launch. Reopen the app normally to restore your usual settings.
+---
 
-```bash
-CROSSDESK_MACOS_VIDEO_RENDERER=cpu-upload /Applications/CrossDesk.app/Contents/MacOS/CrossDesk
-```
+## 锁屏、解锁与空格密码
 
-### Repair macOS permissions
+### 3. 电脑处于锁屏状态时能连接并解锁吗？
 
-Release upgrades with compatible signing identities normally retain permissions. After upgrading an unsigned or ad-hoc build, quit the old app and launch the new version. It migrates Accessibility and Screen Recording in the background for the current user, then guides you through authorization. Completion is saved separately for each permission.
+**可以**，但前提是 Windows 端使用的是 **安装版**（本仓库 `build-custom.yml` 默认构建的就是安装版），且 `crossdesk_service.exe` 系统服务正常运行：
 
-For failed or interrupted migrations, open **Settings → System permissions** and choose **Retry migration**. Choose **Later** to continue using the client. Affected host features become available after authorization. If access appears enabled while capture or input still fails, quit CrossDesk, remove the old entry from the affected privacy list, add `/Applications/CrossDesk.app` again, and reopen the app.
+- 请确保电脑没有进入睡眠/休眠状态（本定制版默认关闭 `keep_awake`，建议在 Windows 电源设置中将休眠设为「从不」）。
+- Android 端连入锁屏桌面后会弹出 Windows 账号密码框，输入密码即可远程解锁；支持勾选「下次直接登录」加密保存在本机。
 
-If the issue persists, quit CrossDesk and run only the command for the affected permission in the logged-in user's terminal.
+### 4. Windows 锁屏密码包含空格，能正常输入吗？
 
-```bash
-# Screen Recording permission issue
-tccutil reset ScreenCapture cn.crossdesk.app
-# Accessibility permission issue
-tccutil reset Accessibility cn.crossdesk.app
-```
+**支持**。本定制版已专门修复两端：
 
-Reopen CrossDesk and grant the requested permission in System Settings. If entries for older paths or builds remain, remove the old entry from the affected permission list and add the current app again.
+- Windows 端对空格字符发送标准虚拟键 `VK_SPACE`（而非易被安全桌面忽略的 Unicode 扫描码）；
+- Android 端密码框已关闭输入法自动联想/纠错，且新增右侧 **眼睛图标**，可以点击明文核对空格数量与位置。
 
-If the issue persists, [open an issue](https://github.com/kunkundi/crossdesk/issues) with both OS versions, client versions, connection mode, and reproduction steps. Remove passwords and private device information from logs or screenshots before sharing them.
+### 5. 断开连接后 Windows 没有自动锁屏？
+
+本定制版默认开启 `lock_on_disconnect = true`。如果未自动锁屏，请检查：
+
+- 是否曾从旧版配置目录保留了 `lock_on_disconnect = false`（在 Windows 端 **设置** 中确认该开关已打开）；
+- 是否还有其他控制端尚未断开（仅在全部远控会话断开时触发锁屏）。
+
+---
+
+## 隐私熄屏
+
+### 6. 连接后 Windows 显示器没有真正熄屏，或者熄屏后无法本地恢复？
+
+- 本定制版默认启用隐私屏，且默认模式为 **物理熄屏（`display_off`）**。部分显示器/显卡驱动（或无外接显示器的虚拟屏环境）在硬件熄屏响应上存在差异：
+  - 若显示器不支持或唤醒异常，可在 Windows 端 **设置 → 常规 → 隐私保护** 中切换为「黑屏遮罩」模式。
+  - 若需在电脑旁临时接管，可在设置中保持勾选「允许本地解锁」，或直接从 Android 悬浮菜单关闭隐私屏。
+- 若之前安装过上游版本并保留了旧配置文件，旧配置中的 `enable_privacy_screen = false` 或 `privacy_black_screen = true` 会优先生效；可手动在设置中开启或清理旧配置后重启。
+
+---
+
+## 界面、更新与构建签名
+
+### 7. Windows 主界面为什么没有「远程桌面」输入框和「最近连接」？
+
+本仓库定位为 **Windows 纯被控端 + Android 纯主控端**，为了保持桌面端简洁、防止误操作，已在 `apps/desktop/src/gui/ui/main_window.slint` 中将远程主控卡片、最近连接、DeskHub、公告、反馈与赞助商广告注释隐藏，但未删除逻辑代码。如需恢复，搜索该文件中的 `[custom]` 注释块还原并重新构建即可。
+
+### 8. 如何检查并升级到新版本？会新增多余安装包吗？
+
+本定制版已断开官方更新服务器，改用本仓库独立的 GitHub Releases 更新机制，**默认不自动后台检查、不静默下载**：
+
+- **发版方式**：在 GitHub Actions 运行 **Build Custom (Windows x64 + Android arm64)**，递增 `patch` 号（如 `1`、`2`、`3`）并保持 `publish_release=true`，工作流会自动发布带 Ed25519 签名的 `version.json` 与双端签名安装包。
+- **升级方式**：
+  - **Windows 端**：打开 **菜单 → 关于 → 检查更新** → 手动确认下载安装。程序会验签并静默原地覆盖原安装目录，自动清理临时文件。
+  - **Android 端**：打开 **设置 → 关于 → 检查更新** → 点击 **下载并覆盖安装**。应用内下载到私有缓存并校验 Ed25519 与 SHA-256 后调起系统安装器原地覆盖安装（首次需授权一次「安装未知应用」），重启后自动清理临时缓存，不会在手机「下载」目录留下多余 APK。
+
+### 9. Android 覆盖安装新 APK 提示「签名不一致」或「无法降级」？
+
+- **签名不一致**：之前安装的是上游官方包或其他密钥签名的包，需先卸载旧包再安装本仓库签名包；之后只要继续使用同一份 `ANDROID_KEYSTORE_BASE64` Secret，即可无损覆盖升级。
+- **无法安装旧版本 / 版本号未增长**：同一基础版本重新构建时，触发 `build-custom.yml` 请务必把 `patch` 参数递增（如从 `0` 改为 `1`、`2`）。
+
+### 10. Windows 运行安装包时提示「Windows 已保护你的电脑」或「未知发布者」？
+
+自签代码签名证书不在系统默认商业根证书列表中，属于正常现象。可点击「更多信息 → 仍要运行」，或按 [构建与签名指南 · 信任自签证书](BUILD.md#安装并信任-windows-自签证书可选) 将对应的 `.cer` 公钥导入本机「受信任的根证书颁发机构」。

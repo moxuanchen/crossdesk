@@ -19,7 +19,7 @@ HttpsRequest MakeHttpsRequest(const HttpProxyRoute& proxy, const std::string& ur
   // An empty CURLOPT_PROXY explicitly requests a direct connection.
   if (!set(CURLOPT_URL, url.c_str()) || !set(CURLOPT_PROXY, endpoint.c_str()) ||
       !set(CURLOPT_NOPROXY, "") || !set(CURLOPT_NOSIGNAL, 1L) ||
-      !set(CURLOPT_FOLLOWLOCATION, redirects ? 1L : 0L) || !set(CURLOPT_MAXREDIRS, 4L) ||
+      !set(CURLOPT_FOLLOWLOCATION, redirects ? 1L : 0L) || !set(CURLOPT_MAXREDIRS, 6L) ||
       !set(CURLOPT_CONNECTTIMEOUT, 10L) || !set(CURLOPT_TIMEOUT, timeout_seconds) ||
       !set(CURLOPT_FAILONERROR, 1L)) return {};
 #if LIBCURL_VERSION_NUM >= 0x075500
@@ -33,18 +33,25 @@ HttpsRequest MakeHttpsRequest(const HttpProxyRoute& proxy, const std::string& ur
   return handle;
 }
 
-HttpProxyResult GetViaProxy(const HttpProxyRoute& proxy, const std::string& url,
+HttpProxyResult GetHttps(const HttpProxyRoute& proxy, const std::string& url,
     bool redirects, long timeout_seconds, const std::function<bool(const char*, size_t)>& receive,
     const std::function<bool()>& cancelled) {
-  if (proxy.url.empty() || !InitializeCurl()) return {};
+  if (!proxy.valid || !InitializeCurl()) return {};
   auto handle = MakeHttpsRequest(proxy, url, redirects, timeout_seconds);
   auto* c = handle.get();
   if (!c) return {};
   auto set = [c](CURLoption option, auto value) { return curl_easy_setopt(c, option, value) == CURLE_OK; };
-  using Receiver = std::function<bool(const char*, size_t)>;
-  if (!set(CURLOPT_WRITEDATA, &receive) || !set(CURLOPT_WRITEFUNCTION,
+  struct ReceiveContext {
+    CURL* handle;
+    const std::function<bool(const char*, size_t)>* receive;
+  } ctx{c, &receive};
+  if (!set(CURLOPT_WRITEDATA, &ctx) || !set(CURLOPT_WRITEFUNCTION,
       +[](char* bytes, size_t unit, size_t count, void* arg) -> size_t {
-        try { return (*static_cast<const Receiver*>(arg))(bytes, unit * count) ? unit * count : 0; }
+        const auto* context = static_cast<const ReceiveContext*>(arg);
+        long status = 0;
+        curl_easy_getinfo(context->handle, CURLINFO_RESPONSE_CODE, &status);
+        if (status >= 300 && status < 400) return unit * count;
+        try { return (*context->receive)(bytes, unit * count) ? unit * count : 0; }
         catch (...) { return 0; }
       })) return {};
   if (cancelled && (!set(CURLOPT_NOPROGRESS, 0L) || !set(CURLOPT_XFERINFODATA, &cancelled) ||
@@ -58,5 +65,12 @@ HttpProxyResult GetViaProxy(const HttpProxyRoute& proxy, const std::string& url,
   result.ok = code == CURLE_OK && result.status == 200;
   result.certificate_error = code == CURLE_PEER_FAILED_VERIFICATION;
   return result;
+}
+
+HttpProxyResult GetViaProxy(const HttpProxyRoute& proxy, const std::string& url,
+    bool redirects, long timeout_seconds, const std::function<bool(const char*, size_t)>& receive,
+    const std::function<bool()>& cancelled) {
+  if (proxy.url.empty()) return {};
+  return GetHttps(proxy, url, redirects, timeout_seconds, receive, cancelled);
 }
 }  // namespace crossdesk

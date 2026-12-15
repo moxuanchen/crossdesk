@@ -101,7 +101,9 @@ def release_order(metadata):
     return numbers + (0,) * (4 - len(numbers)) + (patch,)
 
 
-def artifact_downloads(directory):
+def artifact_downloads(directory, download_base=DOWNLOAD_BASE):
+    if not download_base.endswith("/"):
+        download_base += "/"
     downloads = {}
     private_key = os.environ.get("CROSSDESK_UPDATE_PRIVATE_KEY", "")
     public_key = os.environ.get("CROSSDESK_UPDATE_PUBLIC_KEY", "")
@@ -121,7 +123,7 @@ def artifact_downloads(directory):
                 # Older releases may retain their unsigned APK after adding a signed one.
                 if "-unsigned-" in path.name:
                     continue
-            downloads[key] = {"url": DOWNLOAD_BASE + path.name, "filename": path.name,
+            downloads[key] = {"url": download_base + path.name, "filename": path.name,
                               "version": metadata["version"], "releaseDate": metadata["releaseDate"]}
             with path.open("rb") as artifact:
                 hasher = hashlib.sha256()
@@ -129,10 +131,15 @@ def artifact_downloads(directory):
                     hasher.update(chunk)
                 digest = hasher.hexdigest()
             downloads[key].update(size=path.stat().st_size, sha256=digest)
-            if private_key and key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key:
+            # [custom] Sign both desktop installers and signed Android release APKs with Ed25519.
+            signable = (
+                (key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key)
+                or (key == "android-arm64" and "-unsigned-" not in path.name)
+            )
+            if private_key and signable:
                 payload = json.dumps({
                     "schema": 1, "platform": key, "version": metadata["version"],
-                    "url": DOWNLOAD_BASE + path.name, "filename": path.name,
+                    "url": download_base + path.name, "filename": path.name,
                     "size": path.stat().st_size, "sha256": digest,
                 }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
                 downloads[key]["update"] = sign_update(payload, private_key, public_key)
@@ -162,7 +169,7 @@ def verify_downloads(downloads):
                 time.sleep(2 ** (attempt + 1))
 
 
-def merge_release(current, tag, name, notes, downloads, published_date=None):
+def merge_release(current, tag, name, notes, downloads, published_date=None, release_tag=None):
     if not isinstance(current, dict) or not isinstance(current.get("downloads"), dict):
         raise ValueError("Current version.json must contain a downloads object")
     mobile = re.fullmatch(r"(ios|android)-(v.+)", tag)
@@ -207,7 +214,8 @@ def merge_release(current, tag, name, notes, downloads, published_date=None):
     result.pop("platforms", None)
     result["downloads"] = {**current["downloads"], **accepted_downloads}
     if not mobile:
-        result.update({**metadata, "releaseName": name, "releaseNotes": notes, "tagName": tag})
+        result.update({**metadata, "releaseName": name, "releaseNotes": notes,
+                       "tagName": release_tag or tag})
     return result
 
 
@@ -216,6 +224,10 @@ def main():
     parser.add_argument("--current", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--artifacts", required=True, type=Path)
+    parser.add_argument("--download-base", default=DOWNLOAD_BASE,
+                        help="Base download URL prefix for artifacts (must end with /)")
+    parser.add_argument("--release-tag",
+                        help="Optional GitHub Release tag name stored in tagName (defaults to --tag)")
     parser.add_argument("--verify-downloads", action="store_true",
                         help="Check public download availability and file sizes before writing the manifest")
     parser.add_argument("--tag")
@@ -236,8 +248,8 @@ def main():
         published_date = None
     current_text = args.current.read_text(encoding="utf-8")
     current = json.loads(current_text)
-    downloads = artifact_downloads(args.artifacts)
-    result = merge_release(current, tag, name, notes, downloads, published_date)
+    downloads = artifact_downloads(args.artifacts, args.download_base)
+    result = merge_release(current, tag, name, notes, downloads, published_date, args.release_tag)
     if args.verify_downloads:
         verify_downloads(downloads)
     if result == current:

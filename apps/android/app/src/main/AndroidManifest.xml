@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.CAPTURE_KEYBOARD" />
+    <!-- [custom] Required to launch the system package installer for in-app overwrite updates. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Keep physical Back key events (device and scan code) available to the remote controller. -->
     <application android:name=".CrossDeskApplication" android:localeConfig="@xml/locales_config"
         android:enableOnBackInvokedCallback="false"
@@ -34,5 +36,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- [custom] Read-only ContentProvider exposing only cache/updates/update.apk for overwrite install. -->
+        <provider android:name=".UpdateFileProvider"
+            android:authorities="${applicationId}.updateprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

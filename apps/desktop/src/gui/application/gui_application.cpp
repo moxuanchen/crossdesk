@@ -2549,14 +2549,12 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   main->set_daemon_enabled(enable_daemon_);
   main->set_save_remote_previews(config_center_->IsSaveRemotePreviews());
 #if CROSSDESK_HAS_UPDATER
-  // [upstream default] const bool updates_supported = updater_ && updater_->Supported();
-  const bool updates_supported =
-      config_center_->IsAutoUpdateCheckEnabled() && updater_ && updater_->Supported();
-  main->set_auto_download_updates_supported(updates_supported);
-  main->set_auto_install_updates_supported(updates_supported && updater::Controller::kSupportsIdleInstall);
-  main->set_auto_download_updates(config_center_->AutoDownloadUpdates());
-  main->set_auto_install_updates(main->get_auto_install_updates_supported() &&
-                                 config_center_->AutoInstallUpdates());
+  // [custom] Updates are strictly manual (user-initiated check & download/install);
+  // keep automatic background download/install toggles hidden in Settings.
+  main->set_auto_download_updates_supported(false);
+  main->set_auto_install_updates_supported(false);
+  main->set_auto_download_updates(false);
+  main->set_auto_install_updates(false);
 #endif
   main->set_desktop_realtime_rate_control(config_center_->IsDesktopRealtimeRateControlEnabled());
   main->set_clipboard_sync_enabled(config_center_->IsClipboardSyncEnabled());
@@ -3180,7 +3178,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
   main->on_open_manual_download([this] {
     const auto& latest = update_checker_->latest();
     OpenUrl(latest && !latest->download_url.empty() ? latest->download_url
-                                                   : "https://crossdesk.cn");
+                                                   : updater::kReleasesPageUrl);
   });
   main->on_open_download([this, main] {
 #if CROSSDESK_HAS_UPDATER
@@ -3225,9 +3223,8 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     if (link.starts_with("https://")) OpenUrl(link);
   });
   main->on_open_website([this] {
-    // [custom] Official website link disabled.
-    // OpenUrl("https://crossdesk.cn");
-    (void)this;
+    // [custom] Point website link in update modal to custom GitHub Releases page.
+    OpenUrl(updater::kReleasesPageUrl);
   });
   main->on_prepare_vb_cable([this] {
 #ifdef _WIN32
@@ -3270,7 +3267,7 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     }
   });
   main->on_check_for_updates([this] {
-    if (!config_center_->IsAutoUpdateCheckEnabled()) return;
+    // [custom] Allow manual update checks against custom GitHub Releases manifest.
     update_checker_->RequestCheck();
     SyncMainWindow();
   });
@@ -4433,8 +4430,9 @@ bool GuiApplication::IdleForUpdate() {
 #endif
 
 void GuiApplication::PollUpdateCheck() {
-  // [custom] Gate official update checks behind config switch (default off).
-  if (!config_center_->IsAutoUpdateCheckEnabled()) return;
+  // [custom] Poll manual update checks and manual in-app updater progress only.
+  // UpdateChecker is manual-only (never auto-polls) and automatic background
+  // download/install are disabled below.
   const bool checked = update_checker_->Poll();
 #if CROSSDESK_HAS_UPDATER
   if (updater_) {
@@ -4447,13 +4445,9 @@ void GuiApplication::PollUpdateCheck() {
     const auto& latest = update_checker_->latest();
     const bool can_install = update_checker_->update_available() && latest &&
         updater_->Available(latest->update_envelope, latest->version);
-    const bool install = updater::Controller::kSupportsIdleInstall && can_install &&
-        config_center_->AutoInstallUpdates() &&
-        (update_checker_->status() == UpdateChecker::Status::Available ||
-         updater_->installing_when_idle());
     const bool scheduled = updater_->ScheduleAutomatic(
         can_install ? &latest->update_envelope : nullptr,
-        {config_center_->AutoDownloadUpdates(), install, install && IdleForUpdate(),
+        {false, false, false,
          ui_->main->get_update_confirm_open() || ui_->wall->get_update_confirm_open()},
         [this] { return config_center_->GetUpdateProxy(); });
     bool allow_commit = true;

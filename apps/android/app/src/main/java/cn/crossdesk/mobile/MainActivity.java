@@ -43,6 +43,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private PageHost pageHost;
     private AboutPages aboutPages;
     private AppUpdateChecker appUpdates;
+    private AppUpdateInstaller appUpdateInstaller;
     private View settingsUpdateDot, aboutUpdateDot, settingsUpdateButton, aboutUpdateRow;
     private TextView aboutUpdateLabel;
     private boolean navigatingBack;
@@ -64,11 +65,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab";
-    // [custom] Switchable IP-direct-only mode (default on) & official update checks (default off).
+    // [custom] Switchable IP-direct-only mode (default on). Updates use custom GitHub Releases and are strictly manual.
     private static final String IP_DIRECT_ONLY = "ipDirectOnly";
-    private static final String OFFICIAL_UPDATES_ENABLED = "officialUpdatesEnabled";
     boolean isIpDirectOnly() { return preferences != null && preferences.getBoolean(IP_DIRECT_ONLY, true); }
-    boolean isOfficialUpdatesEnabled() { return preferences != null && preferences.getBoolean(OFFICIAL_UPDATES_ENABLED, false); }
     private SharedPreferences preferences;
     private ThemeMode.Choice themeMode;
     private String settingsDeviceId;
@@ -192,6 +191,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         sessionDefaults = preferences;
         remoteVersionCheck=new RemoteVersionCheck(this::showRemoteUpdate);
         appUpdates=new AppUpdateChecker(applicationVersion(),this::renderAppUpdates);
+        // [custom] Clean up any previously staged APK on startup so no stale installer lingers.
+        AppUpdateInstaller.cleanup(this);
+        appUpdateInstaller=new AppUpdateInstaller(this::renderAppUpdates);
         previews=RemotePreviewStore.get(this);previews.addListener(previewChanged);previews.enforceConsent();
         if (getLastNonConfigurationInstance() instanceof AnnouncementInbox inbox
                 && state != null && serverKey().equals(state.getString("themeServer"))) {
@@ -799,7 +801,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void consent(Runnable accepted){
         if(privacyDialog!=null&&privacyDialog.isShowing())return;
         Dialog dialog=new PrivacyConsentDialog(this,ui,()->{
-            preferences.edit().putBoolean("networkConsent",true).apply();appUpdates.setEnabled(isOfficialUpdatesEnabled()&&foreground);renderSignaling();ensureSignaling();accepted.run();
+            preferences.edit().putBoolean("networkConsent",true).apply();renderSignaling();ensureSignaling();accepted.run();
         });
         privacyDialog=dialog;dialog.setOnDismissListener(d->{if(privacyDialog==dialog)privacyDialog=null;});dialog.show();
     }
@@ -1147,18 +1149,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         preferenceSwitch(hardwareKeys, L10n.tr("Alt+Caps Lock → 远端 Alt+Tab"), ALT_CAPS_AS_ALT_TAB, false, physicalKeyboard::setAltCapsAsAltTab);
         footer(content, L10n.tr("仅在前台远控时替代应用收到的实体按键，不拦截系统保留键。本机 Caps Lock 状态仍可能改变。"));
         ui.gap(content, 12);
-        // [custom] Switchable connection and official update preferences (IP-direct-only ON by default, official updates OFF by default).
+        // [custom] Switchable IP-direct-only mode (default ON).
         LinearLayout connectionPolicy = section(content, L10n.tr("连接模式"), MobileUi.SETTINGS_CARD_RADIUS);
         preferenceSwitch(connectionPolicy, L10n.tr("仅 IP 直连"), IP_DIRECT_ONLY, true, checked -> {
             if (checked) stopSignaling();
             else ensureSignaling();
             settings(false);
-        });
-        ui.divider(connectionPolicy);
-        preferenceSwitch(connectionPolicy, L10n.tr("检查官方更新"), OFFICIAL_UPDATES_ENABLED, false, checked -> {
-            appUpdates.setEnabled(checked && hasNetworkConsent() && foreground);
-            if (!checked) resetRemoteVersionCheck();
-            renderAppUpdates();
         });
         ui.gap(content, 12);
         if (!isIpDirectOnly()) {
@@ -1427,12 +1423,30 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     // so bypass the official network consent gate for local features (unlock, clipboard, PiP).
     boolean hasNetworkConsent(){return isIpDirectOnly() || preferences.getBoolean("networkConsent",false);}
     void checkAppUpdates(){
-        if (!isOfficialUpdatesEnabled()) return;
-        if(hasNetworkConsent())appUpdates.checkNow();
-        else consent(appUpdates::checkNow);
+        // [custom] Strictly manual update check against custom GitHub Releases;
+        // allowed directly in IP-direct-only mode without official network consent.
+        if (appUpdateInstaller != null && appUpdateInstaller.isBusy()) return;
+        appUpdates.checkManual();
+    }
+    void downloadOrInstallAppUpdate() {
+        if (appUpdateInstaller == null) return;
+        if (appUpdateInstaller.isBusy()) {
+            appUpdateInstaller.cancel();
+            return;
+        }
+        AppUpdateChecker.ReleasePackage pkg = appUpdates.availablePackage;
+        if (pkg == null || !pkg.isValid()) return;
+        if (appUpdateInstaller.isReadyFor(pkg.version)) {
+            appUpdateInstaller.install(this);
+            return;
+        }
+        appUpdateInstaller.startDownload(this, pkg, () -> appUpdateInstaller.install(this));
     }
     private void renderAppUpdates(){
         boolean available=appUpdates.updateAvailable();
+        if (appUpdateInstaller != null) {
+            appUpdateInstaller.resetIfVersionChanged(appUpdates.availableVersion);
+        }
         if(settingsUpdateDot!=null)settingsUpdateDot.setVisibility(available?View.VISIBLE:View.GONE);
         if(aboutUpdateDot!=null)aboutUpdateDot.setVisibility(available?View.VISIBLE:View.GONE);
         if(aboutUpdateLabel!=null)aboutUpdateLabel.setVisibility(available?View.VISIBLE:View.GONE);
@@ -1441,7 +1455,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(aboutPages!=null&&page.equals("about"))aboutPages.renderUpdates();
     }
     private AboutPages aboutPages(){
-        if(aboutPages==null)aboutPages=new AboutPages(this,ui,this::settings,appUpdates);
+        if(aboutPages==null)aboutPages=new AboutPages(this,ui,this::settings,appUpdates,appUpdateInstaller);
         return aboutPages;
     }
     private void about(){ aboutPages().show(); }
@@ -1680,7 +1694,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (session.isViewOnly()) controls.showViewOnlyNotice();
         if(!canUsePictureInPicture())prepareBackgroundSession(true);
         if(videoSettings.supported&&videoSettings.requestId==0)updateVideoSettings(videoSettings.selection, 0);
-        if(foreground&&isOfficialUpdatesEnabled()&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.connected();
+        // [custom] Remote host version popups disabled; updates are strictly manual per device.
+        // if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.connected();
     }
     @Override public void ended(String reason){
         if(session!=null)end(reason);
@@ -1720,11 +1735,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void cancelVideoSettingsTimeout(){if(videoSettingsTimeout!=null)mainHandler.removeCallbacks(videoSettingsTimeout);videoSettingsTimeout=null;}
     private void showRemoteUpdate(){
-        if(!isOfficialUpdatesEnabled()||!ready||session==null||!foreground||pictureInPictureUi||isInPictureInPictureMode()||isFinishing()||!preferences.getBoolean("networkConsent",false))return;
-        remoteUpdateDialog=new AlertDialog.Builder(this).setTitle(L10n.tr("升级提示")).setMessage(L10n.tr(RemoteVersionCheck.NOTICE)).setPositiveButton(L10n.tr("知道了"),null).create();
-        remoteUpdateDialog.setOnDismissListener(dialog->remoteUpdateDialog=null);
-        remoteUpdateDialog.setCanceledOnTouchOutside(false);
-        remoteUpdateDialog.show();
+        // [custom] Remote host version popups disabled.
+        return;
     }
     private void resetRemoteVersionCheck(){
         remoteVersionCheck.reset();
@@ -1790,7 +1802,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if(!videoSettings.supported)cancelVideoSettingsTimeout();
             if(controls!=null)controls.videoSettings(videoSettings);
             if(videoSettings.supported&&!wasSupported)updateVideoSettings(videoSettings.selection, 0);
-            if(foreground&&isOfficialUpdatesEnabled()&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.hostInfo(info);
+            // [custom] Remote host version popups disabled; updates are strictly manual per device.
+            // if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.hostInfo(info);
         }
     }
     private void dismissWindowsUnlock() {
@@ -2177,11 +2190,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         super.onPictureInPictureUiStateChanged(state);
         if(android.os.Build.VERSION.SDK_INT>=35&&state.isTransitioningToPip())setPictureInPictureUi(true);
     }
-    @Override protected void onResume(){super.onResume();resumed=true;verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
+    @Override protected void onResume(){super.onResume();resumed=true;if(appUpdateInstaller!=null)appUpdateInstaller.onResume(this);verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
     @Override protected void onPause(){resumed=false;updateClipboardFocus();dismissWindowsUnlock();if(session!=null)session.setUnlockForeground(false);syncKeyboardCapture();releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
-    @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();appUpdates.setEnabled(isOfficialUpdatesEnabled()&&hasNetworkConsent());if(!isIpDirectOnly()&&!skipThemeConsent&&!hasNetworkConsent())consent(this::renderSignaling);skipThemeConsent=false;ensureSignaling();showConnectionMessage();}
-    @Override protected void onStop(){if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.setEnabled(false);if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
+    @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();if(!isIpDirectOnly()&&!skipThemeConsent&&!hasNetworkConsent())consent(this::renderSignaling);skipThemeConsent=false;ensureSignaling();showConnectionMessage();}
+    @Override protected void onStop(){if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.cancelPending();if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         markSignalingBackgrounded();
         if(connectionDialog!=null)connectionDialog.dismiss();
         // Closing native PiP is an explicit end, not a request for invisible
@@ -2202,7 +2215,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (Build.VERSION.SDK_INT>=35) unregisterReceiver(systemAppearance);
         releaseKeys();
         getSystemService(InputManager.class).unregisterInputDeviceListener(inputDevices);
-        getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(signalingNetwork);dismissPrivacyUnlockDialog();mainHandler.removeCallbacks(documentTimeout);documentSession=null;documentToSave=null;appUpdates.setEnabled(false);pageHost.finish();resetRemoteVersionCheck();cancelVideoSettingsTimeout();cancelDisplayResolutionTimeout();previews.removeListener(previewChanged);if(privacyDialog!=null)privacyDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();announcementInbox.close();if(disconnectDialog!=null)disconnectDialog.dismiss();if(passwordDialog!=null)passwordDialog.dismiss();if(progressDialog!=null)progressDialog.dismiss();
+        getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(signalingNetwork);dismissPrivacyUnlockDialog();mainHandler.removeCallbacks(documentTimeout);documentSession=null;documentToSave=null;appUpdates.cancelPending();if(appUpdateInstaller!=null)appUpdateInstaller.cancel();pageHost.finish();resetRemoteVersionCheck();cancelVideoSettingsTimeout();cancelDisplayResolutionTimeout();previews.removeListener(previewChanged);if(privacyDialog!=null)privacyDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();announcementInbox.close();if(disconnectDialog!=null)disconnectDialog.dismiss();if(passwordDialog!=null)passwordDialog.dismiss();if(progressDialog!=null)progressDialog.dismiss();
         if(connectionDialog!=null)connectionDialog.dismiss();
         boolean retained=!isFinishing()&&backgroundSession!=null&&!backgroundSession.ended&&RemoteSessionService.current()==backgroundSession;
         if(backgroundSession!=null){

@@ -33,9 +33,8 @@ bool UpdateChecker::Poll(TimePoint now) {
     return false;
   }
   if (!pending_.valid()) {
-    if (now >= next_check_) {
-      RequestCheck(now);
-    }
+    // [custom] Manual-only update checks: do not auto-start checks on schedule.
+    (void)now;
     return false;
   }
   if (pending_.wait_for(0ms) != std::future_status::ready) {
@@ -70,13 +69,13 @@ bool UpdateChecker::Poll(TimePoint now) {
                                  latest_->release_date, latest_->patch);
   status_ = update_available_ ? Status::Available : Status::UpToDate;
   failures_ = 0;
-  next_check_ = now + 6h;
+  next_check_ = TimePoint::max();
   return true;
 }
 
 void UpdateChecker::ScheduleRetry(TimePoint now, UpdateCheckError error) {
-  constexpr std::chrono::minutes delays[] = {5min, 30min, 60min};
-  next_check_ = now + delays[std::min(failures_, 2u)];
+  (void)now;
+  next_check_ = TimePoint::max();
   failures_ = std::min(failures_ + 1, 3u);
   status_ = error == UpdateCheckError::CertificateVerification
                 ? Status::CertificateError : Status::Failed;
