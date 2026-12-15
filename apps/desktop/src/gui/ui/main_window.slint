@@ -1751,14 +1751,15 @@ export component MainWindow inherits Window {
                 border-radius: UiRadius.full;
                 background: UiTheme.hover-overlay;
                 Rectangle {
+                    private property <bool> host-online: root.host-presence == HostPresence.unused
+                        ? root.signal-connected : root.host-presence == HostPresence.online;
                     x: root.sidebar-expanded ? 12px : (parent.width - 8px) / 2;
                     y: (parent.height - 8px) / 2;
                     width: 8px; height: 8px; border-radius: 4px;
                     background: root.lan-mode
                         ? (root.lan-message != "" || root.lan-listener-error != "" ? UiTheme.warning
                             : root.lan-listening ? UiTheme.success : UiTheme.on-surface-variant)
-                        : (root.host-presence == HostPresence.unused ? root.signal-connected : root.host-presence == HostPresence.online)
-                            ? UiTheme.success : UiTheme.error;
+                        : self.host-online ? UiTheme.success : UiTheme.error;
                     animate x { duration: 220ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
                 }
                 Text {
