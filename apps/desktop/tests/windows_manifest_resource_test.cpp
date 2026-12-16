@@ -135,8 +135,14 @@ int main() {
   ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets,
                        "apps/desktop/resources/windows/wgc_plugin.rc");
   ok &= ExpectContains("apps/desktop/xmake/targets.lua", targets, "CROSSDESK_PORTABLE");
+  // [upstream default]
+  // ok &= ExpectContains("crossdesk.manifest", manifest,
+  //                      "level=\"requireAdministrator\"");
+  // [custom] Installed GUI runs asInvoker; privileged actions elevate on demand.
   ok &= ExpectContains("crossdesk.manifest", manifest,
-                       "level=\"requireAdministrator\"");
+                       "level=\"asInvoker\"");
+  ok &= ExpectNotContains("crossdesk.manifest", manifest,
+                          "level=\"requireAdministrator\"");
   ok &= ExpectContains("crossdesk.manifest", manifest,
                        "http://schemas.microsoft.com/SMI/2005/WindowsSettings");
   ok &= ExpectContains("crossdesk.manifest", manifest,

@@ -84,6 +84,7 @@
   - `apps/desktop/src/config_center/config_center.h` / `config_center.cpp`：默认 `ip_direct_only=true`、`connection_mode=ip`、`enable_privacy_screen=true`、`lock_on_disconnect=true`、`auto_update_check=false`、`auto_download_updates=false`。
   - `apps/desktop/src/privacy/privacy_screen_mode.h`：默认隐私屏模式改为 `PrivacyScreenMode::display_off`（物理熄屏）。
   - `apps/desktop/src/platform/windows/input/windows_text_input.h`：空格字符发送标准 `VK_SPACE`，修复锁屏/安全桌面空格输入。
+  - `apps/desktop/resources/windows/crossdesk.manifest`、`apps/desktop/tests/windows_manifest_resource_test.cpp`、`apps/desktop/src/app/main.cpp`、`apps/desktop/src/platform/windows/service/autostart_control.cpp` / `autostart_state.cpp`、`apps/desktop/src/gui/runtime/gui_runtime.cpp`、`apps/desktop/scripts/windows/trust_custom_cert.ps1`：Windows 安装版改为普通用户权限（`asInvoker`）无护盾启动，日常高权限操作（管理员窗口输入、锁屏/UAC、物理熄屏虚拟显示器）由 `CrossDeskService` 透明接管，开关开机自启/服务修复/覆盖更新按需提权，并提供一键信任本机自签证书脚本。
 - **Windows 端界面裁剪与去官方化**
   - `apps/desktop/src/gui/application/gui_application.cpp`：关闭首次启动欢迎弹窗，禁用官网与赞助链接回调，更新检查受 `auto_update_check` 开关控制。
   - `apps/desktop/src/gui/ui/main_window.slint` / `about_panel.slint`：注释远程桌面主控卡片（本机卡片全宽显示）、最近连接面板、DeskHub、公告、反馈、更新徽标与赞助商区块。

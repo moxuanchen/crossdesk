@@ -1812,7 +1812,10 @@ GuiApplication::~GuiApplication() {
 #endif
 }
 
-int GuiApplication::Run(bool login_launch) {
+// [upstream default] int GuiApplication::Run(bool login_launch) {
+// [custom] Accept optional flag to complete elevated autostart enable on launch.
+int GuiApplication::Run(bool login_launch, bool apply_autostart_on_launch) {
+  (void)apply_autostart_on_launch;
 #ifndef __OHOS__
   // Publish the GUI endpoint before configuration/media initialization, so a
   // second launch can queue activation even while this window is starting.
@@ -1940,6 +1943,19 @@ int GuiApplication::Run(bool login_launch) {
       LOG_WARN("Could not upgrade the unattended host: {}", error);
       // A pre-existing, armed machine identity still owns the network peer.
       if (IsUnattendedEnabled() && SharedHostIdentity::Configured()) return -1;
+    }
+  }
+  // [custom] Complete on-demand elevated autostart enable requested from an
+  // unelevated (asInvoker) Settings toggle.
+  if (apply_autostart_on_launch && SupportsServiceAutostart() &&
+      IsAdministratorProcess() && !IsServiceAutostartEnabled()) {
+    std::string enable_error;
+    if (!SetGuiAutostart(true, enable_error)) {
+      LOG_WARN("Could not complete elevated autostart enable: {}", enable_error);
+      if (!enable_error.empty()) autostart_migration_error = enable_error;
+    } else {
+      enable_autostart_ = true;
+      enable_autostart_last_ = true;
     }
   }
 #endif

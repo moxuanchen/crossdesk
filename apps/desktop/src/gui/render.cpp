@@ -14,7 +14,11 @@ Render::Render(std::unique_ptr<ConfigCenter> config)
 
 Render::~Render() = default;
 
-int Render::Run(bool login_launch) { return application_->Run(login_launch); }
+// [upstream default] int Render::Run(bool login_launch) { return application_->Run(login_launch); }
+// [custom] Forward optional elevated autostart enable flag to GuiApplication::Run.
+int Render::Run(bool login_launch, bool apply_autostart_on_launch) {
+  return application_->Run(login_launch, apply_autostart_on_launch);
+}
 #ifdef _WIN32
 int Render::RunUnattended(void* stop_event, UnattendedPower& power) {
   return application_->RunUnattended(stop_event, power);

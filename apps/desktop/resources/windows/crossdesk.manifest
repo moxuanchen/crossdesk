@@ -11,7 +11,9 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <!-- [upstream default] <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/> -->
+        <!-- [custom] Launch installed GUI unelevated; CrossDeskService handles elevated desktop ops and privileged settings elevate on demand. -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

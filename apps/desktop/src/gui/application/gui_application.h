@@ -37,7 +37,9 @@ public:
   explicit GuiApplication(std::unique_ptr<ConfigCenter> config = nullptr);
   ~GuiApplication();
 
-  int Run(bool login_launch = false);
+  // [upstream default] int Run(bool login_launch = false);
+  // [custom] Optional flag to complete elevated autostart enable on launch.
+  int Run(bool login_launch = false, bool apply_autostart_on_launch = false);
 #ifdef _WIN32
   int RunUnattended(void* stop_event, UnattendedPower& power);
 #endif

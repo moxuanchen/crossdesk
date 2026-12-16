@@ -14,6 +14,7 @@
 
 1. 双击运行 `crossdesk-win-x64-<version>.exe`，按向导完成安装。
 2. 安装版会部署 `crossdesk_service.exe` 系统服务与 `crossdesk_unlock.dll` 凭据解锁组件，从而支持：
+   - **日常无 UAC 弹窗启动（`asInvoker`）**：桌面主程序不再带蓝黄护盾，双击打开时静默拉起 `CrossDeskService` 接管高权限能力；仅在修改开机自启/无人值守、应用内覆盖更新或安装声卡驱动时按需提权；
    - **开机后未登录桌面 / Windows 锁屏状态下接受远程连接**；
    - **UAC 提权弹窗与安全桌面操作**；
    - **Android 端直接下发 Windows 账号密码自动解锁**。

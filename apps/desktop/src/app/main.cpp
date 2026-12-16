@@ -32,6 +32,7 @@
 #include "unattended_config.h"
 #include "unattended_power.h"
 #include "shared_identity.h"
+#include <shellapi.h>
 #endif
 
 #include "config_center.h"
@@ -128,6 +129,31 @@ bool IsServiceCliCommand(const char* arg) {
          std::strcmp(arg, "--service-help") == 0;
 }
 
+// [custom] On-demand UAC elevation helper for installed asInvoker builds.
+bool RelaunchCurrentExecutableElevated(const std::wstring& parameters,
+                                       DWORD* last_error = nullptr) {
+  const std::wstring executable = crossdesk::platform::CurrentExecutablePath();
+  if (executable.empty()) {
+    if (last_error) *last_error = ERROR_PATH_NOT_FOUND;
+    return false;
+  }
+  const std::wstring working_dir =
+      std::filesystem::path(executable).parent_path().wstring();
+  SHELLEXECUTEINFOW execute_info{};
+  execute_info.cbSize = sizeof(execute_info);
+  execute_info.fMask = SEE_MASK_NOASYNC;
+  execute_info.lpVerb = L"runas";
+  execute_info.lpFile = executable.c_str();
+  execute_info.lpParameters = parameters.empty() ? nullptr : parameters.c_str();
+  execute_info.lpDirectory = working_dir.c_str();
+  execute_info.nShow = SW_SHOWNORMAL;
+  if (!ShellExecuteExW(&execute_info)) {
+    if (last_error) *last_error = GetLastError();
+    return false;
+  }
+  return true;
+}
+
 void TryStartManagedWindowsService() {
   const auto service_path = GetSiblingServiceExecutablePath();
   const auto registration =
@@ -138,7 +164,11 @@ void TryStartManagedWindowsService() {
     return;
   }
 
-  if (crossdesk::SupportsServiceAutostart() && crossdesk::IsUnattendedEnabled() &&
+  // [custom] Only attempt in-process service repair when already elevated.
+  // Unelevated asInvoker launches can still call StartCrossDeskService()
+  // because RegisterService grants SERVICE_START to Authenticated Users.
+  if (crossdesk::IsAdministratorProcess() &&
+      crossdesk::SupportsServiceAutostart() && crossdesk::IsUnattendedEnabled() &&
       !crossdesk::IsSharedIdentityServiceConfigured()) {
     if (!crossdesk::RepairCrossDeskService(service_path.wstring()))
       crossdesk::get_logger()->warn("Could not prepare the service for shared-identity migration");
@@ -272,7 +302,8 @@ static int ExitForExistingInstance(
   return result == crossdesk::platform::InstanceResult::kAlreadyRunning ? 0 : 1;
 }
 
-static int RunApplication(int argc, char* argv[], bool login_launch) {
+static int RunApplication(int argc, char* argv[], bool login_launch,
+                          bool apply_autostart_on_launch = false) {
   // The instance guards are held before any configuration or logger is opened.
   auto path_manager = std::make_unique<crossdesk::PathManager>("CrossDesk");
   crossdesk::InitLogger(path_manager->GetLogPath());
@@ -333,7 +364,7 @@ static int RunApplication(int argc, char* argv[], bool login_launch) {
   }
 #endif
   crossdesk::Render render(std::move(config));
-  const int result = render.Run(login_launch);
+  const int result = render.Run(login_launch, apply_autostart_on_launch);
 #if defined(__linux__) || defined(_WIN32) || defined(__APPLE__)
   runtime_daemon.Shutdown(result != 0);
 #endif
@@ -517,14 +548,69 @@ int main(int argc, char* argv[]) {
   crossdesk::platform::SingleInstanceGuard client_instance;
   const bool login_launch = HasArgument(argc, argv, "--autostart");
   const bool child = HasArgument(argc, argv, "--child");
+#ifdef _WIN32
+  const bool elevate_enable_autostart =
+      HasArgument(argc, argv, "--elevate-enable-autostart");
+  const auto acquire_with_handoff_wait = [&](crossdesk::platform::SingleInstanceGuard& guard,
+                                             InstanceRole role) {
+    auto res = AcquireInstance(guard, role);
+    if (elevate_enable_autostart && res == InstanceResult::kAlreadyRunning) {
+      // [custom] Wait briefly for the previous unelevated GUI to release its
+      // single-instance mutex during on-demand autostart elevation handoff.
+      for (int attempt = 0; attempt < 50 && res == InstanceResult::kAlreadyRunning;
+           ++attempt) {
+        Sleep(100);
+        res = AcquireInstance(guard, role);
+      }
+    }
+    return res;
+  };
+#endif
   if (!child) {
+#ifdef _WIN32
+    const auto result = acquire_with_handoff_wait(launcher_instance, InstanceRole::kLauncher);
+#else
     const auto result = AcquireInstance(launcher_instance, InstanceRole::kLauncher);
+#endif
     if (result != InstanceResult::kAcquired)
       return ExitForExistingInstance(result, !login_launch);
   }
+#ifdef _WIN32
+  const auto result = acquire_with_handoff_wait(client_instance, InstanceRole::kClient);
+#else
   const auto result = AcquireInstance(client_instance, InstanceRole::kClient);
+#endif
   if (result != InstanceResult::kAcquired)
     return ExitForExistingInstance(result, !child && !login_launch);
+
+#ifdef _WIN32
+  // [custom] Installed GUI runs asInvoker by default. If unattended boot mode
+  // (or an explicit elevated autostart enable handoff) requires attaching to
+  // SharedHostIdentity (SYSTEM/Administrators only), elevate on demand here
+  // after verifying no existing GUI instance can simply be activated.
+  if (!child && !login_launch && !crossdesk::IsAdministratorProcess() &&
+      crossdesk::SupportsServiceAutostart() &&
+      (elevate_enable_autostart || crossdesk::IsUnattendedEnabled() ||
+       crossdesk::IsSharedIdentityServiceConfigured())) {
+    client_instance.Release();
+    launcher_instance.Release();
+    DWORD elevation_error = ERROR_SUCCESS;
+    const std::wstring forwarded_args =
+        elevate_enable_autostart ? L"--elevate-enable-autostart" : L"";
+    if (RelaunchCurrentExecutableElevated(forwarded_args, &elevation_error)) {
+      return 0;
+    }
+    if (elevation_error == ERROR_CANCELLED) {
+      return 0;
+    }
+    MessageBoxW(nullptr,
+                L"CrossDesk requires administrator privileges to attach to the "
+                L"configured unattended host.\n\nPlease allow the UAC prompt or "
+                L"disable unattended boot startup first.",
+                L"CrossDesk", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+    return 1;
+  }
+#endif
 
 #ifdef __linux__
   const int exit_code = crossdesk::RunWithLinuxDisplay(
@@ -542,7 +628,7 @@ int main(int argc, char* argv[]) {
   return exit_code;
 #elif defined(_WIN32)
   try {
-    return RunApplication(argc, argv, login_launch);
+    return RunApplication(argc, argv, login_launch, elevate_enable_autostart);
   } catch (const std::exception& error) {
     crossdesk::platform::WindowsRuntimeDaemon::Instance().Shutdown(false);
     std::string message = "CrossDesk could not continue.\n\n";

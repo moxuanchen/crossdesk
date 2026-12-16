@@ -116,6 +116,16 @@ gh workflow run build-custom-android.yml --ref dev -f patch=4 -f publish_release
 
 使用自签 `.pfx` 签名时，安装包与二进制文件已有完整数字签名，但因为不是商业 CA 颁发，Windows 默认仍会提示「未知发布者」。在自己的 Windows 电脑上一次性信任公钥即可消除该提示：
 
+**方式一（推荐）：运行仓库内置一键信任脚本**（直接从已签名的 `CrossDesk.exe` 或 `.cer` 提取公钥，无需接触 `.pfx` 私钥）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\apps\desktop\scripts\windows\trust_custom_cert.ps1
+```
+
+脚本会自动请求一次管理员权限，将公钥幂等导入本机 `LocalMachine\Root`（受信任的根证书颁发机构）与 `LocalMachine\TrustedPublisher`（受信任的发布者）并校验签名为 `Valid`。
+
+**方式二：手动导入**
+
 1. 双击生成证书时导出的 `crossdesk-win.cer`（或在已签名安装包右键「属性 → 数字签名 → 详细信息 → 查看证书 → 安装证书」）。
 2. 选择 **本地计算机**（需管理员权限）。
 3. 选择 **将所有的证书都放入下列存储 → 浏览 → 受信任的根证书颁发机构**，完成导入。

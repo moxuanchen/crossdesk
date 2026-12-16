@@ -40,6 +40,36 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error,
       return false;
     }
   }
+  // [custom] Installed GUI runs unelevated (asInvoker) by default. Avoid failing
+  // startup migration with an administrator warning when no migration work is needed.
+  if (change == StartupChange::migrate_in_gui && !IsAdministratorProcess()) {
+    std::optional<bool> previous_state;
+    if (QueryUnattendedPreference(previous_state)) {
+      if (previous_state == false) {
+        if (platform::IsInstalledAutostartAbsent("CrossDesk")) return true;
+      } else if (previous_state == true) {
+        if (ServiceAutostartMatches(true)) return true;
+      } else {
+        PathManager check_paths("CrossDesk");
+        const auto check_config = check_paths.GetCachePath() / "config.ini";
+        std::error_code check_ec;
+        if (!std::filesystem::exists(check_config, check_ec)) {
+          if (!check_ec) return true;
+        } else {
+          CSimpleIniA check_legacy;
+          check_legacy.SetUnicode(true);
+          if (check_legacy.LoadFile(check_config.c_str()) >= 0) {
+            const char* saved_flag =
+                check_legacy.GetValue("Settings", "enable_autostart", "");
+            if (_stricmp(saved_flag, "true") != 0 &&
+                std::strcmp(saved_flag, "1") != 0) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
   if (!IsAdministratorProcess()) {
     error = "Administrator privileges are required to configure boot startup";
     return false;
