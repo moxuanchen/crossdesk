@@ -12,12 +12,12 @@
 
 - **拆分独立工作流**（均仅手动触发 `workflow_dispatch`，两端互不阻塞，哪端改动或失败即可单独重跑）：
   - **Windows 端**：`.github/workflows/build-custom-windows.yml`（`Build Custom Windows (x64)`）：
-    1. `prepare-version`：解析发布标签 `v<base>-<patch>`（如 `v1.7.11-3`）与带日期的完整构建版本 `v<base>-<patch>-YYYYMMDD`（按 `Asia/Shanghai` 日期生成）。
+    1. `prepare-version`：读取 `.github/custom-versions.json` 中 `windows` 配置（可由输入参数临时覆盖），解析独立发布标签 `windows-v<base>-<patch>`（如 `windows-v1.7.11-3`）与带日期的完整构建版本 `v<base>-<patch>-YYYYMMDD`（按 `Asia/Shanghai` 日期生成）。
     2. `build-windows-x64`：在 `windows-2022` Runner 上编译桌面端（集成 AMD AMF 头文件、可选 CUDA 12.6.3 硬件编解码，并注入你的 `CROSSDESK_UPDATE_PUBLIC_KEY`），使用 `signtool` 对核心可执行文件/DLL 与 NSIS 安装包签名。
-    3. `publish-windows-release`（默认开启）：拉取当前最新 Release 的 `version.json`，调用 `.github/scripts/update_version_manifest.py` 仅更新 `windows-x64` 条目并保留已有 `android-arm64` 信息，用 `CROSSDESK_UPDATE_PRIVATE_KEY` 签名后上传 `.exe` 与合并后的 `version.json`。
+    3. `publish-windows-release`（默认开启）：拉取当前最新 Release 的 `version.json`，调用 `.github/scripts/update_version_manifest.py` 仅更新桌面端元数据与 `windows-x64` 条目并保留已有 `android-arm64` 信息，用 `CROSSDESK_UPDATE_PRIVATE_KEY` 签名后上传 `.exe` 与合并后的 `version.json` 至独立的 `windows-v<base>-<patch>` Release。
   - **Android 端**：`.github/workflows/build-custom-android.yml`（`Build Custom Android (arm64)`）：
-    1. `build-android-arm64` → `sign-android-arm64`：注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 与按公式自动递增的 `versionCode`（`major*1000000 + minor*10000 + rev*100 + patch`），编译并签名 `arm64-v8a` APK，校验 16 KB ELF/ZIP 对齐与内置隐私文档。
-    2. `publish-android-release`（默认开启）：拉取当前最新 Release 的 `version.json`，以 `--tag android-<version>` 调用 `.github/scripts/update_version_manifest.py` 仅更新 `android-arm64` 条目并保留已有桌面端元数据与 `windows-x64` 信息，签名后上传 `.apk` 与合并后的 `version.json`。
+    1. `prepare-version` → `build-android-arm64` → `sign-android-arm64`：读取 `.github/custom-versions.json` 中 `android` 配置（可由输入参数临时覆盖），注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 与按公式自动递增的 `versionCode`（`major*1000000 + minor*10000 + rev*100 + patch`），编译并签名 `arm64-v8a` APK，校验 16 KB ELF/ZIP 对齐与内置隐私文档。
+    2. `publish-android-release`（默认开启）：拉取当前最新 Release 的 `version.json`，以 `--tag android-<version>` 调用 `.github/scripts/update_version_manifest.py` 仅更新 `android-arm64` 条目并保留已有 Windows 端元数据与 `windows-x64` 信息，签名后上传 `.apk` 与合并后的 `version.json` 至独立的 `android-v<base>-<patch>` Release。
   - **并发发布保护**：两个发布任务共享 `concurrency.group: crossdesk-custom-release-publish`（`cancel-in-progress: false`），编译阶段完全并行，发布阶段自动串行合并，避免同时触发双端时 `version.json` 互相覆盖。
 - **关闭上游自动触发**：已注释掉 `build.yml`、`build-cli.yml`、`build-mcp.yml`、`check-versions.yml` 的 `push` 触发器，保留 `workflow_dispatch` / `pull_request`。
 
@@ -89,25 +89,25 @@ keytool -genkeypair -v \
 ### 手动触发构建与发布
 
 1. 按需进入仓库 **Actions**：
-   - 仅构建 Windows 端：**Build Custom Windows (x64) → Run workflow**
-   - 仅构建 Android 端：**Build Custom Android (arm64) → Run workflow**
-   - 双端同时发版：可依次或并行点击上述两个工作流（使用相同 `patch` 号时会自动合并到同一个 Release）。
+   - 仅构建 Windows 端：**Build Custom Windows (x64) → Run workflow**（发布独立标签 `windows-v<base>-<patch>`）
+   - 仅构建 Android 端：**Build Custom Android (arm64) → Run workflow**（发布独立标签 `android-v<base>-<patch>`）
+   - 双端可完全独立维护各自版本号与补丁号（默认读取 `.github/custom-versions.json`），也可并行触发；发布时共享合并后的最新 `version.json`。
 2. 选择分支（通常为 `dev`）并设置参数：
-   - `desktop_version`（仅 Windows）：留空则自动读取源码上游基线版本（如 `1.7.11`）；填写如 `1.7.12` 可临时覆盖。
-   - `patch`：定制补丁号（当前默认 `3`，范围 `0–99`）。**每次在同一上游基线上发布新版本时递增为 `1`、`2`、`3`…**，将生成 `v1.7.11-1`、`v1.7.11-2`、`v1.7.11-3` 等 Release，并自动递增 Android `versionCode` 确保手机无损覆盖安装。
+   - `windows_version` / `android_version`：留空则读取 `.github/custom-versions.json` 中对应平台的基线版本；填写如 `1.7.12` 可临时覆盖。
+   - `patch`：对应平台的独立补丁号（留空则读取 `.github/custom-versions.json`，范围 `0–99`）。**两端各自递增互不干扰**（例如 Windows 保持 `windows-v1.7.11-3`，Android 独立发布 `android-v1.7.11-4`、`android-v1.7.11-5`），Android 端同时自动递增 `versionCode` 确保手机无损覆盖安装。
    - `use_cuda`（仅 Windows）：默认 `true`，为 NVIDIA 显卡启用 CUDA 硬件编解码。
-   - `publish_release`：默认 `true`，构建与签名通过后自动发布到 GitHub Release 并合并更新已签名的 `version.json`。
+   - `publish_release`：默认 `true`，构建与签名通过后自动发布到对应平台的独立 GitHub Release 并合并更新已签名的 `version.json`。
    - `release_notes`：可选，本次发布的更新说明。
-3. 发布完成后，双端用户在 **设置 → 关于 → 检查更新** 即可拉取到新版本并原地覆盖升级。
+3. 发布完成后，对应平台用户在 **设置 → 关于 → 检查更新** 即可拉取到自己平台的新版本并原地覆盖升级（不会误提示另一端更新）。
 
 也可以使用 GitHub CLI 单独触发：
 
 ```bash
-# 仅构建并发布 Windows x64
+# 仅构建并发布 Windows x64（独立标签 windows-v1.7.11-3）
 gh workflow run build-custom-windows.yml --ref dev -f patch=3 -f use_cuda=true -f publish_release=true
 
-# 仅构建并发布 Android arm64
-gh workflow run build-custom-android.yml --ref dev -f patch=3 -f publish_release=true
+# 仅构建并发布 Android arm64（独立标签 android-v1.7.11-4）
+gh workflow run build-custom-android.yml --ref dev -f patch=4 -f publish_release=true
 ```
 
 ---

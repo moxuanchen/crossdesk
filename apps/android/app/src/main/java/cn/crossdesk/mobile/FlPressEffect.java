@@ -48,11 +48,16 @@ final class FlPressEffect {
                 v.animate().cancel();
                 v.setAlpha(dark ? 0.84f : 0.75f);
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                if (ValueAnimator.areAnimatorsEnabled()) {
-                    v.animate().alpha(1f).setDuration(250).setInterpolator(EASE_IN_OUT).start();
-                } else {
-                    v.setAlpha(1f);
-                }
+                // [custom] Post restore after performClick() so clicks that disable the button
+                // (setting alpha=0.45f) are never overwritten back to 1.0f by the release animation.
+                v.post(() -> {
+                    if (!v.isEnabled()) return;
+                    if (ValueAnimator.areAnimatorsEnabled()) {
+                        v.animate().alpha(1f).setDuration(250).setInterpolator(EASE_IN_OUT).start();
+                    } else {
+                        v.setAlpha(1f);
+                    }
+                });
             }
             return false;
         });

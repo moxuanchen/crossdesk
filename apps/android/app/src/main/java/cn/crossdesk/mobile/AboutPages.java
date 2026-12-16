@@ -80,12 +80,17 @@ final class AboutPages {
         // FlClash Brand Hero Card (24dp superellipse + e1 shadow)
         LinearLayout hero = ui.row();
         hero.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16));
+        android.widget.FrameLayout logoWrap = new android.widget.FrameLayout(activity);
+        logoWrap.setBackground(ui.background(Color.WHITE, 14));
+        SuperellipseDrawable.clipView(logoWrap, ui.dp(14));
         ImageView logo = new ImageView(activity);
         logo.setImageResource(R.drawable.mobile_brand);
         logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        logo.setBackground(ui.background(Color.WHITE, 14));
-        SuperellipseDrawable.clipView(logo, ui.dp(14));
-        hero.addView(logo, ui.size(48, 48));
+        // Slightly zoom inside the clipped frame so the PNG's baked-in grey outer edge is cropped cleanly.
+        logo.setScaleX(1.12f);
+        logo.setScaleY(1.12f);
+        logoWrap.addView(logo, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        hero.addView(logoWrap, ui.size(48, 48));
         LinearLayout heroInfo = ui.column();
         heroInfo.setPaddingRelative(ui.dp(14), 0, 0, 0);
         heroInfo.addView(ui.text("CrossDesk", 19, true));
@@ -197,22 +202,22 @@ final class AboutPages {
 
         if (downloading) {
             downloadButton.setText(L10n.format("取消下载（{0}%）", installer.progress));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.destructive, ui.dp(24), true, ui.dark));
+            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.destructive, ui.dp(22), true, ui.dark));
             downloadButton.setTextColor(Color.WHITE);
             downloadButton.setEnabled(true);
         } else if (verifying) {
             downloadButton.setText(L10n.tr("正在校验安装包…"));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.inset, ui.dp(24), false, ui.dark));
+            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.inset, ui.dp(22), false, ui.dark));
             downloadButton.setTextColor(ui.secondary);
             downloadButton.setEnabled(false);
         } else if (ready) {
             downloadButton.setText(L10n.tr("立即覆盖安装"));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(24), true, ui.dark));
+            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(22), true, ui.dark));
             downloadButton.setTextColor(Color.WHITE);
             downloadButton.setEnabled(true);
         } else {
             downloadButton.setText(L10n.tr("下载并覆盖安装"));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(24), true, ui.dark));
+            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(22), true, ui.dark));
             downloadButton.setTextColor(Color.WHITE);
             downloadButton.setEnabled(true);
         }

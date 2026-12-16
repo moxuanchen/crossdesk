@@ -56,6 +56,8 @@ final class SessionFileList extends BaseAdapter {
         menu.addView(empty, new LinearLayout.LayoutParams(-1, 0, 1));
         ListView list = new ListView(ui.context);
         list.setEmptyView(empty);
+        list.setSelector(android.R.color.transparent);
+        list.setOverScrollMode(View.OVER_SCROLL_NEVER);
         list.setDivider(new InsetDrawable(new ColorDrawable(ui.line), ui.dp(52), 0, 0, 0));
         list.setDividerHeight(1);
         list.setItemsCanFocus(true);

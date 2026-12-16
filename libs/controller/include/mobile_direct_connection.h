@@ -21,8 +21,9 @@ class DirectConnection {
  public:
   DirectConnection();
   ~DirectConnection();
-  static std::string Endpoint(const std::string& input);
-  static bool IsDomain(const std::string& input);
+  // [custom] Allow callers to pass a configurable default direct-connect port (defaults to 52888).
+  static std::string Endpoint(const std::string& input, unsigned default_port = 52888);
+  static bool IsDomain(const std::string& input, unsigned default_port = 52888);
   using Notify =
       std::function<void(MiniRtcConnectionStatus, const std::string&)>;
   bool Start(MiniRtcPeerPtr* peer, const std::string& endpoint,

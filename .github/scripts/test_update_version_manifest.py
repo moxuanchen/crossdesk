@@ -211,6 +211,66 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(result["tagName"], "v1.6.1-20261002")
         self.assertNotIn("platforms", result)
 
+    def test_independent_windows_and_android_patch_releases_coexist(self):
+        # Windows publishes windows-v1.7.11-3 independently.
+        win_downloads = self.files("crossdesk-win-x64-v1.7.11-3-20261216.exe")
+        win_base = "https://github.com/moxuanchen/crossdesk/releases/download/windows-v1.7.11-3/"
+        win_downloads = manifest.artifact_downloads(self.artifacts, win_base)
+        after_win = manifest.merge_release(
+            {"downloads": {}},
+            "v1.7.11-3-20261216",
+            "CrossDesk Windows v1.7.11-3",
+            "Windows notes",
+            win_downloads,
+            release_tag="windows-v1.7.11-3",
+        )
+        self.assertEqual(after_win["tagName"], "windows-v1.7.11-3")
+        self.assertEqual(after_win["version"], "1.7.11-3-20261216")
+        self.assertEqual(after_win["patch"], 3)
+        self.assertEqual(
+            after_win["downloads"]["windows-x64"]["url"],
+            win_base + "crossdesk-win-x64-v1.7.11-3-20261216.exe",
+        )
+
+        # Android independently bumps to android-v1.7.11-4 without changing top-level Windows metadata.
+        self.files("crossdesk-android-arm64-v1.7.11-4-20261216.apk")
+        and_base = "https://github.com/moxuanchen/crossdesk/releases/download/android-v1.7.11-4/"
+        and_downloads = manifest.artifact_downloads(self.artifacts, and_base)
+        after_and = manifest.merge_release(
+            after_win,
+            "android-v1.7.11-4-20261216",
+            "CrossDesk Android v1.7.11-4",
+            "Android notes",
+            and_downloads,
+            release_tag="android-v1.7.11-4",
+        )
+        self.assertEqual(after_and["tagName"], "windows-v1.7.11-3")
+        self.assertEqual(after_and["version"], "1.7.11-3-20261216")
+        self.assertEqual(after_and["patch"], 3)
+        self.assertEqual(after_and["downloads"]["windows-x64"], after_win["downloads"]["windows-x64"])
+        self.assertEqual(after_and["downloads"]["android-arm64"]["version"], "1.7.11-4-20261216")
+        self.assertEqual(
+            after_and["downloads"]["android-arm64"]["url"],
+            and_base + "crossdesk-android-arm64-v1.7.11-4-20261216.apk",
+        )
+
+        # Windows later independently bumps to windows-v1.7.11-5 via windows-v tag while keeping Android at 1.7.11-4.
+        self.files("crossdesk-win-x64-v1.7.11-5-20261220.exe")
+        win5_base = "https://github.com/moxuanchen/crossdesk/releases/download/windows-v1.7.11-5/"
+        win5_downloads = manifest.artifact_downloads(self.artifacts, win5_base)
+        after_win5 = manifest.merge_release(
+            after_and,
+            "windows-v1.7.11-5-20261220",
+            "CrossDesk Windows v1.7.11-5",
+            "Windows patch 5",
+            win5_downloads,
+            release_tag="windows-v1.7.11-5",
+        )
+        self.assertEqual(after_win5["tagName"], "windows-v1.7.11-5")
+        self.assertEqual(after_win5["patch"], 5)
+        self.assertEqual(after_win5["downloads"]["windows-x64"]["version"], "1.7.11-5-20261220")
+        self.assertEqual(after_win5["downloads"]["android-arm64"], after_and["downloads"]["android-arm64"])
+
 
 if __name__ == "__main__":
     unittest.main()

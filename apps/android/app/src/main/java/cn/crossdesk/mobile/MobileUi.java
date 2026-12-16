@@ -158,6 +158,7 @@ final class MobileUi {
         focused.setStroke(dp(1.5f), blue);
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         SuperellipseDrawable normal = new SuperellipseDrawable(input, dp(14));
+        normal.setStroke(Math.max(1, dp(0.75f)), dark ? 0x24FFFFFF : 0x16000000);
         states.addState(new int[]{}, normal);
         return states;
     }
@@ -310,12 +311,21 @@ final class MobileUi {
         return v;
     }
 
-    /** FlClash circular/pill icon button with ElasticPress micro-feedback. */
+    /** FlClash circular/pill icon button on page backgrounds with ElasticPress micro-feedback. */
     View iconButton(String icon, String label, Runnable click) {
+        return circularIconButton(icon, label, surface, ink, 20, click);
+    }
+
+    /** [custom] Borderless circular icon button (transparent resting bg + circular ink ripple) for headers, inputs, and glass menus. */
+    FrameLayout ghostIconButton(String icon, String label, int iconColor, int iconSizeDp, Runnable click) {
+        return circularIconButton(icon, label, Color.TRANSPARENT, iconColor, iconSizeDp, click);
+    }
+
+    private FrameLayout circularIconButton(String icon, String label, int bgColor, int iconColor, int iconSizeDp, Runnable click) {
         FrameLayout box = new FrameLayout(context);
-        box.setBackground(FlPressEffect.inkDrawable(surface, dp(22), false, dark));
-        Icon glyph = new Icon(context, icon, ink);
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER);
+        box.setBackground(FlPressEffect.inkDrawable(bgColor, dp(22), false, dark));
+        Icon glyph = new Icon(context, icon, iconColor);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(dp(iconSizeDp), dp(iconSizeDp), Gravity.CENTER);
         box.addView(glyph, p);
         box.setContentDescription(label);
         box.setClickable(true);

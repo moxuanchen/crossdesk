@@ -10,7 +10,7 @@
 
 这是本定制版的默认保护机制。在仅 IP 直连模式下，客户端不会连接官方信令服务器，因此不接受 9 位设备 ID。
 
-- 请直接输入 Windows 电脑的局域网 IP、私网 VPN IP（如 Tailscale/WireGuard IP）、IPv6 地址或域名（默认端口 `52888` 可省略）。
+- 请直接输入 Windows 电脑的局域网 IP、私网 VPN IP（如 Tailscale/WireGuard IP）、IPv6 地址或域名，并在右侧端口框填写对应端口（留空则使用可在「设置 → 连接模式 → 默认直连端口」自定义的默认端口）。
 - 如果确实需要使用 9 位设备 ID 或自建信令服务器，请前往 Android 端 **设置 → 连接模式** 关闭 **仅 IP 直连**（Windows 端也需同步关闭）。
 
 ### 2. IP 直连一直连不上或超时怎么办？
@@ -70,7 +70,7 @@
 
 本定制版已断开官方更新服务器，改用本仓库独立的 GitHub Releases 更新机制，**默认不自动后台检查、不静默下载**：
 
-- **发版方式**：在 GitHub Actions 分别按需运行 **Build Custom Windows (x64)** 或 **Build Custom Android (arm64)**，递增 `patch` 号（如 `1`、`2`、`3`）并保持 `publish_release=true`，工作流会自动合并并发布带 Ed25519 签名的 `version.json` 与对应平台签名安装包。
+- **发版方式**：Windows 与 Android 版本号和补丁号完全独立（默认配置在 `.github/custom-versions.json`）。在 GitHub Actions 分别按需运行 **Build Custom Windows (x64)** 或 **Build Custom Android (arm64)**，按各自平台递增 `patch` 号并保持 `publish_release=true`，工作流会发布独立的 `windows-v<base>-<patch>` / `android-v<base>-<patch>` Release，并自动合并保留另一端在 Ed25519 签名 `version.json` 中的信息。
 - **升级方式**：
   - **Windows 端**：打开 **设置 → 关于 → 检查更新** → 手动确认下载安装。程序会验签并静默原地覆盖原安装目录，自动清理临时文件。
   - **Android 端**：打开 **设置 → 关于 → 检查更新** → 点击 **下载并覆盖安装**。应用内下载到私有缓存并校验 Ed25519 与 SHA-256 后调起系统安装器原地覆盖安装（首次需授权一次「安装未知应用」），重启后自动清理临时缓存，不会在手机「下载」目录留下多余 APK。

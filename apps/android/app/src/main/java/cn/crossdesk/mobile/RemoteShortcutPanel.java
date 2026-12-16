@@ -31,7 +31,7 @@ final class RemoteShortcutPanel {
     private int ink(){return dark()?Color.WHITE:0xFF202124;}
     private int surface(){return dark()?0xFF202124:0xFFF1F3F6;}
     private TextView text(String value,int size){TextView text=ui.text(value,size,false);text.setTextColor(ink());return text;}
-    private TextView button(String value,Runnable action){TextView button=ui.action(value,ink(),action);button.setTextSize(13);button.setMinHeight(ui.dp(44));button.setPadding(ui.dp(8),0,ui.dp(8),0);return button;}
+    private TextView button(String value,Runnable action){TextView button=ui.action(value,ink(),action);button.setTextSize(13);button.setMinHeight(ui.dp(44));button.setPadding(ui.dp(8),0,ui.dp(8),0);button.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT,ui.dp(10),false,dark()));return button;}
     private void refresh(){changed.run();}
     View create(){
         LinearLayout root=ui.column();root.setPadding(ui.dp(6),0,ui.dp(6),0);
@@ -50,7 +50,7 @@ final class RemoteShortcutPanel {
             LinearLayout line=ui.row();for(int col=0;col<3;col++){
                 int index=page*6+row*3+col;LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-1,1);params.setMargins(ui.dp(3),ui.dp(3),ui.dp(3),ui.dp(3));
                 if(index>=items.size()){line.addView(new View(context),params);continue;}
-                RemoteShortcuts.Item item=items.get(index);LinearLayout tile=ui.column();tile.setGravity(Gravity.CENTER);tile.setPadding(ui.dp(3),0,ui.dp(3),0);tile.setBackground(ui.background(dark()?0xFF353A43:Color.WHITE,7));
+                RemoteShortcuts.Item item=items.get(index);LinearLayout tile=ui.column();tile.setGravity(Gravity.CENTER);tile.setPadding(ui.dp(4),0,ui.dp(4),0);tile.setBackground(FlPressEffect.inkDrawable(dark()?0xFF353A43:Color.WHITE,ui.dp(10),false,dark()));
                 TextView name=text(item.title(),13);name.setGravity(Gravity.CENTER);name.setMaxLines(2);tile.addView(name);TextView chord=text(item.chord(),11);chord.setGravity(Gravity.CENTER);chord.setMaxLines(2);tile.addView(chord);
                 tile.setContentDescription(item.title()+", "+item.chord());tile.setClickable(true);tile.setFocusable(true);tile.setOnClickListener(v->send.accept(item));line.addView(tile,params);
             }grid.addView(line,new LinearLayout.LayoutParams(-1,0,1));

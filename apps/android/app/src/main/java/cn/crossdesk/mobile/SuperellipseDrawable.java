@@ -8,6 +8,8 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
@@ -265,7 +267,7 @@ final class SuperellipseDrawable extends Drawable {
             buildSuperellipsePath(p, rect, radiusPx, radiusPx, radiusPx, radiusPx);
 
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            paint.setColor(dark ? 0xFF000000 : 0xFFFFFFFF);
+            paint.setColor(0xFF000000);
             if (level == Level.E1) {
                 if (dark) {
                     drawLayer(c, p, paint, 1f * density, 2f * density, 0x52000000);
@@ -283,6 +285,12 @@ final class SuperellipseDrawable extends Drawable {
                     drawLayer(c, p, paint, 10f * density, 24f * density, 0x22000000);
                 }
             }
+            // [custom] Punch out the interior fill so translucent glass surfaces above never
+            // show an opaque black/white core bleeding through or blocking window blur.
+            Paint cutout = new Paint(Paint.ANTI_ALIAS_FLAG);
+            cutout.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+            cutout.setColor(0xFF000000);
+            c.drawPath(p, cutout);
         }
 
         private void drawLayer(Canvas c, Path p, Paint paint, float dy, float blur, int color) {

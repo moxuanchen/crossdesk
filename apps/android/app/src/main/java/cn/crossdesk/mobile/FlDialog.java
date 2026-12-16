@@ -98,7 +98,7 @@ final class FlDialog {
                 cornerPx, SuperellipseDrawable.Shadow.Level.E2, ui.dark, ui.density));
 
         LinearLayout card = ui.column();
-        card.setBackground(ui.glassSurface(ui.floating, 30, 0, FlLiquidGlass.supportsLiveBackdrop()));
+        card.setBackground(ui.glassSurface(ui.floating, 30, 0, false));
         SuperellipseDrawable.clipView(card, cornerPx);
         card.setClickable(true);
 
@@ -169,7 +169,9 @@ final class FlDialog {
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            FlLiquidGlass.applyWindowBlur(window, ui);
+            if (FlLiquidGlass.applyWindowBlur(window, ui) && card.getBackground() instanceof FlLiquidGlass.GlassDrawable gd) {
+                gd.setHasWindowBlur(true);
+            }
         }
 
         if (ValueAnimator.areAnimatorsEnabled()) {

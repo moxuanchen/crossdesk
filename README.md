@@ -14,14 +14,15 @@
 
 | 能力 | 定制版默认行为 | 可配置性 |
 | --- | --- | --- |
-| **连接方式** | 默认开启 **仅 IP 直连**（`ip_direct_only = true`），默认端口 `52888`，不连接官方信令与中继服务器 | Windows 设置与 Android「设置 → 连接模式 → 仅 IP 直连」均可切换 |
+| **连接方式与端口** | 默认开启 **仅 IP 直连**（`ip_direct_only = true`），初始默认端口 `52888`（不写死），不连接官方信令与中继服务器 | Windows 设置与 Android「设置 → 连接模式」均可切换模式与自定义默认直连端口；Android 首页自带独立端口框，也支持 `IP:端口` |
 | **被控端隐私熄屏** | 连接时自动开启隐私屏，且默认使用 **物理熄屏**（`display_off`）模式 | Windows 设置与 Android 会话悬浮菜单均可随时开关/切换 |
 | **断开自动锁屏** | 控制端断开会话后，Windows 被控端自动锁屏（`lock_on_disconnect = true`） | Windows 设置中可开关 |
 | **锁屏密码支持空格** | Windows 输入注入对空格发送标准 `VK_SPACE`；Android 密码框关闭输入法联想并提供「显示密码」切换 | 开箱即用，支持含前导/中间/尾随空格的 Windows 登录密码 |
+| **Android 屏幕旋转** | 取消「自动旋转屏幕」开关，全应用默认跟随系统自动旋转设置，远控悬浮菜单提供手动 **旋转屏幕** 按钮 | 手动切横/竖屏后，若系统自动旋转已开启，物理转向对齐时会自动恢复跟随系统旋转 |
 | **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈、赞助商广告与上游源码/协议外链；Windows 主界面仅保留本机被控视图 | 上游板块均以注释保留，按需可还原 |
-| **FlClash 风格与液态玻璃** | 双端视觉、交互与动效全面对齐 FlClash（`prism_ui`）：四层无边框表面、Vivid `#007AFF` 色板、超椭圆圆角；Windows 端采用可折叠侧边栏（本机桌面 / 设置）+ 本机概览看板 + 磨砂浮层；Android 端采用实时背景模糊液态玻璃胶囊底栏（连接 / 设置，支持滑动切页）、紧凑三段式首页、弹性拨动开关与浮动抽屉；双端「关于」均作为「设置」的子页面 | 支持浅色 / 深色 / 跟随系统，Android「设置 → 外观 → 液态玻璃效果」可开关 |
-| **独立版本与手动更新** | 版本号采用 `v<上游基线>-<补丁号>`（如 `v1.7.11-1`），更新源指向本仓库 GitHub Releases；双端均为**用户主动检查、手动应用内下载、Ed25519 + SHA-256 校验后原地覆盖安装** | 无后台自动轮询、无静默自动下载，临时包自动清理 |
-| **专属拆分签名 CI** | 拆分为 **Windows x64** 与 **Android arm64** 两个独立工作流，按需单独构建或并行触发；发布时自动合并并保留另一端的 Ed25519 签名 `version.json` | 手动触发，支持 `patch`、`use_cuda`（仅 Windows）、`publish_release`、`release_notes` |
+| **FlClash 风格与液态玻璃** | 双端视觉、交互与动效全面对齐 FlClash（`prism_ui`）：四层无边框表面、Vivid `#007AFF` 色板、超椭圆圆角；Windows 端采用可折叠侧边栏（本机桌面 / 设置）+ 本机概览看板 + 磨砂浮层；Android 端采用实时背景模糊液态玻璃胶囊底栏（连接 / 设置，支持滑动切页）、紧凑三段式首页、真圆纯色悬浮控制球与浮动抽屉；双端「关于」均作为「设置」的子页面 | 支持浅色 / 深色 / 跟随系统，Android「设置 → 外观 → 液态玻璃效果」可开关 |
+| **双端独立版本与手动更新** | Windows 与 Android 版本号及补丁号完全独立（默认配置在 `.github/custom-versions.json`），分别发布 `windows-v<base>-<patch>` 与 `android-v<base>-<patch>` GitHub Release；双端均为**用户主动检查、手动应用内下载、Ed25519 + SHA-256 校验后原地覆盖安装** | 无后台自动轮询、无静默自动下载，临时包自动清理，单端发版互不影响另一端版本号 |
+| **专属拆分签名 CI** | 拆分为 **Windows x64** 与 **Android arm64** 两个独立工作流，按需单独构建或并行触发；发布时自动合并并保留另一端的 Ed25519 签名 `version.json` | 手动触发，支持各自独立的基线版本、`patch`、`use_cuda`（仅 Windows）、`publish_release`、`release_notes` |
 
 ---
 
@@ -34,9 +35,9 @@
 - Windows x64 被控端：**[Build Custom Windows (x64)](.github/workflows/build-custom-windows.yml)**
 - Android arm64 控制端：**[Build Custom Android (arm64)](.github/workflows/build-custom-android.yml)**
 
-1. 在仓库 **Actions** 中选择对应平台工作流，点击 **Run workflow** 并按需填写参数：
-   - `desktop_version`（仅 Windows）：可选，覆盖上游基线版本号（如 `1.7.12`），留空使用源码版本（当前为 `1.7.11`）。
-   - `patch`：定制补丁号（当前默认 `3`）；同一上游基线上每次新发布依次递增（`1`、`2`、`3`…），形成 `v1.7.11-1`、`v1.7.11-2`、`v1.7.11-3`，并自动递增 Android `versionCode`。两端可使用相同 `patch` 合并至同一 Release，也可各自独立递增，发布时会自动合并保留另一端在 `version.json` 中的签名下载项。
+1. 在仓库 **Actions** 中选择对应平台工作流，点击 **Run workflow** 并按需填写参数（留空则自动读取 `.github/custom-versions.json` 中对应平台的独立配置）：
+   - `windows_version` / `android_version`：可选，分别覆盖 Windows 或 Android 的基线版本号（如 `1.7.12`）。
+   - `patch`：对应平台的独立补丁号（`0–99`）；Windows 与 Android 可各自独立递增并发布各自的 Release 标签（`windows-v1.7.11-3`、`android-v1.7.11-4`…），Android 端同时自动推导单调递增的 `versionCode`。任一端发布时会自动合并保留另一端在 `version.json` 中的版本与签名下载项。
    - `use_cuda`（仅 Windows）：Windows 构建是否启用 CUDA 硬件编解码（默认 `true`）。
    - `publish_release`：是否自动发布到 GitHub Releases 并合并生成 Ed25519 签名的 `version.json`（默认 `true`）。
    - `release_notes`：可选，填写本次更新日志。
@@ -57,7 +58,7 @@
 1. 在 Android 8.0（API 26）及以上的 `arm64-v8a` 设备安装签名 APK。
 2. 打开应用（仅 IP 直连模式下**不会弹出**官方联网授权弹窗，也不连接官方服务器）。
 3. 确保手机与电脑网络互通（同一局域网、Tailscale / WireGuard / ZeroTier 等私网 VPN，或公网 IPv6/端口转发）。
-4. 在首页输入框填写电脑的 **IP 地址或域名**（如 `192.168.1.100`、`100.64.0.10:52888` 或 `[2001:db8::20]:52888`），点击 **连接** 并输入被控端的 IP 直连密码。
+4. 在首页输入框填写电脑的 **IP 地址或域名**，并在右侧端口框填写监听端口（留空则使用可自定义的默认直连端口，初始为 `52888`；也可直接粘贴 `100.64.0.10:52889` 或 `[2001:db8::20]:52889`），点击 **连接** 并输入被控端的 IP 直连密码。
 5. 若电脑处于锁屏状态，在解锁弹窗中输入 Windows 账号密码（支持空格，可点右侧眼睛图标核对，并可选「下次直接登录」加密保存在本机 Android Keystore 中）。
 
 ---

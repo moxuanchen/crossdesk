@@ -57,7 +57,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         @Override public void onReceive(Context context,Intent intent) { applySystemBars(); }
     };
     private LinearLayout root;
-    private EditText remote;
+    private EditText remote, remotePort;
     private boolean connectViewOnly;
     private TextView status, signalBadge, identitySummary;
     private AnnouncementInbox announcementInbox;
@@ -68,9 +68,38 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab";
-    // [custom] Switchable IP-direct-only mode (default on). Updates use custom GitHub Releases and are strictly manual.
+    // [custom] Switchable IP-direct-only mode (default on) & configurable default direct port (default 52888).
     private static final String IP_DIRECT_ONLY = "ipDirectOnly";
+    private static final String DIRECT_PORT = "directPort";
+    private static final int DEFAULT_DIRECT_PORT = 52888;
     boolean isIpDirectOnly() { return preferences != null && preferences.getBoolean(IP_DIRECT_ONLY, true); }
+    int directPort() {
+        int value = preferences == null ? DEFAULT_DIRECT_PORT : preferences.getInt(DIRECT_PORT, DEFAULT_DIRECT_PORT);
+        return value >= 1 && value <= 65535 ? value : DEFAULT_DIRECT_PORT;
+    }
+    static String[] splitDirectEndpoint(String value) {
+        if (value == null) return new String[]{"", ""};
+        String trimmed = value.trim();
+        if (trimmed.isEmpty()) return new String[]{"", ""};
+        if (trimmed.startsWith("[")) {
+            int close = trimmed.indexOf(']');
+            if (close > 1) {
+                String hostPart = trimmed.substring(1, close);
+                if (close + 2 < trimmed.length() && trimmed.charAt(close + 1) == ':') {
+                    String portPart = trimmed.substring(close + 2);
+                    if (portPart.matches("[0-9]{1,5}")) return new String[]{hostPart, portPart};
+                }
+                return new String[]{hostPart, ""};
+            }
+            return new String[]{trimmed, ""};
+        }
+        int colon = trimmed.indexOf(':');
+        if (colon > 0 && trimmed.indexOf(':', colon + 1) < 0) {
+            String portPart = trimmed.substring(colon + 1);
+            if (portPart.matches("[0-9]{1,5}")) return new String[]{trimmed.substring(0, colon), portPart};
+        }
+        return new String[]{trimmed, ""};
+    }
     private SharedPreferences preferences;
     private ThemeMode.Choice themeMode;
     private String settingsDeviceId;
@@ -123,6 +152,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private BackgroundSession backgroundSession;
     private int videoWidth,videoHeight;
     private final RemotePictureInPicture pictureInPicture=new RemotePictureInPicture();
+    private final RemoteOrientation remoteOrientation=new RemoteOrientation();
     private RemoteVideoView video;
     private SessionControls controls;
     private Dialog passwordDialog, progressDialog, privacyDialog;
@@ -281,6 +311,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             case "home", "session" -> {
                 home(state.getString("themeConnectionMessage", ""));
                 if (state.containsKey("themeRemoteInput") && remote != null) remote.setText(state.getString("themeRemoteInput"));
+                if (state.containsKey("themeRemotePortInput") && remotePort != null) remotePort.setText(state.getString("themeRemotePortInput"));
             }
             default -> aboutPages().restore(savedPage);
         }
@@ -314,6 +345,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         state.putBoolean("skipThemeConsent",skipThemeConsent);
         state.putString("themeConnectionMessage",pendingConnectionMessage);
         if ("home".equals(page) && remote!=null) state.putString("themeRemoteInput",remote.getText().toString());
+        if ("home".equals(page) && remotePort!=null) state.putString("themeRemotePortInput",remotePort.getText().toString());
     }
     private int dp(float value){return ui.dp(value);}
     private LinearLayout column(){return ui.column();}
@@ -370,6 +402,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         if(root!=null)hideKeyboard();page=nextPage;
         syncDock(nextPage, sessionPage);
+        if (toastHost != null) toastHost.setBackdropSource(sessionPage ? null : pageHost);
         syncKeyboardCapture();
         // Remote controls own the IME inset. Android 11–14 otherwise also resize
         // the content, unlike Android 15's enforced edge-to-edge layout.
@@ -380,6 +413,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         canvas=new FrameLayout(this);canvas.setBackgroundColor(sessionPage?Color.BLACK:ui.background);
         safeArea=new FrameLayout(this);canvas.addView(safeArea,new FrameLayout.LayoutParams(-1,-1));
         root=ui.pageColumn(sessionPage?0:nextPage.equals("home")?1200:720);
+        if (!sessionPage) {
+            safeArea.setClipChildren(false);
+            safeArea.setClipToPadding(false);
+            root.setClipChildren(false);
+            root.setClipToPadding(false);
+        }
         safeArea.addView(root,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         buttonBar=null;
         if (Build.VERSION.SDK_INT>=35 && !sessionPage) {
@@ -462,8 +501,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
     }
     private EditText field(String hint,int type){
-        EditText v=new EditText(this);v.setHint(hint);v.setContentDescription(hint);v.setInputType(type);v.setSingleLine(true);v.setTextSize(15);v.setTextColor(ui.ink);v.setHintTextColor(ui.secondary);
-        v.setPadding(dp(14),0,dp(14),0);v.setBackground(ui.fieldBackground());v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);return v;
+        return field(ui, hint, type);
+    }
+    private EditText field(MobileUi fieldUi,String hint,int type){
+        EditText v=new EditText(this);v.setHint(hint);v.setContentDescription(hint);v.setInputType(type);v.setSingleLine(true);v.setTextSize(15);v.setTextColor(fieldUi.ink);v.setHintTextColor(fieldUi.secondary);
+        v.setPadding(dp(14),0,dp(14),0);v.setBackground(fieldUi.fieldBackground());v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);return v;
     }
     private CheckBox styledCheckBox(String label) {
         CheckBox box = new CheckBox(this);
@@ -490,16 +532,20 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         ScrollView scroll = new ScrollView(this);
         scroll.setId(R.id.page_scroll);
         scroll.setFillViewport(true);
+        scroll.setClipChildren(false);
         scroll.setClipToPadding(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout content = column();
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
         content.setPadding(dp(16), dp(8), dp(16), dp(104));
         scroll.addView(content);
         return content;
     }
     LinearLayout formPage(String name,String title,Runnable back){
-        installRoot(name,false);navigation(title,back);ScrollView scroll=new ScrollView(this);scroll.setId(R.id.page_scroll);scroll.setFillViewport(true);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout content=column();content.setPadding(dp(16),dp(10),dp(16),dp(28));scroll.addView(content);return content;
+        installRoot(name,false);navigation(title,back);ScrollView scroll=new ScrollView(this);scroll.setId(R.id.page_scroll);scroll.setFillViewport(true);scroll.setClipChildren(false);scroll.setClipToPadding(false);scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout content=column();content.setClipChildren(false);content.setClipToPadding(false);content.setPadding(dp(16),dp(10),dp(16),dp(28));scroll.addView(content);return content;
     }
     LinearLayout section(LinearLayout content,String title){
         return section(content,title,MobileUi.SETTINGS_CARD_RADIUS);
@@ -538,10 +584,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         return tablet;
     }
-    @android.annotation.SuppressLint("SourceLockedOrientationActivity") // Phones keep the portrait home; tablets and multi-window follow user rotation settings.
+    // [custom] Follow system auto-rotate across non-session pages as well (instead of locking portrait on phones).
     private void updateHomeOrientation(){
+        /* [upstream default]
         int orientation=isTablet()||isInMultiWindowMode()?ActivityInfo.SCREEN_ORIENTATION_FULL_USER:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
         if(getRequestedOrientation()!=orientation)setRequestedOrientation(orientation);
+        */
+        remoteOrientation.reset(this);
     }
     private void home(String message){
         backAction=null;updateHomeOrientation();installRoot("home",false);
@@ -555,10 +604,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });renderSignaling();
         if (isIpDirectOnly()) {
             signalBadge.setVisibility(View.GONE);
-            LinearLayout modeChip = ui.chip(L10n.tr("IP 直连 · 52888"), ui.blue, ui.card, ui.secondary);
+            // [custom] Show the user-configured direct port dynamically and let users tap to edit it.
+            LinearLayout modeChip = ui.chip(L10n.tr("IP 直连") + " · " + directPort(), ui.blue, ui.card, ui.secondary);
+            modeChip.setBackground(FlPressEffect.inkDrawable(ui.card, dp(14), false, ui.dark));
+            FlPressEffect.attachTint(modeChip, ui.dark);
             modeChip.setClickable(true);
             modeChip.setFocusable(true);
-            modeChip.setOnClickListener(v -> settings());
+            modeChip.setOnClickListener(v -> editDirectPort());
             toolbar.addView(modeChip, ui.size(-2, 28));
         } else {
             toolbar.addView(signalBadge,ui.size(-2,28));
@@ -586,39 +638,73 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         connectionHeader.addView(text(L10n.tr("远程桌面"), 15, true), new LinearLayout.LayoutParams(0, -2, 1));
         TextView viewOnlyLabel = text(L10n.tr("仅观看"), 12, false);
         viewOnlyLabel.setTextColor(ui.secondary);
-        viewOnlyLabel.setPadding(0, 0, dp(8), 0);
+        viewOnlyLabel.setPadding(dp(6), dp(4), dp(8), dp(4));
         connectionHeader.addView(viewOnlyLabel);
         FlSwitch viewOnly = new FlSwitch(ui);
         viewOnly.setContentDescription(L10n.tr("仅观看"));
         viewOnly.setChecked(connectViewOnly);
+        viewOnlyLabel.setOnClickListener(v -> viewOnly.performClick());
         connectionHeader.addView(viewOnly);
         connection.addView(connectionHeader, ui.size(-1, -2));
         ui.gap(connection, 12);
 
+        String savedRemote = preferences.getString("lastRemote", "");
+        String[] savedParts = splitDirectEndpoint(savedRemote);
         FrameLayout entryBox = new FrameLayout(this);
-        remote=field(L10n.tr(isIpDirectOnly() ? "输入 IP 或域名（默认端口 52888）" : "输入设备 ID、IP 或域名"), InputType.TYPE_CLASS_TEXT
+        remote=field(L10n.tr(isIpDirectOnly() ? "输入 IP 或域名，可指定端口" : "输入设备 ID、IP 或域名"), InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         remote.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO | android.view.inputmethod.EditorInfo.IME_FLAG_FORCE_ASCII);
         remote.setTextSize(15);
         remote.setFontFeatureSettings("tnum");
         remote.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        remote.setPadding(dp(14), 0, dp(42), 0);
-        remote.setText(isIpDirectOnly() ? preferences.getString("lastRemote","") : formatId(preferences.getString("lastRemote","")));
+        remote.setPadding(dp(14), 0, dp(40), 0);
+        remote.setText(isIpDirectOnly() ? savedParts[0] : formatId(savedRemote));
         entryBox.addView(remote, new FrameLayout.LayoutParams(-1, dp(46)));
 
         FrameLayout clearBtn = new FrameLayout(this);
         clearBtn.setContentDescription(L10n.tr("清空"));
+        clearBtn.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, dp(18), false, ui.dark));
         clearBtn.setClickable(true);
         clearBtn.setFocusable(true);
-        clearBtn.addView(ui.icon("close", ui.mutedIcon), new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER));
+        clearBtn.addView(ui.icon("close", ui.mutedIcon), new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
         clearBtn.setOnClickListener(v -> { remote.setText(""); remote.requestFocus(); });
-        FrameLayout.LayoutParams clearLp = new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.END | Gravity.CENTER_VERTICAL);
+        FrameLayout.LayoutParams clearLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.END | Gravity.CENTER_VERTICAL);
         clearLp.rightMargin = dp(4);
         entryBox.addView(clearBtn, clearLp);
-        connection.addView(entryBox, ui.size(-1, 46));
+
+        if (isIpDirectOnly()) {
+            // [custom] Dedicated inline port input alongside IP/domain (defaults to configured directPort, overridable per connection).
+            LinearLayout inputRow = row();
+            inputRow.addView(entryBox, new LinearLayout.LayoutParams(0, dp(46), 1));
+            TextView colon = text(":", 15, true);
+            colon.setTextColor(ui.secondary);
+            colon.setPadding(dp(6), 0, dp(6), 0);
+            inputRow.addView(colon, ui.size(-2, -2));
+            remotePort = field(String.valueOf(directPort()), InputType.TYPE_CLASS_NUMBER);
+            remotePort.setContentDescription(L10n.tr("端口"));
+            remotePort.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+            remotePort.setGravity(Gravity.CENTER);
+            remotePort.setPadding(dp(8), 0, dp(8), 0);
+            remotePort.setFontFeatureSettings("tnum");
+            remotePort.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
+            remotePort.setText(savedParts[1]);
+            remotePort.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                        || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                    if (!id().isEmpty()) promptHomeConnection();
+                    return true;
+                }
+                return false;
+            });
+            inputRow.addView(remotePort, ui.size(84, 46));
+            connection.addView(inputRow, ui.size(-1, 46));
+        } else {
+            remotePort = null;
+            connection.addView(entryBox, ui.size(-1, 46));
+        }
         ui.gap(connection, 12);
 
-        TextView connect=ui.primary(L10n.tr(connectViewOnly ? "仅观看连接" : "连接远程桌面"),()->promptConnection(id()));
+        TextView connect=ui.primary(L10n.tr(connectViewOnly ? "仅观看连接" : "连接远程桌面"),this::promptHomeConnection);
         connect.setContentDescription(L10n.tr("连接"));
         connection.addView(connect, ui.size(-1, 44));
         viewOnly.setOnCheckedChangeListener((button, checked) -> {
@@ -628,7 +714,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         remote.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
                     || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                if (!id().isEmpty()) promptConnection(id());
+                if (!id().isEmpty()) promptHomeConnection();
                 return true;
             }
             return false;
@@ -953,11 +1039,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String server=serverKey();Runnable load=()->{if(!image.isAttachedToWindow())return;Object binding=new Object();image.setTag(binding);image.setImageDrawable(null);image.setVisibility(View.GONE);label.setVisibility(View.VISIBLE);
             previews.load(server,id,bitmap->{if(image.getTag()!=binding||!image.isAttachedToWindow()){if(bitmap!=null)bitmap.recycle();return;}if(bitmap!=null){image.setImageBitmap(bitmap);image.setVisibility(View.VISIBLE);label.setVisibility(View.GONE);}});};previewCards.add(load);image.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View view){load.run();}public void onViewDetachedFromWindow(View view){image.setTag(null);}});if(image.isAttachedToWindow())load.run();
         Runnable actions=()->showRecentActions(server,item);
-        SuperellipseDrawable capsule = ui.background(ui.floating, 12);
         ImageButton more = new ImageButton(this);
         more.setImageResource(R.drawable.ic_more_horizontal);
         more.setScaleType(ImageView.ScaleType.CENTER);
-        more.setBackground(new InsetDrawable(capsule, dp(6), dp(8), dp(6), dp(8)));
+        more.setBackground(new InsetDrawable(FlPressEffect.inkDrawable(ui.floating, dp(12), false, ui.dark), dp(6), dp(8), dp(6), dp(8)));
         more.setPadding(0, 0, 0, 0);
         more.setColorFilter(ui.ink);
         more.setContentDescription(L10n.tr("更多操作"));
@@ -1017,23 +1102,30 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void editRecentPassword(String server, JSONObject item, boolean lock) {
         String id = item.optString("id");
+        MobileUi dialogUi = ui.elevated();
         LinearLayout fields = column();
         fields.addView(text(RecentConnections.displayName(item) + " · " + id, 13, false));
         ui.gap(fields, 12);
         LinearLayout passwordRow = row();
-        passwordRow.setBackground(ui.background(ui.dark ? ui.inset : ui.block, 16));
+        SuperellipseDrawable pwdBg = dialogUi.background(dialogUi.block, 14);
+        pwdBg.setStroke(Math.max(1, dp(0.75f)), ui.dark ? 0x24FFFFFF : 0x16000000);
+        passwordRow.setBackground(pwdBg);
         // [custom] Disable IME suggestions & allow visibility toggle so space characters in Windows lock passwords are preserved and verifiable.
-        EditText password = field(lock ? L10n.tr("Windows 账号密码") : L10n.tr("访问密码"),
+        EditText password = field(dialogUi, lock ? L10n.tr("Windows 账号密码") : L10n.tr("访问密码"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         password.setBackgroundColor(Color.TRANSPARENT);
         password.setSaveEnabled(false);
         passwordRow.addView(password, new LinearLayout.LayoutParams(0, dp(48), 1));
-        View eye = ui.iconButton("eye", L10n.tr("显示密码"), () -> {
+        final FrameLayout[] eyeHolder = {null};
+        eyeHolder[0] = ui.ghostIconButton("eye", L10n.tr("显示密码"), ui.secondary, 20, () -> {
             boolean hidden = password.getTransformationMethod() != null;
             password.setTransformationMethod(hidden ? null : PasswordTransformationMethod.getInstance());
             password.setSelection(password.length());
+            ((MobileUi.Icon) eyeHolder[0].getChildAt(0)).setName(hidden ? "eye_off" : "eye");
         });
-        passwordRow.addView(eye, ui.size(44, 44));
+        LinearLayout.LayoutParams eyeLp = ui.size(40, 40);
+        eyeLp.rightMargin = dp(4);
+        passwordRow.addView(eyeHolder[0], eyeLp);
         fields.addView(passwordRow, ui.size(-1, -2));
         CheckBox blank = blankAccountOption(password);
         if (lock && "windows".equals(item.optString("platform"))) fields.addView(blank);
@@ -1071,12 +1163,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void editRecentDevice(String server, JSONObject item, boolean editGroups) {
         String id = item.optString("id");
         String title = RecentConnections.displayName(item);
+        MobileUi dialogUi = ui.elevated();
         LinearLayout fields = column();
         TextView sub = text(editGroups ? title + " · " + id : id, 12, false);
         sub.setTextColor(ui.secondary);
         fields.addView(sub);
         ui.gap(fields, 10);
-        EditText input = field(editGroups ? L10n.tr("新建分组（可选）") : item.optString("name", id), InputType.TYPE_CLASS_TEXT);
+        EditText input = field(dialogUi, editGroups ? L10n.tr("新建分组（可选）") : item.optString("name", id), InputType.TYPE_CLASS_TEXT);
         Set<String> selected = RecentConnections.groups(item);
         if (editGroups) {
             addGroupChoices(fields, input, selected, RecentConnections.availableGroups(history.list(server)));
@@ -1130,10 +1223,31 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
         updateUngrouped.run();
     }
+    private void promptHomeConnection() {
+        int fallbackPort = directPort();
+        if (isIpDirectOnly() && remotePort != null) {
+            String rawPort = remotePort.getText().toString().trim();
+            if (!rawPort.isEmpty()) {
+                int parsed;
+                try { parsed = Integer.parseInt(rawPort); }
+                catch (NumberFormatException error) { parsed = -1; }
+                if (parsed < 1 || parsed > 65535) {
+                    remotePort.setError(L10n.tr("请输入 1–65535 范围内的端口"));
+                    remotePort.requestFocus();
+                    return;
+                }
+                fallbackPort = parsed;
+            }
+        }
+        promptConnection(id(), connectViewOnly, fallbackPort, true);
+    }
     private void promptConnection(String id){
-        promptConnection(id, connectViewOnly);
+        promptConnection(id, connectViewOnly, directPort(), false);
     }
     private void promptConnection(String id, boolean viewOnly){
+        promptConnection(id, viewOnly, directPort(), false);
+    }
+    private void promptConnection(String id, boolean viewOnly, int fallbackPort, boolean fromHomeInput){
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();
@@ -1144,15 +1258,19 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 remote.requestFocus();
                 return;
             }
-            target = NativeSession.directEndpoint(id);
+            target = NativeSession.directEndpoint(id, fallbackPort);
             if (target.isEmpty()) { remote.setError(L10n.tr("请输入有效的 IP 地址或域名")); remote.requestFocus(); return; }
-            if (!target.equals(id())) remote.setText(target);
+            if (fromHomeInput) {
+                String[] parts = splitDirectEndpoint(target);
+                if (!parts[0].equals(remote.getText().toString().trim())) remote.setText(parts[0]);
+                if (remotePort != null && !parts[1].equals(remotePort.getText().toString().trim())) remotePort.setText(parts[1]);
+            }
             connectOrPrompt(target, viewOnly);
             return;
         }
-        target = id.matches("[0-9]{9}") ? id : NativeSession.directEndpoint(id);
+        target = id.matches("[0-9]{9}") ? id : NativeSession.directEndpoint(id, fallbackPort);
         if (target.isEmpty()) { remote.setError(L10n.tr("请输入设备 ID、IP 或域名")); remote.requestFocus(); return; }
-        if (!target.equals(id())) remote.setText(formatId(target));
+        if (fromHomeInput && !target.equals(id())) remote.setText(formatId(target));
         if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target, viewOnly));return;}connectOrPrompt(target, viewOnly);
     }
     private void connectOrPrompt(String id, boolean viewOnly){
@@ -1178,16 +1296,26 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         TextView subtitle=sheetUi.text(id.contains(":") ? id : L10n.format("对端 ID  {0}",id),13,false);subtitle.setTextColor(sheetUi.secondary);titles.addView(subtitle);
         header.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
         final Dialog[] holder = {null};
-        header.addView(sheetUi.iconButton("close",L10n.tr("关闭"),()->{if(holder[0]!=null)holder[0].dismiss();}),ui.size(36,36));
+        header.addView(sheetUi.ghostIconButton("close",L10n.tr("关闭"),sheetUi.secondary,18,()->{if(holder[0]!=null)holder[0].dismiss();}),ui.size(36,36));
         sheet.addView(header);ui.gap(sheet,14);
         if(!error.isEmpty()&&!id.contains(":"))sheet.addView(sheetUi.tonalButton(L10n.tr("复制最近故障信息"),sheetUi.blue,()->copyDiagnostics(true)),ui.size(-1,42));
         LinearLayout passwordRow=sheetUi.row();
-        passwordRow.setBackground(sheetUi.background(sheetUi.block, 14));
-        EditText password=field(L10n.tr(id.contains(":") ? "IP 直连密码" : "访问密码"),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        SuperellipseDrawable pwdBg = sheetUi.background(sheetUi.block, 14);
+        pwdBg.setStroke(Math.max(1, dp(0.75f)), ui.dark ? 0x24FFFFFF : 0x16000000);
+        passwordRow.setBackground(pwdBg);
+        EditText password=field(sheetUi, L10n.tr(id.contains(":") ? "IP 直连密码" : "访问密码"),InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         password.setBackgroundColor(Color.TRANSPARENT);
         passwordRow.addView(password,new LinearLayout.LayoutParams(0,dp(46),1));
-        View eye=sheetUi.iconButton("eye",L10n.tr("显示密码"),()->{boolean hidden=password.getTransformationMethod()!=null;password.setTransformationMethod(hidden?null:PasswordTransformationMethod.getInstance());password.setSelection(password.length());});
-        passwordRow.addView(eye,ui.size(40,40));
+        final FrameLayout[] eyeHolder = {null};
+        eyeHolder[0] = sheetUi.ghostIconButton("eye",L10n.tr("显示密码"),sheetUi.secondary,20,()->{
+            boolean hidden=password.getTransformationMethod()!=null;
+            password.setTransformationMethod(hidden?null:PasswordTransformationMethod.getInstance());
+            password.setSelection(password.length());
+            ((MobileUi.Icon) eyeHolder[0].getChildAt(0)).setName(hidden ? "eye_off" : "eye");
+        });
+        LinearLayout.LayoutParams eyeLp = ui.size(40, 40);
+        eyeLp.rightMargin = dp(4);
+        passwordRow.addView(eyeHolder[0], eyeLp);
         sheet.addView(passwordRow);ui.gap(sheet,14);
         LinearLayout save=sheetUi.row(),saveText=sheetUi.column();
         saveText.addView(sheetUi.text(L10n.tr("保存密码"),14,true));ui.gap(saveText,2);
@@ -1258,7 +1386,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 .show();
     }
     private void applySessionOrientation() {
-        RemoteOrientation.apply(this, sessionDefaults, preferences, !isTablet() && !isInMultiWindowMode());
+        remoteOrientation.apply(this, !isTablet() && !isInMultiWindowMode());
     }
 
     private void sessionScreen(){
@@ -1288,10 +1416,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void mute(){muted=!muted;if(session!=null)session.control(2,muted?0:1);controls.setMuted(muted);}
             public void mouse(){boolean relative=!sessionDefaults.getBoolean("relativeMouse",true);sessionDefaults.edit().putBoolean("relativeMouse",relative).apply();video.setRelative(relative);controls.setRelative(relative);}
             public void virtualMouse(){controls.setVirtualMouseVisible(virtualMousePreference.toggle());}
+            /* [upstream default]
             public boolean autoRotate() { return RemoteOrientation.enabled(sessionDefaults, preferences); }
             public void setAutoRotate(boolean enabled) {
                 RemoteOrientation.setEnabled(MainActivity.this, sessionDefaults, enabled);
                 applySessionOrientation();
+            }
+            */
+            public void rotateScreen() {
+                remoteOrientation.rotateManually(MainActivity.this);
             }
             public void displayResolution(RemoteDisplayResolutions.Mode mode){updateDisplayResolution(mode);}
             public void videoSettings(int field, int value) {
@@ -1326,6 +1459,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void confirmDisconnect() {
         if (!ready || session == null || disconnectDialog != null) return;
         session.disconnectLockFailed = false;
+        MobileUi dialogUi = ui.elevated();
         LinearLayout body = ui.column();
         disconnectMessage = ui.text("", 15, false);
         disconnectMessage.setTextColor(ui.secondary);
@@ -1336,7 +1470,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         disconnectAction.setBackground(FlPressEffect.inkDrawable(ui.destructive, ui.dp(24), true, ui.dark));
         FlPressEffect.attachTint(disconnectAction, ui.dark);
         lockAction = ui.primary(L10n.tr("锁屏并断开"), () -> session.requestDisconnectLock());
-        cancelDisconnect = ui.tonalButton(L10n.tr("取消"), ui.ink, () -> { if (disconnectDialog != null) disconnectDialog.dismiss(); });
+        cancelDisconnect = dialogUi.tonalButton(L10n.tr("取消"), ui.ink, () -> { if (disconnectDialog != null) disconnectDialog.dismiss(); });
         body.addView(disconnectAction, ui.size(-1, 48));
         LinearLayout.LayoutParams lockLp = ui.size(-1, 48);
         lockLp.topMargin = dp(8);
@@ -1470,11 +1604,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         LinearLayout customRow = row();
         customRow.setPadding(dp(16), dp(12), dp(14), dp(12));
         customRow.setMinimumHeight(dp(56));
+        FlPressEffect.attachInk(customRow, Color.TRANSPARENT, 0, false, ui.dark);
         customRow.addView(text(L10n.tr("使用设备专属设置"), 16, false), new LinearLayout.LayoutParams(0, -2, 1));
         FlSwitch custom = new FlSwitch(ui);
         custom.setContentDescription(L10n.tr("使用设备专属设置"));
         custom.setChecked(profile.getBoolean("enabled", false));
         customRow.addView(custom);
+        customRow.setClickable(true);
+        customRow.setOnClickListener(v -> custom.performClick());
         customCard.addView(customRow);
         if (custom.isChecked()) sessionSettings(content, profile);
         custom.setOnCheckedChangeListener((button, enabled) -> {
@@ -1500,12 +1637,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         LinearLayout item = row();
         item.setPadding(dp(4), dp(9), dp(4), dp(9));
         item.setMinimumHeight(dp(46));
+        FlPressEffect.attachInk(item, Color.TRANSPARENT, dp(12), false, ui.dark);
         item.addView(text(label, 14, false), new LinearLayout.LayoutParams(0, -2, 1));
         FlSwitch toggle = new FlSwitch(ui);
         toggle.setContentDescription(label);
         toggle.setChecked(defaults.getBoolean(key, defaultValue));
         toggle.setOnCheckedChangeListener((button, checked) -> defaults.edit().putBoolean(key, checked).apply());
         item.addView(toggle);
+        item.setClickable(true);
+        item.setOnClickListener(v -> toggle.performClick());
         section.addView(item, ui.size(-1, -2));
     }
 
@@ -1562,6 +1702,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         picture.addView(segments(new String[]{"30 fps", "60 fps", "120 fps", "144 fps"},
                 rates.indexOf(videoDefaults.selection.frameRate), true,
                 index -> defaults.edit().putInt(RemoteVideoSettings.DEFAULT_FRAME_RATE, rates.get(index)).apply()));
+        /* [custom] Auto-rotate toggle removed from Settings; orientation follows system auto-rotate setting with manual rotate button in session controls.
         ui.gap(content, 14);
         LinearLayout direction = section(content, L10n.tr("屏幕方向"), MobileUi.SETTINGS_CARD_RADIUS);
         LinearLayout dirRow = row();
@@ -1577,6 +1718,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 RemoteOrientation.setEnabled(this, defaults, checked));
         dirRow.addView(autoRotate);
         direction.addView(dirRow);
+        */
         ui.gap(content, 14);
     }
 
@@ -1609,13 +1751,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         preferenceSwitch(hardwareKeys, L10n.tr("Alt+Caps Lock → 远端 Alt+Tab"), ALT_CAPS_AS_ALT_TAB, false, physicalKeyboard::setAltCapsAsAltTab);
         footer(content, L10n.tr("仅在前台远控时替代应用收到的实体按键，不拦截系统保留键。本机 Caps Lock 状态仍可能改变。"));
         ui.gap(content, 10);
-        // [custom] Switchable IP-direct-only mode (default ON).
+        // [custom] Switchable IP-direct-only mode (default ON) & configurable default direct port.
         LinearLayout connectionPolicy = section(content, L10n.tr("连接模式"), MobileUi.SETTINGS_CARD_RADIUS);
         preferenceSwitch(connectionPolicy, L10n.tr("仅 IP 直连"), IP_DIRECT_ONLY, true, checked -> {
             if (checked) stopSignaling();
             else ensureSignaling();
             settings(false);
         });
+        ui.divider(connectionPolicy);
+        link(connectionPolicy, L10n.tr("默认直连端口"), String.valueOf(directPort()), this::editDirectPort);
         ui.gap(content, 10);
         if (!isIpDirectOnly()) {
             LinearLayout relay = section(content, "", MobileUi.SETTINGS_CARD_RADIUS);
@@ -1638,8 +1782,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             link(privacy,L10n.tr("隐私与授权"),preferences.getBoolean("networkConsent",false)?L10n.tr("已授权"):L10n.tr("未授权"),this::privacyPage);ui.divider(privacy);
         }
         LinearLayout preview=row();preview.setPadding(dp(16),dp(10),dp(14),dp(10));preview.setMinimumHeight(dp(50));
+        FlPressEffect.attachInk(preview, Color.TRANSPARENT, 0, false, ui.dark);
         preview.addView(text(L10n.tr("保存远程画面预览"),15,false),new LinearLayout.LayoutParams(0,-2,1));
-        previewSwitch=new FlSwitch(ui);previewSwitch.setContentDescription(L10n.tr("保存远程画面预览"));preview.addView(previewSwitch);privacy.addView(preview);
+        previewSwitch=new FlSwitch(ui);previewSwitch.setContentDescription(L10n.tr("保存远程画面预览"));preview.addView(previewSwitch);
+        preview.setClickable(true);preview.setOnClickListener(v -> previewSwitch.performClick());
+        privacy.addView(preview);
         previewSwitch.setOnCheckedChangeListener((button,checked)->{if(updatingPreviewSwitch)return;if(checked){renderPreviews();confirmPreviewSaving();}else previews.setEnabled(false);});
         ui.divider(privacy);
         clearPreviewsButton=ui.action(L10n.tr("清除预览图"),ui.destructive,this::confirmClearPreviews);
@@ -1695,12 +1842,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
 
         LinearLayout customRow = row();
         customRow.setMinimumHeight(dp(52));
+        FlPressEffect.attachInk(customRow, Color.TRANSPARENT, dp(12), false, ui.dark);
         customRow.addView(text(L10n.tr("使用自定义服务器"), 16, false), new LinearLayout.LayoutParams(0, -2, 1));
         FlSwitch toggle = new FlSwitch(ui);
         toggle.setId(R.id.custom_server);
         toggle.setContentDescription(L10n.tr("使用自定义服务器"));
         toggle.setChecked(custom);
         customRow.addView(toggle);
+        customRow.setClickable(true);
+        customRow.setOnClickListener(v -> toggle.performClick());
         form.addView(customRow, ui.size(-1, -2));
 
         LinearLayout endpoint = column();
@@ -1729,12 +1879,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
 
         LinearLayout sessionProxyRow = row();
         sessionProxyRow.setMinimumHeight(dp(52));
+        FlPressEffect.attachInk(sessionProxyRow, Color.TRANSPARENT, dp(12), false, ui.dark);
         sessionProxyRow.addView(text(L10n.tr("远控数据也使用代理"), 15, false), new LinearLayout.LayoutParams(0, -2, 1));
         FlSwitch sessionProxy = new FlSwitch(ui);
         sessionProxy.setId(R.id.session_proxy);
         sessionProxy.setContentDescription(L10n.tr("远控数据也使用代理"));
         sessionProxy.setChecked(preferences.getBoolean(NativeSession.SESSION_PROXY_PREFERENCE, false));
         sessionProxyRow.addView(sessionProxy);
+        sessionProxyRow.setClickable(true);
+        sessionProxyRow.setOnClickListener(v -> sessionProxy.performClick());
         form.addView(sessionProxyRow);
         Runnable saveAndCollapse = () -> {
             if (!saveNetworkSettings(toggle.isChecked(), address, number, proxy, sessionProxy.isChecked())) return;
@@ -1776,6 +1929,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         item.setGravity(Gravity.CENTER_VERTICAL);
         item.setPadding(dp(16), dp(10), dp(14), dp(10));
         item.setMinimumHeight(dp(50));
+        FlPressEffect.attachInk(item, Color.TRANSPARENT, 0, false, ui.dark);
         item.addView(text(label, 15, false), new LinearLayout.LayoutParams(0, -2, 1));
         FlSwitch toggle = new FlSwitch(ui);
         toggle.setContentDescription(label);
@@ -1785,7 +1939,62 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             update.accept(checked);
         });
         item.addView(toggle);
+        item.setClickable(true);
+        item.setOnClickListener(v -> toggle.performClick());
         card.addView(item);
+    }
+    private void editDirectPort() {
+        MobileUi dialogUi = ui.elevated();
+        LinearLayout body = column();
+        EditText input = field(dialogUi, String.valueOf(DEFAULT_DIRECT_PORT), InputType.TYPE_CLASS_NUMBER);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
+        input.setFontFeatureSettings("tnum");
+        input.setText(String.valueOf(directPort()));
+        input.setSelectAllOnFocus(true);
+        body.addView(input, ui.size(-1, 46));
+        ui.gap(body, 8);
+        TextView hint = text(L10n.tr("未指定端口时默认使用此端口（1–65535），连接时也可在首页端口框或输入 IP:端口 单独覆盖。"), 12, false);
+        hint.setTextColor(ui.secondary);
+        hint.setLineSpacing(dp(3), 1f);
+        body.addView(hint);
+        if (directPort() != DEFAULT_DIRECT_PORT) {
+            ui.gap(body, 8);
+            TextView reset = ui.action(L10n.tr("恢复默认端口（52888）"), ui.blue, () -> {
+                input.setText(String.valueOf(DEFAULT_DIRECT_PORT));
+                input.setSelection(input.length());
+            });
+            reset.setTextSize(13);
+            reset.setMinHeight(dp(36));
+            FlPressEffect.attachInk(reset, Color.TRANSPARENT, dp(12), false, ui.dark);
+            body.addView(reset, ui.size(-1, 36));
+        }
+        final Dialog[] holder = {null};
+        holder[0] = new FlDialog(ui)
+                .title(L10n.tr("默认直连端口"))
+                .view(body)
+                .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
+                .action(L10n.tr("保存"), FlDialog.ButtonTone.PRIMARY, false, () -> {
+                    String raw = input.getText().toString().trim();
+                    int value;
+                    try { value = raw.isEmpty() ? DEFAULT_DIRECT_PORT : Integer.parseInt(raw); }
+                    catch (NumberFormatException error) { value = -1; }
+                    if (value < 1 || value > 65535) {
+                        input.setError(L10n.tr("请输入 1–65535 范围内的端口"));
+                        input.requestFocus();
+                        return;
+                    }
+                    preferences.edit().putInt(DIRECT_PORT, value).apply();
+                    if (holder[0] != null) holder[0].dismiss();
+                    showToast(L10n.tr("默认直连端口已更新为 ") + value, FlToastHost.Tone.SUCCESS);
+                    if ("settings".equals(page)) settings(false);
+                    else if ("home".equals(page)) {
+                        String hostDraft = remote == null ? "" : remote.getText().toString();
+                        String portDraft = remotePort == null ? "" : remotePort.getText().toString();
+                        home("");
+                        if (remote != null) remote.setText(hostDraft);
+                        if (remotePort != null) remotePort.setText(portDraft);
+                    }
+                }).show();
     }
     private void showPairingInfo(){
         NativeSession.pairingInfo(this,localIdentity,info->{
@@ -1911,7 +2120,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void privacyPolicyPage(){
         installRoot("privacy-policy",false);navigation(L10n.tr("隐私政策"),this::privacyPage);
-        root.addView(new PrivacyPolicyDocument(this).view(ui),new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView doc = new PrivacyPolicyDocument(this).view(ui);
+        doc.setBackgroundColor(ui.surface);
+        root.addView(doc,new LinearLayout.LayoutParams(-1,0,1));
     }
     String applicationVersion(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException error){return "";}
@@ -2088,12 +2299,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         NativeSession target = session;
         if (!ready || target == null || target.isViewOnly()) return;
         java.util.function.BooleanSupplier active = () -> ready && session == target && !target.isClosed() && !target.isViewOnly();
+        MobileUi dialogUi = ui.elevated();
         LinearLayout panel = column();
         LinearLayout syncRow = row();
         syncRow.setMinimumHeight(dp(52));
+        FlPressEffect.attachInk(syncRow, Color.TRANSPARENT, dp(12), false, ui.dark);
         TextView syncLabel = text(L10n.tr("双向自动同步文本剪贴板"), 15, true);
         syncRow.addView(syncLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        FlSwitch sync = new FlSwitch(ui);
+        FlSwitch sync = new FlSwitch(dialogUi);
         sync.setContentDescription(L10n.tr("双向自动同步文本剪贴板"));
         sync.setChecked(target.clipboardSync.enabled());
         sync.setOnCheckedChangeListener((button, checked) -> {
@@ -2104,12 +2317,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if (controls != null) controls.refreshSessionControls();
         });
         syncRow.addView(sync);
+        syncRow.setClickable(true);
+        syncRow.setOnClickListener(v -> sync.performClick());
         panel.addView(syncRow);
         TextView hint = text(L10n.tr("仅本次会话。返回前台时会发送新复制的文本。远端复制的文本会覆盖本机剪贴板。"), 12, false);
         hint.setTextColor(ui.secondary);
         panel.addView(hint);
         ui.gap(panel, 10);
-        EditText input = field(L10n.tr("要发送到远端的文本"),
+        EditText input = field(dialogUi, L10n.tr("要发送到远端的文本"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         input.setSingleLine(false);
         input.setMinLines(2);
@@ -2169,7 +2384,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
 
     private void clipboardAction(LinearLayout row, String label, Runnable action) {
-        TextView button = ui.tonalButton(label, ui.blue, action);
+        TextView button = ui.elevated().tonalButton(label, ui.blue, action);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1);
         if (row.getChildCount() > 0) lp.leftMargin = dp(8);
         row.addView(button, lp);
@@ -2377,22 +2592,29 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         releaseKeys();
         if (controls != null) { controls.closeKeyboard(); controls.cancelMouseInput(); }
         if (video != null) video.releaseMouse();
+        MobileUi dialogUi = ui.elevated();
         LinearLayout content = column();
         LinearLayout passwordRow = row();
-        passwordRow.setBackground(ui.background(ui.dark ? ui.inset : ui.block, 16));
+        SuperellipseDrawable pwdBg = dialogUi.background(dialogUi.block, 14);
+        pwdBg.setStroke(Math.max(1, dp(0.75f)), ui.dark ? 0x24FFFFFF : 0x16000000);
+        passwordRow.setBackground(pwdBg);
         // [custom] Disable IME suggestions & allow visibility toggle so space characters in Windows lock passwords are preserved and verifiable.
-        EditText password = field(L10n.tr("Windows 账号密码"),
+        EditText password = field(dialogUi, L10n.tr("Windows 账号密码"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         password.setBackgroundColor(Color.TRANSPARENT);
         password.setSaveEnabled(false);
         password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         passwordRow.addView(password, new LinearLayout.LayoutParams(0, dp(48), 1));
-        View eye = ui.iconButton("eye", L10n.tr("显示密码"), () -> {
+        final FrameLayout[] eyeHolder = {null};
+        eyeHolder[0] = ui.ghostIconButton("eye", L10n.tr("显示密码"), ui.secondary, 20, () -> {
             boolean hidden = password.getTransformationMethod() != null;
             password.setTransformationMethod(hidden ? null : PasswordTransformationMethod.getInstance());
             password.setSelection(password.length());
+            ((MobileUi.Icon) eyeHolder[0].getChildAt(0)).setName(hidden ? "eye_off" : "eye");
         });
-        passwordRow.addView(eye, ui.size(44, 44));
+        LinearLayout.LayoutParams eyeLp = ui.size(40, 40);
+        eyeLp.rightMargin = dp(4);
+        passwordRow.addView(eyeHolder[0], eyeLp);
         content.addView(passwordRow, ui.size(-1, -2));
         CheckBox blank = blankAccountOption(password);
         if (current.unlockAllowsBlank) content.addView(blank);
@@ -2413,7 +2635,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         TextView savedHint = text(L10n.tr("保存在本机，供解锁此设备上的账号时使用。"), 12, false);
         savedHint.setTextColor(ui.secondary);
         content.addView(savedHint);
-        content.addView(ui.action(L10n.tr("在 Windows 登录界面使用 PIN"), ui.blue, this::dismissWindowsUnlock));
+        TextView pinBtn = ui.action(L10n.tr("在 Windows 登录界面使用 PIN"), ui.blue, this::dismissWindowsUnlock);
+        FlPressEffect.attachInk(pinBtn, Color.TRANSPARENT, dp(14), false, ui.dark);
+        content.addView(pinBtn);
         final Dialog[] holder = {null};
         holder[0] = new FlDialog(ui)
                 .title(L10n.tr("远端 Windows 已锁屏"))
@@ -2479,6 +2703,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             releaseKeys();
             if (controls != null) { controls.closeKeyboard(); controls.cancelMouseInput(); }
             if (video != null) video.releaseMouse();
+            MobileUi dialogUi = ui.elevated();
             LinearLayout body = column();
             privacyUnlockMessage = text("", 15, false);
             privacyUnlockMessage.setTextColor(ui.secondary);
@@ -2487,7 +2712,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             ui.gap(body, 16);
             privacyLockButton = ui.primary(L10n.tr("锁定"), () -> { if (session != null) session.lockPrivacy(); });
             body.addView(privacyLockButton, ui.size(-1, 48));
-            TextView confirmBtn = ui.tonalButton(L10n.tr("确认"), ui.ink, () -> {
+            TextView confirmBtn = dialogUi.tonalButton(L10n.tr("确认"), ui.ink, () -> {
                 if (session != null) session.privacyScreen.unlockNotice = false;
                 dismissPrivacyUnlockDialog();
             });
@@ -2765,9 +2990,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         super.onPictureInPictureUiStateChanged(state);
         if(android.os.Build.VERSION.SDK_INT>=35&&state.isTransitioningToPip())setPictureInPictureUi(true);
     }
-    @Override protected void onResume(){super.onResume();resumed=true;if(appUpdateInstaller!=null)appUpdateInstaller.onResume(this);verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
+    @Override protected void onResume(){super.onResume();resumed=true;if("session".equals(page))remoteOrientation.resume(this);if(appUpdateInstaller!=null)appUpdateInstaller.onResume(this);verifySignaling();privacyChanged();if(!isInPictureInPictureMode())enteredPictureInPicture=false;setPictureInPictureUi(isInPictureInPictureMode());updatePictureInPicture();if(ready&&!canUsePictureInPicture())prepareBackgroundSession(true);if(backgroundSession!=null)requestBackgroundNotifications();}
     // onStart marks a new visit; focus/resume callbacks must not reopen a refused notice.
-    @Override protected void onPause(){resumed=false;updateClipboardFocus();dismissWindowsUnlock();if(session!=null)session.setUnlockForeground(false);syncKeyboardCapture();releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
+    @Override protected void onPause(){resumed=false;remoteOrientation.pause();updateClipboardFocus();dismissWindowsUnlock();if(session!=null)session.setUnlockForeground(false);syncKeyboardCapture();releaseKeys();if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();super.onPause();}
     @Override protected void onStart(){super.onStart();foreground=true;restoreBackgroundSession();if(!isIpDirectOnly()&&!skipThemeConsent&&!hasNetworkConsent())consent(this::renderSignaling);skipThemeConsent=false;ensureSignaling();showConnectionMessage();}
     @Override protected void onStop(){if(session!=null)session.stopMicrophone();dismissPrivacyUnlockDialog();if(controls!=null)controls.closeKeyboard();foreground=false;appUpdates.cancelPending();if(privacyDialog!=null)privacyDialog.dismiss();pageHost.finish();
         markSignalingBackgrounded();
@@ -2786,6 +3011,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }else if(documentSession==null||documentSession!=session||isFinishing()){if(session!=null)end(isFinishing()?"":L10n.tr("远程窗口已关闭，或后台保活未能启动，会话已结束"));stopSignaling();}
         super.onStop();}
     @Override protected void onDestroy(){
+        remoteOrientation.pause();
         if (clipboardDialog != null) clipboardDialog.dismiss();
         if (Build.VERSION.SDK_INT>=35) unregisterReceiver(systemAppearance);
         releaseKeys();

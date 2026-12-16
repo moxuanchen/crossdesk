@@ -65,7 +65,11 @@ def main():
         # Moving aliases such as "latest" are builds, not versioned releases.
         if ref_name.startswith(("v", "android-v")):
             tag = ref_name
-    values = resolve_version(properties["crossdeskVersionName"], properties["crossdeskVersionCode"],
+    base_version = (
+        os.environ.get("ANDROID_BASE_VERSION", "").strip().removeprefix("v")
+        or properties["crossdeskVersionName"]
+    )
+    values = resolve_version(base_version, properties["crossdeskVersionCode"],
                              tag, os.environ.get("PATCH_NUMBER", "0"))
     text = "".join(f"{key}={value}\n" for key, value in values.items())
     if os.environ.get("GITHUB_ENV"):

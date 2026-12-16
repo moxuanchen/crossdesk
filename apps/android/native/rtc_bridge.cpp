@@ -650,6 +650,15 @@ extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(directEndpoint)(JNIEnv* env, jcl
   auto endpoint = mobile_controller::DirectConnection::Endpoint(String(env, input));
   return env->NewStringUTF(endpoint.c_str());
 }
+// [custom] Resolve a direct-connect endpoint using a user-configured default port when omitted.
+extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(directEndpointWithPort)(
+    JNIEnv* env, jclass, jstring input, jint default_port) {
+  const unsigned port = (default_port >= 1 && default_port <= 65535)
+                            ? static_cast<unsigned>(default_port)
+                            : 52888u;
+  auto endpoint = mobile_controller::DirectConnection::Endpoint(String(env, input), port);
+  return env->NewStringUTF(endpoint.c_str());
+}
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(isDomainEndpoint)(JNIEnv* env, jclass, jstring input) {
   return mobile_controller::DirectConnection::IsDomain(String(env, input));
 }

@@ -1,6 +1,6 @@
 package cn.crossdesk.mobile;
 
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.text.TextUtils;
@@ -25,7 +25,7 @@ final class AnnouncementView extends ScrollView {
     final long id,revision;
     private final SimpleDateFormat dates=new SimpleDateFormat("yyyy-MM-dd HH:mm",Locale.getDefault());
     private TextView countLabel;
-    private AlertDialog deleteDialog;
+    private Dialog deleteDialog;
     private float downX,downY;
     private boolean pulling,canPull;
     private final int slop;
@@ -74,7 +74,7 @@ final class AnnouncementView extends ScrollView {
             header.addView(readAll,new LinearLayout.LayoutParams(0,-2,1));
         }
         content.addView(header,ui.size(-1,-2));
-        LinearLayout card=ui.column();ui.card(card,12);content.addView(card);
+        LinearLayout card=ui.column();ui.card(card,MobileUi.SETTINGS_CARD_RADIUS);content.addView(card);
         for(AnnouncementInbox.Item item:inbox.items){
             if(card.getChildCount()>0)ui.divider(card);
             card.addView(itemRow(item),ui.size(-1,-2));
@@ -90,7 +90,7 @@ final class AnnouncementView extends ScrollView {
         }
     }
     private View itemRow(AnnouncementInbox.Item item){
-        LinearLayout row=ui.row();row.setBackgroundColor(ui.surface);row.setPadding(ui.dp(16),ui.dp(16),ui.dp(12),ui.dp(16));
+        LinearLayout row=ui.row();FlPressEffect.attachInk(row,ui.surface,0,false,ui.dark);row.setPadding(ui.dp(16),ui.dp(16),ui.dp(12),ui.dp(16));
         LinearLayout words=ui.column();
         LinearLayout top=ui.row();top.setGravity(Gravity.TOP);
         View dot=new View(getContext());dot.setBackground(ui.background(item.read?Color.TRANSPARENT:ui.blue,4));
@@ -105,8 +105,12 @@ final class AnnouncementView extends ScrollView {
     }
     private void confirmDelete(AnnouncementInbox.Item item){
         if(deleteDialog!=null)deleteDialog.dismiss();
-        deleteDialog=new AlertDialog.Builder(getContext()).setTitle(L10n.tr("删除公告")).setMessage(L10n.tr("删除这条公告？"))
-            .setNegativeButton(L10n.tr("取消"),null).setPositiveButton(L10n.tr("删除"),(dialog,which)->inbox.dismiss(item)).show();
+        deleteDialog=new FlDialog(ui)
+                .title(L10n.tr("删除公告"))
+                .message(L10n.tr("删除这条公告？"))
+                .action(L10n.tr("取消"),FlDialog.ButtonTone.NEUTRAL,null)
+                .action(L10n.tr("删除"),FlDialog.ButtonTone.DESTRUCTIVE,()->inbox.dismiss(item))
+                .show();
     }
     private void renderDetail(){
         AnnouncementInbox.Item item=inbox.find(id,revision);

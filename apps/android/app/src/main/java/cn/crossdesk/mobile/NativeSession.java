@@ -852,6 +852,11 @@ final class NativeSession implements AutoCloseable {
     private static native String nTrustInfo(String seed, String deviceId);
     static native String normalizeProxy(String input, boolean full);
     static native String directEndpoint(String input);
+    // [custom] Resolve direct endpoint using a configurable default port when the user omits ":port".
+    static native String directEndpointWithPort(String input, int defaultPort);
+    static String directEndpoint(String input, int defaultPort) {
+        return directEndpointWithPort(input, defaultPort);
+    }
     static native boolean isDomainEndpoint(String input);
     private static native boolean nConnect(long handle, String identity, String remote, String password, String expectedKey, boolean saved, boolean forceRelay, boolean windowsUnlock);
     private static native boolean nWindowsUnlock(long handle, String target, byte[] password, boolean blank);

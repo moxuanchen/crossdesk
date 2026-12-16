@@ -37,22 +37,24 @@ final class FlLiquidGlass {
         return Build.VERSION.SDK_INT >= 31;
     }
 
-    static void applyWindowBlur(Window window, MobileUi ui) {
-        if (window == null || ui == null || !ui.liquidGlass || Build.VERSION.SDK_INT < 31) return;
-        WindowBlurApi31.apply(window, ui);
+    static boolean applyWindowBlur(Window window, MobileUi ui) {
+        if (window == null || ui == null || !ui.liquidGlass || Build.VERSION.SDK_INT < 31) return false;
+        return WindowBlurApi31.apply(window, ui);
     }
 
     @TargetApi(31)
     private static final class WindowBlurApi31 {
-        static void apply(Window window, MobileUi ui) {
+        static boolean apply(Window window, MobileUi ui) {
             WindowManager wm = ui.context.getSystemService(WindowManager.class);
-            if (wm == null || !wm.isCrossWindowBlurEnabled()) return;
+            if (wm == null || !wm.isCrossWindowBlurEnabled()) return false;
             window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
             WindowManager.LayoutParams attrs = window.getAttributes();
             if (attrs != null) {
                 attrs.setBlurBehindRadius(ui.dp(18));
                 window.setAttributes(attrs);
+                return true;
             }
+            return false;
         }
     }
 
@@ -166,12 +168,12 @@ final class FlLiquidGlass {
             };
         } else if (dark) {
             bodyColors = liveBackdrop
-                    ? new int[]{0x9E2E323D, 0x7A1E2129, 0x90282C36}
-                    : new int[]{0xE02D313B, 0xD220232B, 0xDC2A2E38};
+                    ? new int[]{0xB42E323D, 0x941E2129, 0xA8282C36}
+                    : new int[]{0xF22D313B, 0xEA22252E, 0xF02A2E38};
         } else {
             bodyColors = liveBackdrop
-                    ? new int[]{0xB8FFFFFF, 0x78F2F5FC, 0xA4FFFFFF}
-                    : new int[]{0xEBFFFFFF, 0xD6F0F3FA, 0xE4FAFBFD};
+                    ? new int[]{0xC8FFFFFF, 0x92F2F5FC, 0xB8FFFFFF}
+                    : new int[]{0xF6FFFFFF, 0xEEF3F5FA, 0xF4FAFBFD};
         }
         fillPaint.setShader(new LinearGradient(
                 rect.left, rect.top, rect.left, rect.bottom,
@@ -270,7 +272,7 @@ final class FlLiquidGlass {
         private final float radiusPx;
         private final float density;
         private final int accentTint;
-        private final boolean hasWindowBlur;
+        private boolean hasWindowBlur;
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -285,6 +287,13 @@ final class FlLiquidGlass {
             this.density = density;
             this.accentTint = accentTint;
             this.hasWindowBlur = hasWindowBlur;
+        }
+
+        void setHasWindowBlur(boolean enabled) {
+            if (this.hasWindowBlur != enabled) {
+                this.hasWindowBlur = enabled;
+                invalidateSelf();
+            }
         }
 
         @Override

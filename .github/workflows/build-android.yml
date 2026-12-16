@@ -3,6 +3,11 @@ name: Build Android
 on:
   workflow_dispatch:
     inputs:
+      android_version:
+        description: "Optional base version override (e.g. 1.7.12). Leave blank to use gradle.properties."
+        required: false
+        type: string
+        default: ""
       patch:
         description: "Optional patch number, matching the main build workflow."
         required: false
@@ -12,6 +17,11 @@ on:
     inputs:
       source_tag:
         description: "Existing source tag for a standalone Android release."
+        required: false
+        type: string
+        default: ""
+      android_version:
+        description: "Optional base version override for independent custom Android releases."
         required: false
         type: string
         default: ""
@@ -199,6 +209,7 @@ jobs:
       - name: Resolve Android version
         shell: python
         env:
+          ANDROID_BASE_VERSION: ${{ inputs.android_version || '' }}
           PATCH_NUMBER: ${{ inputs.patch || '0' }}
         run: |
           import datetime

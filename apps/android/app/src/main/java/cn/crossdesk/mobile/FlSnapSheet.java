@@ -56,7 +56,7 @@ final class FlSnapSheet {
                 cornerPx, SuperellipseDrawable.Shadow.Level.E2, baseUi.dark, baseUi.density));
 
         LinearLayout sheet = sheetUi.column();
-        sheet.setBackground(sheetUi.glassSurface(sheetUi.page, cornerDp, 0, FlLiquidGlass.supportsLiveBackdrop()));
+        sheet.setBackground(sheetUi.glassSurface(sheetUi.page, cornerDp, 0, false));
         SuperellipseDrawable.clipView(sheet, cornerPx);
         sheet.setClickable(true);
 
@@ -106,7 +106,9 @@ final class FlSnapSheet {
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            FlLiquidGlass.applyWindowBlur(window, baseUi);
+            if (FlLiquidGlass.applyWindowBlur(window, baseUi) && sheet.getBackground() instanceof FlLiquidGlass.GlassDrawable gd) {
+                gd.setHasWindowBlur(true);
+            }
         }
 
         if (ValueAnimator.areAnimatorsEnabled()) {

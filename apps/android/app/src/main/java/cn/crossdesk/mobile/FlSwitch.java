@@ -169,8 +169,8 @@ final class FlSwitch extends View {
         int thumbColor = lift > 0.1f ? Color.WHITE : blendColor(offThumb, Color.WHITE, p);
         thumbPaint.setColor(thumbColor);
         thumbPaint.setAlpha(isEnabled() ? 255 : 140);
-        float shadowAlpha = (0.14f + 0.18f * lift) * (isEnabled() ? 1f : 0.4f);
-        thumbPaint.setShadowLayer(ui.dp(3 + 3 * lift), 0f, ui.dp(1.5f), Color.argb(Math.round(shadowAlpha * 255), 0, 0, 0));
+        float shadowAlpha = (0.12f + 0.14f * lift) * (isEnabled() ? 1f : 0.4f);
+        thumbPaint.setShadowLayer(ui.dp(2f + 1.5f * lift), 0f, ui.dp(1f), Color.argb(Math.round(shadowAlpha * 255), 0, 0, 0));
         canvas.drawRoundRect(thumbRect, thumbH * 0.5f, thumbH * 0.5f, thumbPaint);
     }
 

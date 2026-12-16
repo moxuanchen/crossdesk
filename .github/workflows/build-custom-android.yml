@@ -3,13 +3,18 @@ name: Build Custom Android (arm64)
 on:
   workflow_dispatch:
     inputs:
-      patch:
-        description: "Custom release patch number (1, 2, 3...). Increment on each release over the same upstream base version."
+      android_version:
+        description: "Optional Android base version override (e.g. 1.7.12). Leave blank to use .github/custom-versions.json."
         required: false
         type: string
-        default: "3"
+        default: ""
+      patch:
+        description: "Optional Android patch number override (0-99). Leave blank to use .github/custom-versions.json."
+        required: false
+        type: string
+        default: ""
       publish_release:
-        description: "Publish signed Android arm64 APK and merged signed version.json to GitHub Releases."
+        description: "Publish signed Android arm64 APK (tag: android-v<base>-<patch>) and merged signed version.json to GitHub Releases."
         required: false
         type: boolean
         default: true
@@ -24,11 +29,63 @@ permissions:
   contents: write
 
 jobs:
+  prepare-version:
+    name: Resolve Android build version
+    runs-on: ubuntu-24.04
+    outputs:
+      base_version: ${{ steps.version.outputs.base_version }}
+      patch: ${{ steps.version.outputs.patch }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve version
+        id: version
+        shell: python
+        env:
+          INPUT_BASE: ${{ inputs.android_version }}
+          INPUT_PATCH: ${{ inputs.patch }}
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import re
+
+          config_path = Path(".github/custom-versions.json")
+          config = json.loads(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+          android_cfg = config.get("android", {})
+
+          base = (os.environ.get("INPUT_BASE") or "").strip().removeprefix("v")
+          if not base:
+              base = str(android_cfg.get("base", "")).strip().removeprefix("v")
+          if not base:
+              props = dict(
+                  line.split("=", 1)
+                  for line in Path("apps/android/gradle.properties").read_text(encoding="utf-8").splitlines()
+                  if "=" in line and not line.lstrip().startswith("#")
+              )
+              base = props["crossdeskVersionName"].strip()
+
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", base):
+              raise SystemExit(f"::error::android_version must be X.Y.Z such as 1.7.12, got {base!r}")
+
+          raw_patch = (os.environ.get("INPUT_PATCH") or "").strip()
+          if not raw_patch:
+              raw_patch = str(android_cfg.get("patch", 0)).strip()
+          if not re.fullmatch(r"[0-9]+", raw_patch) or int(raw_patch) > 99:
+              raise SystemExit(f"::error::Android patch must be an integer between 0 and 99, got {raw_patch!r}")
+
+          patch = str(int(raw_patch))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"base_version={base}\n")
+              out.write(f"patch={patch}\n")
+          print(f"Resolved Android build config: base={base}, patch={patch}")
+
   build-android-arm64:
     name: Build Android arm64 APK
+    needs: prepare-version
     uses: ./.github/workflows/build-android.yml
     with:
-      patch: ${{ inputs.patch || '3' }}
+      android_version: ${{ needs.prepare-version.outputs.base_version }}
+      patch: ${{ needs.prepare-version.outputs.patch }}
 
   sign-android-arm64:
     name: Sign Android arm64 Release APK
@@ -68,11 +125,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          RELEASE_TAG="${ANDROID_VERSION_NUM%-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]}"
-          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+(\.[0-9]+){1,3}(-[0-9]+)?$ || "${RELEASE_TAG}" == "${ANDROID_VERSION_NUM}" ]]; then
-            echo "::error::Could not derive release tag from Android version: ${ANDROID_VERSION_NUM}"
+          VERSION_LABEL="${ANDROID_VERSION_NUM%-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]}"
+          if [[ ! "${VERSION_LABEL}" =~ ^v[0-9]+(\.[0-9]+){1,3}(-[0-9]+)?$ || "${VERSION_LABEL}" == "${ANDROID_VERSION_NUM}" ]]; then
+            echo "::error::Could not derive version label from Android version: ${ANDROID_VERSION_NUM}"
             exit 1
           fi
+          RELEASE_TAG="android-${VERSION_LABEL}"
+          echo "version_label=${VERSION_LABEL}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
 
           if gh release download --pattern "version.json" --output current-version.json --clobber --repo "${GITHUB_REPOSITORY}" 2>/dev/null; then
@@ -89,10 +148,11 @@ jobs:
             printf '%s\n' "${CUSTOM_NOTES}" > release-notes.md
           else
             cat > release-notes.md <<EOF
-          CrossDesk 定制版 ${RELEASE_TAG}（Android arm64 控制端）
+          CrossDesk Android 定制版 ${VERSION_LABEL}（Android arm64 控制端）
 
+          - 独立 Android 版本号与 Release 标签：\`${RELEASE_TAG}\`
           - 包含已签名的 Android arm64 APK（支持原地覆盖升级）
-          - 版本清单与安装包均经过 Ed25519 签名与 SHA-256 校验（保留已有 Windows 端下载信息）
+          - 版本清单与安装包均经过 Ed25519 签名与 SHA-256 校验（自动保留已有 Windows 端版本与下载信息）
           EOF
           fi
 
@@ -104,13 +164,14 @@ jobs:
             --download-base "${DOWNLOAD_BASE}" \
             --tag "android-${ANDROID_VERSION_NUM}" \
             --release-tag "${RELEASE_TAG}" \
-            --name "CrossDesk Custom ${RELEASE_TAG}" \
+            --name "CrossDesk Android ${VERSION_LABEL}" \
             --notes release-notes.md
           cat release-assets/version.json
 
       - name: Publish GitHub Release
         shell: bash
         env:
+          VERSION_LABEL: ${{ steps.manifest.outputs.version_label }}
           RELEASE_TAG: ${{ steps.manifest.outputs.release_tag }}
         run: |
           set -euo pipefail
@@ -138,7 +199,7 @@ jobs:
               gh release delete-asset "${RELEASE_TAG}" "${old}" --yes --repo "${GITHUB_REPOSITORY}"
             done
 
-            EDIT_ARGS=(--title "CrossDesk Custom ${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}")
+            EDIT_ARGS=(--title "CrossDesk Android ${VERSION_LABEL}" --repo "${GITHUB_REPOSITORY}")
             if [[ -n "${CUSTOM_NOTES}" ]]; then
               EDIT_ARGS+=(--notes-file release-notes.md)
             fi
@@ -148,16 +209,20 @@ jobs:
             gh release edit "${RELEASE_TAG}" "${EDIT_ARGS[@]}"
           else
             CREATE_ARGS=(
-              --title "CrossDesk Custom ${RELEASE_TAG}"
+              --title "CrossDesk Android ${VERSION_LABEL}"
               --notes-file release-notes.md
               --target "${GITHUB_SHA}"
               --repo "${GITHUB_REPOSITORY}"
             )
             if [[ "${MANIFEST_CHANGED}" == "true" ]]; then
               CREATE_ARGS+=(--latest)
+              gh release create "${RELEASE_TAG}" \
+                "release-assets/${ASSET_NAME}" \
+                "release-assets/version.json" \
+                "${CREATE_ARGS[@]}"
+            else
+              gh release create "${RELEASE_TAG}" \
+                "release-assets/${ASSET_NAME}" \
+                "${CREATE_ARGS[@]}"
             fi
-            gh release create "${RELEASE_TAG}" \
-              "release-assets/${ASSET_NAME}" \
-              "release-assets/version.json" \
-              "${CREATE_ARGS[@]}"
           fi

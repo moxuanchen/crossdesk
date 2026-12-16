@@ -48,7 +48,7 @@ final class PrivacyConsentDialog extends Dialog {
                 cornerPx, SuperellipseDrawable.Shadow.Level.E2, ui.dark, ui.density));
 
         LinearLayout sheet = sheetUi.column();
-        sheet.setBackground(sheetUi.glassSurface(sheetUi.page, cornerDp, 0, FlLiquidGlass.supportsLiveBackdrop()));
+        sheet.setBackground(sheetUi.glassSurface(sheetUi.page, cornerDp, 0, false));
         SuperellipseDrawable.clipView(sheet, cornerPx);
 
         TextView title = sheetUi.text(L10n.tr("隐私政策"), 17, true);
@@ -99,7 +99,9 @@ final class PrivacyConsentDialog extends Dialog {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.setDimAmount(0.32f);
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            FlLiquidGlass.applyWindowBlur(window, ui);
+            if (FlLiquidGlass.applyWindowBlur(window, ui) && sheet.getBackground() instanceof FlLiquidGlass.GlassDrawable gd) {
+                gd.setHasWindowBlur(true);
+            }
         }
     }
 

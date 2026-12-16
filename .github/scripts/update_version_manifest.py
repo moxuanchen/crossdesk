@@ -182,9 +182,10 @@ def merge_release(current, tag, name, notes, downloads, published_date=None, rel
         if downloads[expected_key]["version"] != metadata["version"]:
             raise ValueError("Mobile source tag does not match the artifact version")
     else:
-        if not tag.startswith("v"):
+        desktop_tag = tag.removeprefix("windows-") if tag.startswith("windows-v") else tag
+        if not desktop_tag.startswith("v"):
             raise ValueError(f"Expected a version tag, got {tag!r}")
-        metadata = version_info(tag, published_date)
+        metadata = version_info(desktop_tag, published_date)
         # Clients require the full artifact version to match the advertised
         # desktop version, including its date and patch spelling.
         for platform, download in downloads.items():

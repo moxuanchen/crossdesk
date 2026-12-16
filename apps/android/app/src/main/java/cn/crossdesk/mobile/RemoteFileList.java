@@ -46,7 +46,7 @@ final class RemoteFileList extends BaseAdapter {
         nav("home", L10n.tr("主目录"), () -> open("", null));
         nav("drive", L10n.tr("磁盘"), () -> open("@roots", null));
         nav("up", L10n.tr("上级目录"), () -> open(parent, null));
-        navigation.addView(ui.iconButton("refresh", L10n.tr("刷新"),
+        navigation.addView(ui.ghostIconButton("refresh", L10n.tr("刷新"), ui.blue, 18,
                 () -> open(session.remoteDirectory, null)), ui.size(40, 40));
         menu.addView(navigation);
         ui.divider(menu);
@@ -58,6 +58,8 @@ final class RemoteFileList extends BaseAdapter {
         menu.addView(feedback);
         list = new ListView(ui.context);
         list.setDivider(null);
+        list.setSelector(android.R.color.transparent);
+        list.setOverScrollMode(View.OVER_SCROLL_NEVER);
         list.setAdapter(this);
         list.setOnItemClickListener((view, row, position, id) -> select(getItem(position)));
         list.setOnItemLongClickListener((view, row, position, id) -> {

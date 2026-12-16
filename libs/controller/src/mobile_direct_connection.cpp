@@ -19,19 +19,25 @@ struct DirectConnection::Impl {
 DirectConnection::DirectConnection() : impl_(std::make_unique<Impl>()) {}
 DirectConnection::~DirectConnection() { Stop(); }
 
-std::string DirectConnection::Endpoint(const std::string& input) {
+std::string DirectConnection::Endpoint(const std::string& input,
+                                       unsigned default_port) {
   if (input.empty()) return {};
   try {
-    const auto [ip, port] = lan::ParseEndpoint(input, kDefaultPort);
+    const unsigned effective_port =
+        (default_port >= 1 && default_port <= 65535) ? default_port : kDefaultPort;
+    const auto [ip, port] = lan::ParseEndpoint(input, effective_port);
     return lan::FormatEndpoint(ip, port);
   } catch (const std::exception&) {
     return {};
   }
 }
 
-bool DirectConnection::IsDomain(const std::string& input) {
+bool DirectConnection::IsDomain(const std::string& input,
+                                unsigned default_port) {
   try {
-    return lan::ParseDialEndpoint(input, kDefaultPort).kind ==
+    const unsigned effective_port =
+        (default_port >= 1 && default_port <= 65535) ? default_port : kDefaultPort;
+    return lan::ParseDialEndpoint(input, effective_port).kind ==
            lan::DialEndpoint::DnsName;
   } catch (const std::exception&) {
     return false;
