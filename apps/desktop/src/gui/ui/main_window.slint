@@ -654,7 +654,7 @@ export component MainWindow inherits Window {
     private property <bool> sidebar-expanded: true;
     private property <length> sidebar-width: root.gallery-mode ? 0px : (root.sidebar-expanded ? 184px : 60px);
     animate sidebar-width { duration: 250ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-    private property <int> active-nav: root.about-open ? 2 : root.settings-open ? 1 : 0;
+    private property <int> active-nav: (root.settings-open || root.about-open) ? 1 : 0;
     // [upstream default] out property <length> minimum-window-width: 640px;
     // [upstream default] out property <length> minimum-window-height: (root.gallery-mode ? 448px : 472px + config-notice.height) + root.titlebar-height;
     out property <length> minimum-window-width: root.gallery-mode ? 640px : 760px;
@@ -1677,13 +1677,20 @@ export component MainWindow inherits Window {
                     animate color { duration: 180ms; }
                 }
                 Text {
-                    x: 42px; width: max(0px, parent.width - 50px); height: parent.height;
+                    x: 42px; width: max(0px, parent.width - 58px); height: parent.height;
                     text: UiStrings.settings;
                     font-size: 14px; font-weight: root.active-nav == 1 ? 600 : 500;
                     color: root.active-nav == 1 ? UiTheme.on-surface : UiTheme.on-surface-variant;
                     opacity: root.sidebar-expanded ? 1.0 : 0.0;
                     overflow: elide; vertical-alignment: center;
                     animate opacity, color { duration: 180ms; }
+                }
+                if root.update-available: Rectangle {
+                    x: root.sidebar-expanded ? parent.width - 14px : 28px;
+                    y: root.sidebar-expanded ? (parent.height - 8px) / 2 : 8px;
+                    width: 8px; height: 8px;
+                    border-radius: 4px;
+                    background: UiTheme.primary;
                 }
                 nav1-touch := TouchArea {
                     mouse-cursor: pointer;
@@ -1696,6 +1703,7 @@ export component MainWindow inherits Window {
                 }
             }
 
+            /* [custom] About moved into Settings as a sub-page; sidebar keeps 2 tabs (Local Desktop + Settings).
             // Nav item 2: About & Manual Updates
             Rectangle {
                 x: 10px; y: 160px;
@@ -1743,6 +1751,7 @@ export component MainWindow inherits Window {
                     }
                 }
             }
+            */
 
             // Bottom version & live service status indicator.
             Rectangle {
@@ -4507,6 +4516,16 @@ export component MainWindow inherits Window {
                             text: root.service-autostart-hint; wrap: word-wrap;
                             font-size: 11px; color: WorkbenchStyle.muted-text;
                         }
+                        // [custom] About sub-page entry inside Settings.
+                        AboutNavigationGroup {
+                            AboutNavigationRow {
+                                grouped: true;
+                                icon: FontAwesomeIcons.circle-info;
+                                title: UiStrings.about;
+                                detail: root.update-available ? UiStrings.new-version : root.current-version;
+                                clicked => { root.about-open = true; }
+                            }
+                        }
 
                     }
                 }
@@ -4979,7 +4998,14 @@ export component MainWindow inherits Window {
                     font-size: 12px; wrap: word-wrap;
                 }
                 HorizontalLayout {
-                    alignment: end; spacing: 8px;
+                    spacing: 8px;
+                    // [custom] Back button returns from About sub-page to Settings.
+                    if !root.gallery-mode: SettingsButton {
+                        width: max(80px, self.label-width);
+                        text: AboutStrings.back;
+                        clicked => { root.about-open = false; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                     // [custom] Manual check-for-updates and install buttons restored for custom GitHub Releases.
                     if root.update-available: WorkbenchButton {
                         width: max(80px, about-update-button-metrics.preferred-width + 24px);

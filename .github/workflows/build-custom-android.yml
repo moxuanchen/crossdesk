@@ -1,0 +1,163 @@
+name: Build Custom Android (arm64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      patch:
+        description: "Custom release patch number (1, 2, 3...). Increment on each release over the same upstream base version."
+        required: false
+        type: string
+        default: "3"
+      publish_release:
+        description: "Publish signed Android arm64 APK and merged signed version.json to GitHub Releases."
+        required: false
+        type: boolean
+        default: true
+      release_notes:
+        description: "Optional changelog summary shown in GitHub Release."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  build-android-arm64:
+    name: Build Android arm64 APK
+    uses: ./.github/workflows/build-android.yml
+    with:
+      patch: ${{ inputs.patch || '3' }}
+
+  sign-android-arm64:
+    name: Sign Android arm64 Release APK
+    needs: build-android-arm64
+    uses: ./.github/workflows/sign-android.yml
+    with:
+      version: ${{ needs.build-android-arm64.outputs.version }}
+    secrets: inherit
+
+  publish-android-release:
+    name: Publish Android Release & Merged version.json
+    needs: [build-android-arm64, sign-android-arm64]
+    if: ${{ inputs.publish_release }}
+    # Shared with Windows publisher so parallel Windows + Android runs never race on version.json.
+    concurrency:
+      group: crossdesk-custom-release-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANDROID_VERSION_NUM: ${{ needs.build-android-arm64.outputs.version }}
+      CUSTOM_NOTES: ${{ inputs.release_notes }}
+      CROSSDESK_UPDATE_PUBLIC_KEY: ${{ vars.CROSSDESK_UPDATE_PUBLIC_KEY }}
+      CROSSDESK_UPDATE_PRIVATE_KEY: ${{ secrets.CROSSDESK_UPDATE_PRIVATE_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Download signed Android arm64 APK
+        uses: actions/download-artifact@v8
+        with:
+          name: crossdesk-android-arm64-${{ env.ANDROID_VERSION_NUM }}
+          path: release-assets
+
+      - name: Merge Android release into signed version.json
+        id: manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_TAG="${ANDROID_VERSION_NUM%-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]}"
+          if [[ ! "${RELEASE_TAG}" =~ ^v[0-9]+(\.[0-9]+){1,3}(-[0-9]+)?$ || "${RELEASE_TAG}" == "${ANDROID_VERSION_NUM}" ]]; then
+            echo "::error::Could not derive release tag from Android version: ${ANDROID_VERSION_NUM}"
+            exit 1
+          fi
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+
+          if gh release download --pattern "version.json" --output current-version.json --clobber --repo "${GITHUB_REPOSITORY}" 2>/dev/null; then
+            echo "Loaded existing version.json from latest release"
+          elif gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
+               && gh release download "${RELEASE_TAG}" --pattern "version.json" --output current-version.json --clobber --repo "${GITHUB_REPOSITORY}" 2>/dev/null; then
+            echo "Loaded existing version.json from ${RELEASE_TAG}"
+          else
+            echo "No existing version.json found; starting from empty manifest"
+            printf '{"downloads":{}}\n' > current-version.json
+          fi
+
+          if [[ -n "${CUSTOM_NOTES}" ]]; then
+            printf '%s\n' "${CUSTOM_NOTES}" > release-notes.md
+          else
+            cat > release-notes.md <<EOF
+          CrossDesk 定制版 ${RELEASE_TAG}（Android arm64 控制端）
+
+          - 包含已签名的 Android arm64 APK（支持原地覆盖升级）
+          - 版本清单与安装包均经过 Ed25519 签名与 SHA-256 校验（保留已有 Windows 端下载信息）
+          EOF
+          fi
+
+          DOWNLOAD_BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/"
+          python3 .github/scripts/update_version_manifest.py \
+            --current current-version.json \
+            --output release-assets/version.json \
+            --artifacts release-assets \
+            --download-base "${DOWNLOAD_BASE}" \
+            --tag "android-${ANDROID_VERSION_NUM}" \
+            --release-tag "${RELEASE_TAG}" \
+            --name "CrossDesk Custom ${RELEASE_TAG}" \
+            --notes release-notes.md
+          cat release-assets/version.json
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.manifest.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          ASSET_NAME="crossdesk-android-arm64-${ANDROID_VERSION_NUM}.apk"
+          MANIFEST_CHANGED=true
+          if cmp -s current-version.json release-assets/version.json; then
+            MANIFEST_CHANGED=false
+          fi
+
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            if [[ "${MANIFEST_CHANGED}" == "true" ]]; then
+              gh release upload "${RELEASE_TAG}" \
+                "release-assets/${ASSET_NAME}" \
+                "release-assets/version.json" \
+                --clobber --repo "${GITHUB_REPOSITORY}"
+            else
+              gh release upload "${RELEASE_TAG}" \
+                "release-assets/${ASSET_NAME}" \
+                --clobber --repo "${GITHUB_REPOSITORY}"
+            fi
+
+            OLD_ASSETS=$(gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name' \
+              | grep -E '^crossdesk-android-arm64-.*\.apk$' | grep -Fxv "${ASSET_NAME}" || true)
+            for old in ${OLD_ASSETS}; do
+              gh release delete-asset "${RELEASE_TAG}" "${old}" --yes --repo "${GITHUB_REPOSITORY}"
+            done
+
+            EDIT_ARGS=(--title "CrossDesk Custom ${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}")
+            if [[ -n "${CUSTOM_NOTES}" ]]; then
+              EDIT_ARGS+=(--notes-file release-notes.md)
+            fi
+            if [[ "${MANIFEST_CHANGED}" == "true" ]]; then
+              EDIT_ARGS+=(--latest)
+            fi
+            gh release edit "${RELEASE_TAG}" "${EDIT_ARGS[@]}"
+          else
+            CREATE_ARGS=(
+              --title "CrossDesk Custom ${RELEASE_TAG}"
+              --notes-file release-notes.md
+              --target "${GITHUB_SHA}"
+              --repo "${GITHUB_REPOSITORY}"
+            )
+            if [[ "${MANIFEST_CHANGED}" == "true" ]]; then
+              CREATE_ARGS+=(--latest)
+            fi
+            gh release create "${RELEASE_TAG}" \
+              "release-assets/${ASSET_NAME}" \
+              "release-assets/version.json" \
+              "${CREATE_ARGS[@]}"
+          fi

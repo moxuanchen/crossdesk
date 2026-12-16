@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * Mirrors the About / component / source / document navigation.
- * [custom] FlClash root tab design: brand Hero card, dedicated manual-update card with
+ * [custom] FlClash Settings sub-page design: brand Hero card, dedicated manual-update card with
  * FlSpinnerView + full-pill CTAs, and borderless 24dp grouped lists.
  */
 final class AboutPages {
@@ -75,7 +75,7 @@ final class AboutPages {
     }
 
     void show() {
-        LinearLayout content = activity.formRootPage("about", L10n.tr("关于"));
+        LinearLayout content = activity.formPage("about", L10n.tr("关于"), settings);
 
         // FlClash Brand Hero Card (24dp superellipse + e1 shadow)
         LinearLayout hero = ui.row();

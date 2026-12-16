@@ -302,7 +302,7 @@ final class FlNavigationDock extends FrameLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int maxW = ui.dp(304);
+        int maxW = ui.dp(icons.length <= 2 ? 228 : 304);
         int avail = MeasureSpec.getSize(widthMeasureSpec);
         if (avail > maxW) {
             widthMeasureSpec = MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY);

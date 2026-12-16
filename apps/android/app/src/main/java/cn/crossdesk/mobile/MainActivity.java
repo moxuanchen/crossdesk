@@ -180,15 +180,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         activityRoot.setClipChildren(false);
         activityRoot.setClipToPadding(false);
         activityRoot.addView(pageHost,new FrameLayout.LayoutParams(-1,-1));
+        // [custom] 2-tab Floating Pill NavigationDock (Home + Settings; About is a sub-page of Settings).
         navigationDock=new FlNavigationDock(
                 ui,
-                new String[]{"display","settings","info"},
-                new String[]{L10n.tr("连接"),L10n.tr("设置"),L10n.tr("关于")},
+                new String[]{"display","settings"},
+                new String[]{L10n.tr("连接"),L10n.tr("设置")},
                 0,
                 index -> {
                     if (index == 0) home("");
-                    else if (index == 1) settings();
-                    else about();
+                    else settings();
                 });
         FrameLayout.LayoutParams dockLp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         dockLp.leftMargin=dp(20);dockLp.rightMargin=dp(20);dockLp.bottomMargin=dp(12);
@@ -326,13 +326,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         else Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
     }
     private static boolean isRootTab(String name) {
-        return "home".equals(name) || "settings".equals(name) || "about".equals(name);
+        return "home".equals(name) || "settings".equals(name);
     }
     private void syncDock(String nextPage, boolean sessionPage) {
         if (navigationDock == null) return;
         boolean showDock = !sessionPage && isRootTab(nextPage);
         if (showDock) {
-            int idx = "home".equals(nextPage) ? 0 : "settings".equals(nextPage) ? 1 : 2;
+            int idx = "home".equals(nextPage) ? 0 : 1;
             navigationDock.setSelectedIndex(idx, navigationDock.getVisibility() == View.VISIBLE);
             if (navigationDock.getVisibility() != View.VISIBLE) {
                 navigationDock.setVisibility(View.VISIBLE);
@@ -1649,13 +1649,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         FlPressEffect.attachInk(clearPreviewsButton, Color.TRANSPARENT, 0, false, ui.dark);
         privacy.addView(clearPreviewsButton,ui.size(-1,50));
         previewCleanupError=text("",12,false);previewCleanupError.setTextColor(ui.red);previewCleanupError.setPadding(dp(16),dp(8),dp(16),dp(12));privacy.addView(previewCleanupError);renderPreviews();
-        /* [custom] About is now a root destination in FlNavigationDock (official update indicator commented out).
-        ui.gap(content,28);LinearLayout about=section(content,"",MobileUi.SETTINGS_CARD_RADIUS);
-        LinearLayout aboutLink=link(about,L10n.tr("关于"),"",this::about);aboutUpdateRow=aboutLink;
-        aboutUpdateLabel=(TextView)aboutLink.getChildAt(1);aboutUpdateLabel.setPadding(0,0,dp(8),0);
-        aboutUpdateDot=updateDot();LinearLayout.LayoutParams dotPosition=new LinearLayout.LayoutParams(dp(8),dp(8));dotPosition.setMarginEnd(dp(8));aboutLink.addView(aboutUpdateDot,2,dotPosition);renderAppUpdates();
-        */
-        aboutUpdateRow=null;aboutUpdateLabel=null;aboutUpdateDot=null;renderAppUpdates();
+        // [custom] About is a sub-page of Settings (FlNavigationDock keeps 2 tabs: Home + Settings).
+        ui.gap(content, 16);
+        LinearLayout about = section(content, "", MobileUi.SETTINGS_CARD_RADIUS);
+        LinearLayout aboutLink = link(about, L10n.tr("关于"), applicationVersion(), this::about);
+        aboutUpdateRow = aboutLink;
+        aboutUpdateLabel = null;
+        aboutUpdateDot = updateDot();
+        LinearLayout.LayoutParams dotPosition = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotPosition.setMarginEnd(dp(8));
+        aboutLink.addView(aboutUpdateDot, 2, dotPosition);
+        renderAppUpdates();
     }
     private EditText serverField(LinearLayout parent, int id, String title, String hint, int inputType) {
         TextView label = text(title, 14, false);
@@ -1941,7 +1945,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (appUpdateInstaller != null) {
             appUpdateInstaller.resetIfVersionChanged(appUpdates.availableVersion);
         }
-        if(navigationDock!=null)navigationDock.setBadgeVisible(2,available);
+        if(navigationDock!=null)navigationDock.setBadgeVisible(1,available);
         if(settingsUpdateDot!=null)settingsUpdateDot.setVisibility(available?View.VISIBLE:View.GONE);
         if(aboutUpdateDot!=null)aboutUpdateDot.setVisibility(available?View.VISIBLE:View.GONE);
         if(aboutUpdateLabel!=null)aboutUpdateLabel.setVisibility(available?View.VISIBLE:View.GONE);

@@ -19,9 +19,9 @@
 | **断开自动锁屏** | 控制端断开会话后，Windows 被控端自动锁屏（`lock_on_disconnect = true`） | Windows 设置中可开关 |
 | **锁屏密码支持空格** | Windows 输入注入对空格发送标准 `VK_SPACE`；Android 密码框关闭输入法联想并提供「显示密码」切换 | 开箱即用，支持含前导/中间/尾随空格的 Windows 登录密码 |
 | **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈、赞助商广告与上游源码/协议外链；Windows 主界面仅保留本机被控视图 | 上游板块均以注释保留，按需可还原 |
-| **FlClash 风格与液态玻璃** | 双端视觉、交互与动效全面对齐 FlClash（`prism_ui`）：四层无边框表面、Vivid `#007AFF` 色板、超椭圆圆角；Windows 端采用可折叠侧边栏 + 本机概览看板 + 磨砂浮层；Android 端采用实时背景模糊液态玻璃胶囊底栏（支持滑动切页）、紧凑三段式首页、弹性拨动开关与浮动抽屉 | 支持浅色 / 深色 / 跟随系统，Android「设置 → 外观 → 液态玻璃效果」可开关 |
+| **FlClash 风格与液态玻璃** | 双端视觉、交互与动效全面对齐 FlClash（`prism_ui`）：四层无边框表面、Vivid `#007AFF` 色板、超椭圆圆角；Windows 端采用可折叠侧边栏（本机桌面 / 设置）+ 本机概览看板 + 磨砂浮层；Android 端采用实时背景模糊液态玻璃胶囊底栏（连接 / 设置，支持滑动切页）、紧凑三段式首页、弹性拨动开关与浮动抽屉；双端「关于」均作为「设置」的子页面 | 支持浅色 / 深色 / 跟随系统，Android「设置 → 外观 → 液态玻璃效果」可开关 |
 | **独立版本与手动更新** | 版本号采用 `v<上游基线>-<补丁号>`（如 `v1.7.11-1`），更新源指向本仓库 GitHub Releases；双端均为**用户主动检查、手动应用内下载、Ed25519 + SHA-256 校验后原地覆盖安装** | 无后台自动轮询、无静默自动下载，临时包自动清理 |
-| **专属签名发布 CI** | 独立工作流一键编译并签名 **Windows x64 安装包** 与 **Android arm64 APK**，自动发布 GitHub Release 并生成 Ed25519 签名 `version.json` | 手动触发，支持 `patch`、`use_cuda`、`publish_release`、`release_notes` |
+| **专属拆分签名 CI** | 拆分为 **Windows x64** 与 **Android arm64** 两个独立工作流，按需单独构建或并行触发；发布时自动合并并保留另一端的 Ed25519 签名 `version.json` | 手动触发，支持 `patch`、`use_cuda`（仅 Windows）、`publish_release`、`release_notes` |
 
 ---
 
@@ -29,16 +29,18 @@
 
 ### 1. 获取安装包与更新
 
-首次安装可直接前往本仓库 [GitHub Releases](https://github.com/moxuanchen/crossdesk/releases/latest) 下载，或通过 GitHub Actions 工作流 **[Build Custom (Windows x64 + Android arm64)](.github/workflows/build-custom.yml)** 触发构建与发布：
+首次安装可直接前往本仓库 [GitHub Releases](https://github.com/moxuanchen/crossdesk/releases/latest) 下载，或分别通过两个独立的 GitHub Actions 工作流按需触发构建与发布：
 
-1. 打开仓库的 **Actions → Build Custom (Windows x64 + Android arm64)**。
-2. 点击 **Run workflow**，按需填写参数：
-   - `desktop_version`：可选，覆盖上游基线版本号（如 `1.7.12`），留空使用源码版本（当前为 `1.7.11`）。
-   - `patch`：定制补丁号（当前默认 `3`）；同一上游基线上每次新发布依次递增（`1`、`2`、`3`…），形成 `v1.7.11-1`、`v1.7.11-2`、`v1.7.11-3`，并自动递增 Android `versionCode`。
-   - `use_cuda`：Windows 构建是否启用 CUDA 硬件编解码（默认 `true`）。
-   - `publish_release`：是否自动发布到 GitHub Releases 并生成 Ed25519 签名的 `version.json`（默认 `true`）。
+- Windows x64 被控端：**[Build Custom Windows (x64)](.github/workflows/build-custom-windows.yml)**
+- Android arm64 控制端：**[Build Custom Android (arm64)](.github/workflows/build-custom-android.yml)**
+
+1. 在仓库 **Actions** 中选择对应平台工作流，点击 **Run workflow** 并按需填写参数：
+   - `desktop_version`（仅 Windows）：可选，覆盖上游基线版本号（如 `1.7.12`），留空使用源码版本（当前为 `1.7.11`）。
+   - `patch`：定制补丁号（当前默认 `3`）；同一上游基线上每次新发布依次递增（`1`、`2`、`3`…），形成 `v1.7.11-1`、`v1.7.11-2`、`v1.7.11-3`，并自动递增 Android `versionCode`。两端可使用相同 `patch` 合并至同一 Release，也可各自独立递增，发布时会自动合并保留另一端在 `version.json` 中的签名下载项。
+   - `use_cuda`（仅 Windows）：Windows 构建是否启用 CUDA 硬件编解码（默认 `true`）。
+   - `publish_release`：是否自动发布到 GitHub Releases 并合并生成 Ed25519 签名的 `version.json`（默认 `true`）。
    - `release_notes`：可选，填写本次更新日志。
-3. 首次安装后，后续升级无需手动找包：在 Windows 端或 Android 端的 **关于** 页面点击 **检查更新** → 手动确认下载 → 应用内校验签名与 SHA-256 后直接原地覆盖安装（不留多余安装包）。
+2. 首次安装后，后续升级无需手动找包：在 Windows 端或 Android 端的 **设置 → 关于** 页面点击 **检查更新** → 手动确认下载 → 应用内校验签名与 SHA-256 后直接原地覆盖安装（不留多余安装包）。
 
 > 签名密钥配置与本地编译方式详见 [构建与签名指南](docs/BUILD.md)。
 
@@ -90,14 +92,14 @@
   - `apps/android/app/src/main/java/cn/crossdesk/mobile/AboutPages.java`：注释关于页官方更新链接与检查更新按钮。
   - `apps/android/test/android/java/cn/crossdesk/mobile/ControllerTest.java`：补充含空格锁屏密码校验单元测试。
 - **双端 FlClash (`prism_ui`) 风格 UI/UX 与动效改造**
-  - Windows 端：`apps/desktop/src/gui/ui/ui_theme.slint`、`ui_radius.slint`、`ui_surface.slint`、`common.slint`、`main_window.slint` 及辅助控件/弹窗 Slint 文件、`apps/desktop/src/platform/windows/gui/stream_titlebar.cpp`：实现四层无边框表面、可折叠左侧边栏（本机概览 / 设置 / 关于）、Hero 地址与只读状态概览卡片、弹性开关与胶囊分段控件、Win11 DWM 标题栏同色适配。
-  - Android 端：`apps/android/app/src/main/java/cn/crossdesk/mobile/SuperellipseDrawable.java`、`FlPressEffect.java`、`FlSwitch.java`、`FlSpinnerView.java`、`FlNavigationDock.java`、`FlDialog.java`、`FlSnapSheet.java`、`FlToastHost.java` 及 `MobileUi.java`、`MainActivity.java`、`SessionControls.java`、`AboutPages.java`、`PageHost.java` 等：零外部依赖实现超椭圆表面、悬浮胶囊导航栏、居中缩放弹窗、可拖拽浮动底部抽屉、顶部浮动提示条及远控悬浮 HUD 动效升级。
+  - Windows 端：`apps/desktop/src/gui/ui/ui_theme.slint`、`ui_radius.slint`、`ui_surface.slint`、`common.slint`、`main_window.slint` 及辅助控件/弹窗 Slint 文件、`apps/desktop/src/platform/windows/gui/stream_titlebar.cpp`：实现四层无边框表面、可折叠左侧边栏（本机桌面 / 设置，「关于」归入设置子页面）、Hero 地址与只读状态概览卡片、弹性开关与胶囊分段控件、Win11 DWM 标题栏同色适配。
+  - Android 端：`apps/android/app/src/main/java/cn/crossdesk/mobile/SuperellipseDrawable.java`、`FlPressEffect.java`、`FlSwitch.java`、`FlSpinnerView.java`、`FlNavigationDock.java`、`FlDialog.java`、`FlSnapSheet.java`、`FlToastHost.java` 及 `MobileUi.java`、`MainActivity.java`、`SessionControls.java`、`AboutPages.java`、`PageHost.java` 等：零外部依赖实现超椭圆表面、双板块悬浮液态玻璃胶囊导航栏（连接 / 设置，「关于」归入设置子页面）、居中缩放弹窗、可拖拽浮动底部抽屉、顶部浮动提示条及远控悬浮 HUD 动效升级。
 - **独立版本号与自定义更新机制（GitHub Releases + Ed25519 + 原地覆盖）**
   - `apps/desktop/src/version_checker/version_checker.h` / `version_checker.cpp`、`update_checker.h` / `update_checker.cpp`、`network/https_proxy.h` / `https_proxy.cpp`：更新清单指向本仓库 `releases/latest/download/version.json`，改为严格手动检查（不自动后台轮询），通过 libcurl 支持 HTTPS-only 跨域名重定向。
   - `apps/desktop/src/updater/update_core.h` / `update_core.cpp`、`package_download.cpp`：校验下载 URL 归属本仓库 GitHub Releases 并支持 HTTPS 302 分片下载，使用内置 Ed25519 公钥验签与 SHA-256 校验后原地静默覆盖安装并清理临时目录。
   - `apps/android/app/src/main/java/cn/crossdesk/mobile/RemoteVersionCheck.java`、`AppUpdateChecker.java`、`AppUpdateInstaller.java`、`UpdateFileProvider.java`、`AndroidManifest.xml`、`apps/android/native/rtc_bridge.cpp`、`apps/android/scripts/release_version.py`：实现严格手动检查、OpenSSL 3 Ed25519 验签、应用内直接下载 APK 至私有缓存并校验 SHA-256、通过零依赖只读 `UpdateFileProvider` 调起系统安装器完成覆盖安装，启动自动清理旧缓存包；自动推导单调递增 `versionCode`。
 - **CI / 工作流**
-  - `.github/workflows/build-custom.yml`、`.github/workflows/build-android.yml`、`.github/scripts/update_version_manifest.py`：注入 `CROSSDESK_UPDATE_PUBLIC_KEY`，自动构建并签名 Windows x64 `.exe` 与 Android arm64 `.apk`，发布 GitHub Release 并生成 Ed25519 签名的 `version.json`。
+  - `.github/workflows/build-custom-windows.yml`、`.github/workflows/build-custom-android.yml`、`.github/workflows/build-android.yml`、`.github/scripts/update_version_manifest.py`：拆分为 Windows x64 与 Android arm64 两个独立工作流，分别注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 编译签名并按需单独发布，自动合并保留另一端在 Ed25519 签名 `version.json` 中的信息。
   - `.github/workflows/build.yml`、`build-cli.yml`、`build-mcp.yml`、`check-versions.yml`：注释 `push` 自动触发，避免推送时触发上游全平台构建。
 
 ---

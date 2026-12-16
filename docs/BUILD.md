@@ -2,7 +2,7 @@
 
 [返回首页](../README.md) · [文档导航](README.md) · [使用指南](USER_GUIDE.md) · [常见问题](FAQ.md)
 
-本仓库已配置专属的 GitHub Actions 签名构建流 **[.github/workflows/build-custom.yml](../.github/workflows/build-custom.yml)**，无需在本机配置庞大的 C++/CUDA/Android NDK 编译环境，即可在云端一键产出已签名的 **Windows x64 安装包** 与 **Android arm64 APK**。
+本仓库已配置两个独立的 GitHub Actions 签名构建流 **[.github/workflows/build-custom-windows.yml](../.github/workflows/build-custom-windows.yml)** 与 **[.github/workflows/build-custom-android.yml](../.github/workflows/build-custom-android.yml)**，无需在本机配置庞大的 C++/CUDA/Android NDK 编译环境，即可在云端按需单独或并行产出已签名的 **Windows x64 安装包** 与 **Android arm64 APK**。
 
 ---
 
@@ -10,11 +10,15 @@
 
 为避免每次 `git push` 触发上游全平台（macOS / Linux / iOS / HarmonyOS / CLI / MCP）的冗长构建，本仓库已做如下调整：
 
-- **新增专属工作流**：`.github/workflows/build-custom.yml`（`Build Custom (Windows x64 + Android arm64)`），仅手动触发（`workflow_dispatch`），包含四个阶段：
-  1. `prepare-version`：解析发布标签 `v<base>-<patch>`（如 `v1.7.11-1`）与带日期的完整构建版本 `v<base>-<patch>-YYYYMMDD`（按 `Asia/Shanghai` 日期生成）。
-  2. `build-windows-x64`：在 `windows-2022` Runner 上编译桌面端（集成 AMD AMF 头文件、可选 CUDA 12.6.3 硬件编解码，并注入你的 `CROSSDESK_UPDATE_PUBLIC_KEY`），使用 `signtool` 对核心可执行文件/DLL 与 NSIS 安装包签名。
-  3. `build-android-arm64` → `sign-android-arm64`：注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 与按公式自动递增的 `versionCode`（`major*1000000 + minor*10000 + rev*100 + patch`），编译并签名 `arm64-v8a` APK，校验 16 KB ELF/ZIP 对齐与内置隐私文档。
-  4. `publish-release`（默认开启，可通过 `publish_release` 开关控制）：下载双端签名产物，调用 `.github/scripts/update_version_manifest.py` 使用 `CROSSDESK_UPDATE_PRIVATE_KEY` 生成并 Ed25519 签名 `version.json`，随后将签名 `.exe`、签名 `.apk` 和 `version.json` 一并发布到 GitHub Release。
+- **拆分独立工作流**（均仅手动触发 `workflow_dispatch`，两端互不阻塞，哪端改动或失败即可单独重跑）：
+  - **Windows 端**：`.github/workflows/build-custom-windows.yml`（`Build Custom Windows (x64)`）：
+    1. `prepare-version`：解析发布标签 `v<base>-<patch>`（如 `v1.7.11-3`）与带日期的完整构建版本 `v<base>-<patch>-YYYYMMDD`（按 `Asia/Shanghai` 日期生成）。
+    2. `build-windows-x64`：在 `windows-2022` Runner 上编译桌面端（集成 AMD AMF 头文件、可选 CUDA 12.6.3 硬件编解码，并注入你的 `CROSSDESK_UPDATE_PUBLIC_KEY`），使用 `signtool` 对核心可执行文件/DLL 与 NSIS 安装包签名。
+    3. `publish-windows-release`（默认开启）：拉取当前最新 Release 的 `version.json`，调用 `.github/scripts/update_version_manifest.py` 仅更新 `windows-x64` 条目并保留已有 `android-arm64` 信息，用 `CROSSDESK_UPDATE_PRIVATE_KEY` 签名后上传 `.exe` 与合并后的 `version.json`。
+  - **Android 端**：`.github/workflows/build-custom-android.yml`（`Build Custom Android (arm64)`）：
+    1. `build-android-arm64` → `sign-android-arm64`：注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 与按公式自动递增的 `versionCode`（`major*1000000 + minor*10000 + rev*100 + patch`），编译并签名 `arm64-v8a` APK，校验 16 KB ELF/ZIP 对齐与内置隐私文档。
+    2. `publish-android-release`（默认开启）：拉取当前最新 Release 的 `version.json`，以 `--tag android-<version>` 调用 `.github/scripts/update_version_manifest.py` 仅更新 `android-arm64` 条目并保留已有桌面端元数据与 `windows-x64` 信息，签名后上传 `.apk` 与合并后的 `version.json`。
+  - **并发发布保护**：两个发布任务共享 `concurrency.group: crossdesk-custom-release-publish`（`cancel-in-progress: false`），编译阶段完全并行，发布阶段自动串行合并，避免同时触发双端时 `version.json` 互相覆盖。
 - **关闭上游自动触发**：已注释掉 `build.yml`、`build-cli.yml`、`build-mcp.yml`、`check-versions.yml` 的 `push` 触发器，保留 `workflow_dispatch` / `pull_request`。
 
 ---
@@ -84,19 +88,26 @@ keytool -genkeypair -v \
 
 ### 手动触发构建与发布
 
-1. 进入仓库 **Actions → Build Custom (Windows x64 + Android arm64) → Run workflow**。
+1. 按需进入仓库 **Actions**：
+   - 仅构建 Windows 端：**Build Custom Windows (x64) → Run workflow**
+   - 仅构建 Android 端：**Build Custom Android (arm64) → Run workflow**
+   - 双端同时发版：可依次或并行点击上述两个工作流（使用相同 `patch` 号时会自动合并到同一个 Release）。
 2. 选择分支（通常为 `dev`）并设置参数：
-   - `desktop_version`：留空则自动读取源码上游基线版本（如 `1.7.11`）；填写如 `1.7.12` 可临时覆盖。
-   - `patch`：定制补丁号（默认 `1`，范围 `0–99`）。**每次在同一上游基线上发布新版本时递增为 `1`、`2`、`3`…**，将生成 `v1.7.11-1`、`v1.7.11-2` 等 Release，并自动递增 Android `versionCode` 确保手机无损覆盖安装。
-   - `use_cuda`：默认 `true`，为 NVIDIA 显卡启用 CUDA 硬件编解码。
-   - `publish_release`：默认 `true`，构建与签名全部通过后自动创建 GitHub Release 并发布已签名的 `version.json`。
+   - `desktop_version`（仅 Windows）：留空则自动读取源码上游基线版本（如 `1.7.11`）；填写如 `1.7.12` 可临时覆盖。
+   - `patch`：定制补丁号（当前默认 `3`，范围 `0–99`）。**每次在同一上游基线上发布新版本时递增为 `1`、`2`、`3`…**，将生成 `v1.7.11-1`、`v1.7.11-2`、`v1.7.11-3` 等 Release，并自动递增 Android `versionCode` 确保手机无损覆盖安装。
+   - `use_cuda`（仅 Windows）：默认 `true`，为 NVIDIA 显卡启用 CUDA 硬件编解码。
+   - `publish_release`：默认 `true`，构建与签名通过后自动发布到 GitHub Release 并合并更新已签名的 `version.json`。
    - `release_notes`：可选，本次发布的更新说明。
-3. 发布完成后，双端用户在 **关于 → 检查更新** 即可拉取到新版本并原地覆盖升级。
+3. 发布完成后，双端用户在 **设置 → 关于 → 检查更新** 即可拉取到新版本并原地覆盖升级。
 
-也可以使用 GitHub CLI 直接触发：
+也可以使用 GitHub CLI 单独触发：
 
 ```bash
-gh workflow run build-custom.yml --ref dev -f patch=1 -f use_cuda=true -f publish_release=true
+# 仅构建并发布 Windows x64
+gh workflow run build-custom-windows.yml --ref dev -f patch=3 -f use_cuda=true -f publish_release=true
+
+# 仅构建并发布 Android arm64
+gh workflow run build-custom-android.yml --ref dev -f patch=3 -f publish_release=true
 ```
 
 ---
