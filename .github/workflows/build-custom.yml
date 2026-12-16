@@ -11,7 +11,7 @@ on:
         description: "Custom release patch number (1, 2, 3...). Increment on each release over the same upstream base version."
         required: false
         type: string
-        default: "1"
+        default: "3"
       use_cuda:
         description: "Enable CUDA hardware encode/decode in Windows x64 build."
         required: false
@@ -49,7 +49,7 @@ jobs:
         id: version
         shell: bash
         env:
-          PATCH_NUMBER: ${{ inputs.patch || '1' }}
+          PATCH_NUMBER: ${{ inputs.patch || '3' }}
         run: |
           VERSION_REF="${CROSSDESK_DESKTOP_VERSION:-$(python3 scripts/version.py show desktop --field version)}"
           if [[ ! "${VERSION_REF}" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]]; then
@@ -243,7 +243,7 @@ jobs:
     name: Build Android arm64 APK
     uses: ./.github/workflows/build-android.yml
     with:
-      patch: ${{ inputs.patch || '1' }}
+      patch: ${{ inputs.patch || '3' }}
 
   sign-android-arm64:
     name: Sign Android arm64 Release APK

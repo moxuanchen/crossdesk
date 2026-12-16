@@ -4924,11 +4924,13 @@ export component MainWindow inherits Window {
                         open-github => { root.open-github-sponsor(); }
                     }
                     */
+                    /* [custom] Upstream copyright & license notice hidden from About UI; LICENSE remains in repository.
                     VerticalLayout {
                         spacing: 5px;
                         Text { text: UiStrings.copyright; color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap; }
                         Text { text: UiStrings.license; color: WorkbenchStyle.muted-text; font-size: 11px; wrap: word-wrap; }
                     }
+                    */
                     AboutNavigationGroup {
                         AboutNavigationRow {
                             grouped: true; title: FeedbackStrings.copy-current;
@@ -4941,6 +4943,7 @@ export component MainWindow inherits Window {
                         }
                     }
                     if root.diagnostic-copy-status != "": Text { text: root.diagnostic-copy-status; color: WorkbenchStyle.text; }
+                    /* [custom] Upstream open-source license / component / source links hidden from About UI; LICENSE remains in repository.
                     AboutNavigationGroup {
                         AboutNavigationRow {
                             grouped: true;
@@ -4961,6 +4964,7 @@ export component MainWindow inherits Window {
                             clicked => { root.about-page = AboutPage.source; }
                         }
                     }
+                    */
                 }
             }
             about-footer := VerticalLayout {

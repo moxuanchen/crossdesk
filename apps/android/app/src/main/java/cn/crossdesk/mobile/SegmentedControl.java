@@ -56,9 +56,9 @@ final class SegmentedControl extends LinearLayout {
             final int index = i;
             TextView choice = ui.action(titles[i], ui.secondary, () -> select(index));
             choice.setTextColor(colors);
-            choice.setTextSize(14);
+            choice.setTextSize(13);
             choice.setSingleLine();
-            choice.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+            choice.setAutoSizeTextTypeUniformWithConfiguration(10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
             choice.setMinHeight(height);
             choice.setSelected(i == selected);
             choice.setEnabled(enabled);

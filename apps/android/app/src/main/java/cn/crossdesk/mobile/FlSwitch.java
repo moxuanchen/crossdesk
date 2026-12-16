@@ -92,7 +92,7 @@ final class FlSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(ui.dp(52), ui.dp(32));
+        setMeasuredDimension(ui.dp(46), ui.dp(28));
     }
 
     @Override
@@ -149,7 +149,7 @@ final class FlSwitch extends View {
     protected void onDraw(Canvas canvas) {
         float w = getWidth();
         float h = getHeight();
-        float inset = ui.dp(4);
+        float inset = ui.dp(3);
         float p = Math.max(0f, Math.min(1f, position));
 
         trackRect.set(0f, 0f, w, h);
@@ -157,9 +157,9 @@ final class FlSwitch extends View {
         trackPaint.setAlpha(isEnabled() ? 255 : 115);
         canvas.drawRoundRect(trackRect, h * 0.5f, h * 0.5f, trackPaint);
 
-        float baseSize = h - inset * 2f; // 24dp
-        float thumbW = baseSize + ui.dp(10) * Math.max(stretch, lift * 0.65f);
-        float thumbH = baseSize - ui.dp(2) * stretch + ui.dp(1) * lift;
+        float baseSize = h - inset * 2f; // 22dp
+        float thumbW = baseSize + ui.dp(8) * Math.max(stretch, lift * 0.65f);
+        float thumbH = baseSize - ui.dp(1.5f) * stretch + ui.dp(1) * lift;
         float travel = w - inset * 2f - thumbW;
         float left = inset + travel * Math.max(-0.08f, Math.min(1.08f, position));
         float top = (h - thumbH) * 0.5f;

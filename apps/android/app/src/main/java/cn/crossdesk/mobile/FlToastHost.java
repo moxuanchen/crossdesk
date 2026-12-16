@@ -26,14 +26,29 @@ final class FlToastHost extends FrameLayout {
     private static final PathInterpolator EMPHASIZED_ACCEL = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
 
     private final MobileUi ui;
+    private final FlLiquidGlass.BackdropCapturer backdropCapturer;
+    private View backdropSource;
     private View currentBanner;
+    private View currentCard;
     private Runnable autoHide;
 
     FlToastHost(MobileUi ui) {
         super(ui.context);
         this.ui = ui;
+        this.backdropCapturer = ui.liquidGlass ? new FlLiquidGlass.BackdropCapturer(ui.dark, ui.density, 18f) : null;
         setClipChildren(false);
         setClipToPadding(false);
+    }
+
+    void setBackdropSource(View source) {
+        backdropSource = source;
+        invalidateBackdrop();
+    }
+
+    void invalidateBackdrop() {
+        if (ui.liquidGlass && currentCard != null && currentCard.isAttachedToWindow()) {
+            currentCard.invalidate();
+        }
     }
 
     void show(String message, Tone tone) {
@@ -57,11 +72,44 @@ final class FlToastHost extends FrameLayout {
         wrap.setBackground(new SuperellipseDrawable.Shadow(
                 radiusPx, SuperellipseDrawable.Shadow.Level.E2, ui.dark, ui.density));
 
-        LinearLayout card = ui.row();
-        card.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
-        card.setMinimumHeight(ui.dp(50));
-        card.setBackground(new SuperellipseDrawable(bg, radiusPx));
+        final int accentTint = tone == Tone.INFO ? 0 : bg;
+        LinearLayout card = new LinearLayout(ui.context) {
+            private final android.graphics.Paint fillP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint sheenP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint rimP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Paint edgeP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.Path shapePath = new android.graphics.Path();
+            private final android.graphics.Path rimPath = new android.graphics.Path();
+            private final android.graphics.RectF rect = new android.graphics.RectF();
+
+            @Override
+            protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+                super.onSizeChanged(w, h, oldw, oldh);
+                rect.set(0f, 0f, w, h);
+                SuperellipseDrawable.buildSuperellipsePath(shapePath, rect, radiusPx, radiusPx, radiusPx, radiusPx);
+            }
+
+            @Override
+            protected void dispatchDraw(android.graphics.Canvas canvas) {
+                if (ui.liquidGlass && !rect.isEmpty()) {
+                    boolean live = backdropCapturer != null
+                            && backdropCapturer.drawBackdrop(canvas, this, backdropSource, shapePath);
+                    FlLiquidGlass.paintGlassSurface(canvas, rect, shapePath, rimPath, radiusPx,
+                            ui.dark, live, ui.density, accentTint, fillP, sheenP, rimP, edgeP);
+                }
+                super.dispatchDraw(canvas);
+            }
+        };
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setWillNotDraw(false);
+        card.setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10));
+        card.setMinimumHeight(ui.dp(46));
+        if (!ui.liquidGlass) {
+            card.setBackground(new SuperellipseDrawable(bg, radiusPx));
+        }
         SuperellipseDrawable.clipView(card, radiusPx);
+        currentCard = card;
 
         MobileUi.Icon glyph = ui.icon(iconName, fg);
         card.addView(glyph, new LinearLayout.LayoutParams(ui.dp(18), ui.dp(18)));
@@ -136,6 +184,7 @@ final class FlToastHost extends FrameLayout {
             autoHide = null;
         }
         currentBanner = null;
+        currentCard = null;
         if (!ValueAnimator.areAnimatorsEnabled()) {
             removeView(banner);
             return;
@@ -163,6 +212,7 @@ final class FlToastHost extends FrameLayout {
             currentBanner.animate().cancel();
             removeView(currentBanner);
             currentBanner = null;
+            currentCard = null;
         }
     }
 }

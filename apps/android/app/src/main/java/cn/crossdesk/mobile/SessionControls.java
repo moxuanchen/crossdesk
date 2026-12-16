@@ -130,7 +130,7 @@ final class SessionControls extends FrameLayout {
         // The face retracts at idle while the full button stays available for input.
         orbFace = new FrameLayout(context);
         orbFace.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        orbFace.setBackground(ui.background(ui.floating,27));
+        orbFace.setBackground(ui.glassSurface(ui.floating, 27, 0, false));
         orbFace.setElevation(ui.dp(8));
         orb.addView(orbFace, new LayoutParams(-1, -1));
         ImageView brand=new ImageView(context);brand.setImageResource(R.drawable.mobile_brand);brand.setScaleType(ImageView.ScaleType.CENTER_CROP);brand.setBackground(ui.background(Color.WHITE,23));SuperellipseDrawable.clipView(brand, ui.dp(23));brand.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -185,8 +185,10 @@ final class SessionControls extends FrameLayout {
         positionMouse();
         if (menu != null && menuPage.equals("controls")) openMenu("controls");
     }
-    private SuperellipseDrawable sessionStatusBackground() {
-        return ui.background(0xCC24262A, 20);
+    private android.graphics.drawable.Drawable sessionStatusBackground() {
+        return ui.liquidGlass
+                ? new FlLiquidGlass.GlassDrawable(true, ui.dp(20), ui.density, 0xFF24262A, true)
+                : ui.background(0xCC24262A, 20);
     }
     void showViewOnlyNotice() {
         TextView notice = ui.text(L10n.tr("当前处于仅观看模式"), 20, false);
@@ -370,7 +372,7 @@ final class SessionControls extends FrameLayout {
         shield=new View(getContext());
         shield.setOnClickListener(v->closeMenu());addView(shield,new LayoutParams(-1,-1));
         menu=ui.column();menu.setPadding(ui.dp(14),ui.dp(14),ui.dp(14),ui.dp(14));
-        menu.setBackground(ui.background(ui.floating, 26));
+        menu.setBackground(ui.glassSurface(ui.floating, 26, 0, true));
         SuperellipseDrawable.clipView(menu, ui.dp(26));
         menu.setElevation(ui.dp(14));
         menu.setClickable(true);

@@ -3233,11 +3233,14 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
 #endif
   });
   main->on_open_feedback_github([this, main] {
-    if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {
-      main->set_feedback_succeeded(false);
-      main->set_feedback_status(UiText(localization::Literal(
-          "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
-    }
+    // [custom] Upstream GitHub feedback link disabled.
+    // if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {
+    //   main->set_feedback_succeeded(false);
+    //   main->set_feedback_status(UiText(localization::Literal(
+    //       "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
+    // }
+    (void)this;
+    (void)main;
   });
   main->on_copy_diagnostics([this](bool failure) {
     const auto text = DiagnosticReport(failure);

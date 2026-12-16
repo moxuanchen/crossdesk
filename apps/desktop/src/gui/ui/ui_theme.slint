@@ -15,7 +15,9 @@ export global UiTheme {
     out property <color> block: pick(#efeff2, #323439);
     out property <color> inset: pick(#e3e4e8, #404348);
     out property <color> chrome-surface: pick(#e3e4e8, #1b1c20);
-    out property <color> floating-surface: pick(#fafafc, #323439);
+    // [custom] Frosted translucent floating glass fill + specular rim for modals and overlays.
+    out property <color> floating-surface: pick(#fafafce8, #2a2d36e2);
+    out property <color> glass-rim: pick(#ffffffcc, #ffffff28);
 
     // FlClash Vivid primary (#007AFF light, +3 tones lifted in dark)
     out property <color> primary: pick(#007aff, #2e8eff);

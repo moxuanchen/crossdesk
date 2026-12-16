@@ -31,7 +31,7 @@ final class PrivacyConsentDialog extends Dialog {
     }
 
     PrivacyConsentDialog(Activity activity, MobileUi ui, PrivacyPolicyDocument policy, Runnable accepted) {
-        super(activity);
+        super(activity, R.style.FlOverlayDialog);
         this.activity = activity;
         this.ui = ui;
         MobileUi sheetUi = ui.elevated();
@@ -39,7 +39,8 @@ final class PrivacyConsentDialog extends Dialog {
         setCancelable(false);
         setCanceledOnTouchOutside(false);
 
-        int cornerPx = ui.dp(34);
+        int cornerDp = 30;
+        int cornerPx = ui.dp(cornerDp);
         shadowWrap = new FrameLayout(activity);
         shadowWrap.setClipChildren(false);
         shadowWrap.setClipToPadding(false);
@@ -47,12 +48,12 @@ final class PrivacyConsentDialog extends Dialog {
                 cornerPx, SuperellipseDrawable.Shadow.Level.E2, ui.dark, ui.density));
 
         LinearLayout sheet = sheetUi.column();
-        sheet.setBackground(new SuperellipseDrawable(sheetUi.page, cornerPx));
+        sheet.setBackground(sheetUi.glassSurface(sheetUi.page, cornerDp, 0, FlLiquidGlass.supportsLiveBackdrop()));
         SuperellipseDrawable.clipView(sheet, cornerPx);
 
-        TextView title = sheetUi.text(L10n.tr("隐私政策"), 18, true);
+        TextView title = sheetUi.text(L10n.tr("隐私政策"), 17, true);
         title.setGravity(Gravity.CENTER);
-        sheet.addView(title, sheetUi.size(-1, 58));
+        sheet.addView(title, sheetUi.size(-1, 52));
         sheetUi.divider(sheet);
         sheet.addView(policy.view(sheetUi), new LinearLayout.LayoutParams(-1, 0, 1));
         sheetUi.divider(sheet);
@@ -64,10 +65,11 @@ final class PrivacyConsentDialog extends Dialog {
         CheckBox hasReadPolicy = new CheckBox(activity);
         hasReadPolicy.setText(L10n.tr("我已阅读并同意《隐私政策》"));
         hasReadPolicy.setTextColor(sheetUi.ink);
+        hasReadPolicy.setButtonTintList(android.content.res.ColorStateList.valueOf(sheetUi.blue));
         hasReadPolicy.setTextSize(14);
         hasReadPolicy.setMinHeight(sheetUi.dp(44));
         actions.addView(hasReadPolicy, sheetUi.size(-1, -2));
-        sheetUi.gap(actions, 12);
+        sheetUi.gap(actions, 10);
 
         TextView agree = sheetUi.primary(L10n.tr("同意并继续"), () -> {
             if (!hasReadPolicy.isChecked() || !policy.available) return;
@@ -76,15 +78,15 @@ final class PrivacyConsentDialog extends Dialog {
         });
         agree.setEnabled(false);
         agree.setAlpha(0.45f);
-        actions.addView(agree, sheetUi.size(-1, 48));
+        actions.addView(agree, sheetUi.size(-1, 44));
         hasReadPolicy.setOnCheckedChangeListener((button, checked) -> {
             boolean enabled = checked && policy.available;
             agree.setEnabled(enabled);
             agree.setAlpha(enabled ? 1f : 0.45f);
         });
-        sheetUi.gap(actions, 10);
+        sheetUi.gap(actions, 8);
         TextView decline = sheetUi.tonalButton(L10n.tr("暂不同意"), sheetUi.secondary, this::dismiss);
-        actions.addView(decline, sheetUi.size(-1, 46));
+        actions.addView(decline, sheetUi.size(-1, 44));
 
         shadowWrap.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout container = new FrameLayout(activity);
@@ -96,6 +98,8 @@ final class PrivacyConsentDialog extends Dialog {
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             window.setDimAmount(0.32f);
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            FlLiquidGlass.applyWindowBlur(window, ui);
         }
     }
 

@@ -31,7 +31,7 @@ final class FlSnapSheet {
 
     static Dialog show(MobileUi baseUi, View content, boolean cancelable, boolean showHandle, boolean secure, Runnable onCancel) {
         MobileUi sheetUi = baseUi.elevated();
-        Dialog dialog = new Dialog(baseUi.context, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        Dialog dialog = new Dialog(baseUi.context, R.style.FlOverlayDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(cancelable);
         dialog.setCanceledOnTouchOutside(cancelable);
@@ -40,7 +40,8 @@ final class FlSnapSheet {
         }
 
         boolean wide = baseUi.context.getResources().getConfiguration().smallestScreenWidthDp >= 600;
-        int cornerPx = baseUi.dp(wide ? 30 : 38);
+        int cornerDp = wide ? 28 : 34;
+        int cornerPx = baseUi.dp(cornerDp);
         final boolean[] dismissing = {false};
 
         FrameLayout root = new FrameLayout(baseUi.context);
@@ -55,7 +56,7 @@ final class FlSnapSheet {
                 cornerPx, SuperellipseDrawable.Shadow.Level.E2, baseUi.dark, baseUi.density));
 
         LinearLayout sheet = sheetUi.column();
-        sheet.setBackground(new SuperellipseDrawable(sheetUi.page, cornerPx));
+        sheet.setBackground(sheetUi.glassSurface(sheetUi.page, cornerDp, 0, FlLiquidGlass.supportsLiveBackdrop()));
         SuperellipseDrawable.clipView(sheet, cornerPx);
         sheet.setClickable(true);
 
@@ -105,6 +106,7 @@ final class FlSnapSheet {
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            FlLiquidGlass.applyWindowBlur(window, baseUi);
         }
 
         if (ValueAnimator.areAnimatorsEnabled()) {

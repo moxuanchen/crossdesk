@@ -22,12 +22,14 @@ import android.widget.TextView;
  */
 final class MobileUi {
     static final int DANGER_FILL = 0xFFFF383C;
-    // FlClash AppCorner tokens: xl=24dp grouped runs, SegmentedControl 42dp pill w/ 4dp inset.
-    static final int SETTINGS_CARD_RADIUS = 24, SEGMENT_HEIGHT = 42, SEGMENT_INSET = 4;
+    static final String LIQUID_GLASS_PREF = "liquidGlass";
+    // FlClash AppCorner tokens: xl=22dp grouped runs, SegmentedControl 38dp pill w/ 3dp inset.
+    static final int SETTINGS_CARD_RADIUS = 22, SEGMENT_HEIGHT = 38, SEGMENT_INSET = 3;
 
     final Context context;
     final boolean dark;
     final boolean elevatedSheet;
+    final boolean liquidGlass;
     final float density;
 
     // FlClash SurfaceLevel hierarchy
@@ -48,6 +50,8 @@ final class MobileUi {
         this.context = context;
         this.elevatedSheet = elevatedSheet;
         this.density = context.getResources().getDisplayMetrics().density;
+        this.liquidGlass = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+                .getBoolean(LIQUID_GLASS_PREF, true);
         TypedValue value = new TypedValue();
         dark = context.getTheme().resolveAttribute(R.attr.appDarkTheme, value, true) && value.data != 0;
 
@@ -143,12 +147,17 @@ final class MobileUi {
         return new SuperellipseDrawable(color, dp(radiusDp));
     }
 
+    Drawable glassSurface(int fallbackColor, int radiusDp, int accentTint, boolean hasWindowBlur) {
+        if (!liquidGlass) return new SuperellipseDrawable(fallbackColor, dp(radiusDp));
+        return new FlLiquidGlass.GlassDrawable(dark, dp(radiusDp), density, accentTint, hasWindowBlur);
+    }
+
     Drawable fieldBackground() {
         StateListDrawable states = new StateListDrawable();
-        SuperellipseDrawable focused = new SuperellipseDrawable(dark ? inset : card, dp(16));
-        focused.setStroke(dp(2), blue);
+        SuperellipseDrawable focused = new SuperellipseDrawable(dark ? inset : card, dp(14));
+        focused.setStroke(dp(1.5f), blue);
         states.addState(new int[]{android.R.attr.state_focused}, focused);
-        SuperellipseDrawable normal = new SuperellipseDrawable(input, dp(16));
+        SuperellipseDrawable normal = new SuperellipseDrawable(input, dp(14));
         states.addState(new int[]{}, normal);
         return states;
     }
@@ -172,10 +181,10 @@ final class MobileUi {
         return wrapper;
     }
 
-    /** Floating surface (menus, popups) with FlClash floatingOf fill and e2 shadow. */
+    /** Floating surface (menus, popups) with FlClash floatingOf / Liquid Glass fill and e2 shadow. */
     FrameLayout floatingCard(View content, int radiusDp) {
         int r = dp(radiusDp);
-        content.setBackground(new SuperellipseDrawable(floating, r));
+        content.setBackground(glassSurface(floating, radiusDp, 0, false));
         SuperellipseDrawable.clipView(content, r);
         FrameLayout wrapper = new FrameLayout(context);
         wrapper.setClipChildren(false);
@@ -223,39 +232,39 @@ final class MobileUi {
     }
 
     TextView pageTitle(String title) {
-        TextView v = text(title, 24, true);
+        TextView v = text(title, 20, true);
         v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         return v;
     }
 
     TextView listHeader(String title) {
-        TextView v = text(title, 15, true);
+        TextView v = text(title, 13, true);
         v.setTextColor(secondary);
-        v.setPadding(dp(16), dp(20), dp(16), dp(8));
+        v.setPadding(dp(16), dp(14), dp(16), dp(6));
         return v;
     }
 
     TextView listFooter(String caption) {
-        TextView v = text(caption, 13, false);
+        TextView v = text(caption, 12, false);
         v.setTextColor(secondary);
-        v.setPadding(dp(16), dp(8), dp(16), dp(4));
+        v.setPadding(dp(16), dp(6), dp(16), dp(4));
         v.setLineSpacing(dp(3), 1f);
         return v;
     }
 
-    /** FlClash DashboardChip: 26dp full pill with optional 6dp status dot and tabular numerals. */
+    /** FlClash DashboardChip: compact full pill with optional 6dp status dot and tabular numerals. */
     LinearLayout chip(String label, int dotColor, int bgColor, int fgColor) {
         LinearLayout box = row();
-        box.setBackground(new SuperellipseDrawable(bgColor, dp(14)));
-        box.setPadding(dp(10), dp(4), dp(12), dp(4));
+        box.setBackground(new SuperellipseDrawable(bgColor, dp(13)));
+        box.setPadding(dp(9), dp(4), dp(10), dp(4));
         if (dotColor != 0) {
             View dot = new View(context);
             dot.setBackground(new SuperellipseDrawable(dotColor, dp(3)));
             LinearLayout.LayoutParams dlp = size(6, 6);
-            dlp.rightMargin = dp(6);
+            dlp.rightMargin = dp(5);
             box.addView(dot, dlp);
         }
-        TextView tv = text(label, 12, true);
+        TextView tv = text(label, 11, true);
         tv.setTextColor(fgColor);
         tv.setFontFeatureSettings("tnum");
         box.addView(tv);
@@ -263,10 +272,10 @@ final class MobileUi {
     }
 
     TextView action(String title, int color, Runnable click) {
-        TextView v = text(title, 16, true);
+        TextView v = text(title, 15, true);
         v.setGravity(Gravity.CENTER);
         v.setTextColor(color);
-        v.setMinHeight(dp(48));
+        v.setMinHeight(dp(44));
         v.setClickable(true);
         v.setFocusable(true);
         v.setOnClickListener(ignored -> click.run());
@@ -284,9 +293,9 @@ final class MobileUi {
     TextView primary(String title, Runnable click) {
         TextView v = action(title, Color.WHITE, click);
         v.setMaxLines(2);
-        v.setAutoSizeTextTypeUniformWithConfiguration(12, 16, 1, TypedValue.COMPLEX_UNIT_SP);
+        v.setAutoSizeTextTypeUniformWithConfiguration(12, 15, 1, TypedValue.COMPLEX_UNIT_SP);
         v.setPadding(dp(16), 0, dp(16), 0);
-        v.setBackground(FlPressEffect.inkDrawable(primaryFill, dp(28), true, dark));
+        v.setBackground(FlPressEffect.inkDrawable(primaryFill, dp(22), true, dark));
         FlPressEffect.attachTint(v, dark);
         return v;
     }
@@ -296,7 +305,7 @@ final class MobileUi {
         TextView v = action(title, fgColor, click);
         v.setTextSize(14);
         v.setPadding(dp(14), 0, dp(14), 0);
-        v.setBackground(FlPressEffect.inkDrawable(block, dp(24), false, dark));
+        v.setBackground(FlPressEffect.inkDrawable(block, dp(22), false, dark));
         FlPressEffect.attachTint(v, dark);
         return v;
     }

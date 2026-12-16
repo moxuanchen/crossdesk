@@ -649,6 +649,8 @@ export component DialogSurface inherits FlatSurface {
     background: UiTheme.floating-surface;
     outline-enabled: false;
     border-radius: UiRadius.alert;
+    border-width: root.border-radius > 0px ? 1px : 0px;
+    border-color: UiTheme.glass-rim;
     drop-shadow-blur: 36px;
     drop-shadow-offset-y: 12px;
     drop-shadow-color: UiTheme.float-shadow;

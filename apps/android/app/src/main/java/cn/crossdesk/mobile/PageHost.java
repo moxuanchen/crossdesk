@@ -30,10 +30,19 @@ final class PageHost extends FrameLayout {
     private int accessibility, focusability;
     private float distance;
     private long generation;
+    private Runnable onFrameChanged;
 
     PageHost(MobileUi ui) {
         super(ui.context);
         setBackgroundColor(ui.page);
+    }
+
+    void setOnFrameChanged(Runnable listener) {
+        onFrameChanged = listener;
+    }
+
+    private void notifyFrameChanged() {
+        if (onFrameChanged != null) onFrameChanged.run();
     }
 
     void show(FrameLayout page, Motion requested) {
@@ -44,6 +53,7 @@ final class PageHost extends FrameLayout {
             removeAllViews();
             addView(page, new LayoutParams(-1, -1));
             page.requestApplyInsets();
+            notifyFrameChanged();
             return;
         }
         outgoing = previous;
@@ -123,6 +133,7 @@ final class PageHost extends FrameLayout {
             case SESSION_OUT -> current.setAlpha(value);
             default -> {}
         }
+        notifyFrameChanged();
     }
 
     void finish() {
@@ -139,6 +150,7 @@ final class PageHost extends FrameLayout {
         current.setImportantForAccessibility(accessibility);
         current.setDescendantFocusability(focusability);
         motion = Motion.NONE;
+        notifyFrameChanged();
     }
 
     private void clearPendingStart() {

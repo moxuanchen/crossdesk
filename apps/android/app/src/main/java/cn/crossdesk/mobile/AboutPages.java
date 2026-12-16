@@ -40,6 +40,7 @@ final class AboutPages {
     }
 
     void restore(String route) {
+        /* [custom] Upstream open-source license / component / source sub-routes disabled from UI.
         if (catalog == null || route.equals("about")) { show(); return; }
         String[] parts = route.split("#", 2);
         String parent = parts[0];
@@ -69,45 +70,47 @@ final class AboutPages {
             }
         }
         openParent.run();
+        */
+        show();
     }
 
     void show() {
         LinearLayout content = activity.formRootPage("about", L10n.tr("关于"));
 
-        // FlClash Brand Hero Card (30dp superellipse + e1 shadow)
+        // FlClash Brand Hero Card (24dp superellipse + e1 shadow)
         LinearLayout hero = ui.row();
-        hero.setPadding(ui.dp(20), ui.dp(20), ui.dp(20), ui.dp(20));
+        hero.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16));
         ImageView logo = new ImageView(activity);
         logo.setImageResource(R.drawable.mobile_brand);
         logo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        logo.setBackground(ui.background(Color.WHITE, 16));
-        SuperellipseDrawable.clipView(logo, ui.dp(16));
-        hero.addView(logo, ui.size(56, 56));
+        logo.setBackground(ui.background(Color.WHITE, 14));
+        SuperellipseDrawable.clipView(logo, ui.dp(14));
+        hero.addView(logo, ui.size(48, 48));
         LinearLayout heroInfo = ui.column();
-        heroInfo.setPaddingRelative(ui.dp(16), 0, 0, 0);
-        heroInfo.addView(ui.text("CrossDesk", 22, true));
+        heroInfo.setPaddingRelative(ui.dp(14), 0, 0, 0);
+        heroInfo.addView(ui.text("CrossDesk", 19, true));
         ui.gap(heroInfo, 6);
         LinearLayout verChip = ui.chip(L10n.tr("版本") + " " + applicationVersion(), ui.blue, ui.block, ui.secondary);
         heroInfo.addView(verChip, ui.size(-2, -2));
         hero.addView(heroInfo, new LinearLayout.LayoutParams(0, -2, 1));
-        content.addView(ui.shadowCard(hero, 30));
-        ui.gap(content, 20);
+        content.addView(ui.shadowCard(hero, 24));
+        ui.gap(content, 16);
 
         // [custom] Dedicated manual GitHub Releases update card
         LinearLayout updateCard = activity.section(content, L10n.tr("软件更新"), MobileUi.SETTINGS_CARD_RADIUS);
-        updateCard.setPadding(ui.dp(18), ui.dp(16), ui.dp(18), ui.dp(16));
+        updateCard.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
         updateRow = ui.row();
         updateRow.addView(activity.updateDot(), ui.size(8, 8));
-        updateLink = ui.text("", 15, true);
+        updateLink = ui.text("", 14, true);
         updateLink.setTextColor(ui.ink);
         updateLink.setPadding(ui.dp(8), 0, 0, 0);
         updateRow.addView(updateLink, new LinearLayout.LayoutParams(0, -2, 1));
         updateCard.addView(updateRow);
 
         LinearLayout statusRow = ui.row();
-        statusRow.setPadding(0, ui.dp(6), 0, ui.dp(8));
+        statusRow.setPadding(0, ui.dp(4), 0, ui.dp(8));
         updateSpinner = new FlSpinnerView(activity, ui.blue);
-        LinearLayout.LayoutParams spinLp = ui.size(18, 18);
+        LinearLayout.LayoutParams spinLp = ui.size(16, 16);
         spinLp.rightMargin = ui.dp(8);
         statusRow.addView(updateSpinner, spinLp);
         updateStatus = ui.text("", 13, false);
@@ -123,25 +126,26 @@ final class AboutPages {
         updateProgressFill.setBackground(ui.background(ui.primaryFill, 4));
         progressBox.addView(updateProgressFill, new android.widget.FrameLayout.LayoutParams(0, -1));
         LinearLayout.LayoutParams progLp = ui.size(-1, 6);
-        progLp.bottomMargin = ui.dp(12);
+        progLp.bottomMargin = ui.dp(10);
         updateCard.addView(progressBox, progLp);
         updateProgressTrack = progressBox;
 
         downloadButton = ui.primary(L10n.tr("下载并覆盖安装"), activity::downloadOrInstallAppUpdate);
-        LinearLayout.LayoutParams dlLp = ui.size(-1, 46);
-        dlLp.bottomMargin = ui.dp(10);
+        LinearLayout.LayoutParams dlLp = ui.size(-1, 44);
+        dlLp.bottomMargin = ui.dp(8);
         updateCard.addView(downloadButton, dlLp);
 
         checkButton = ui.tonalButton(L10n.tr("检查更新"), ui.blue, activity::checkAppUpdates);
-        updateCard.addView(checkButton, ui.size(-1, 46));
+        updateCard.addView(checkButton, ui.size(-1, 44));
         renderUpdates();
 
-        ui.gap(content, 20);
+        ui.gap(content, 16);
         LinearLayout diag = activity.section(content, L10n.tr("诊断"), MobileUi.SETTINGS_CARD_RADIUS);
         actionLink(diag, L10n.tr("复制诊断 ID"), () -> activity.copyDiagnostics(false));
         ui.divider(diag);
         actionLink(diag, L10n.tr("复制最近故障信息"), () -> activity.copyDiagnostics(true));
 
+        /* [custom] Upstream open-source license / component / source links hidden from About UI; LICENSE and notices remain in repository/assets.
         if (catalog == null) { unavailable(content); return; }
         ui.gap(content, 20);
         LinearLayout links = activity.section(content, L10n.tr("开源与许可"), MobileUi.SETTINGS_CARD_RADIUS);
@@ -151,6 +155,7 @@ final class AboutPages {
         ui.divider(links);
         activity.link(links, L10n.tr("源码与构建说明"), "", this::source);
         activity.footer(content, L10n.tr("许可与版权声明可离线查阅。"));
+        */
     }
 
     private String applicationVersion() {
@@ -381,10 +386,11 @@ final class AboutPages {
 
     private void actionLink(LinearLayout parent, String title, Runnable action) {
         TextView link = ui.action(title, ui.blue, action);
+        link.setTextSize(15);
         link.setTypeface(android.graphics.Typeface.DEFAULT);
         link.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        link.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
-        link.setMinimumHeight(ui.dp(54));
+        link.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
+        link.setMinimumHeight(ui.dp(50));
         FlPressEffect.attachInk(link, Color.TRANSPARENT, 0, false, ui.dark);
         parent.addView(link);
     }

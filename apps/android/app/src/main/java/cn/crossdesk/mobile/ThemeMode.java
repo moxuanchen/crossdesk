@@ -35,7 +35,9 @@ final class ThemeMode {
     // Android 12+ also uses the persisted per-app override for the starting window.
     static void applyToSystem(Context context, Choice choice) {
         if (Build.VERSION.SDK_INT < 31) return;
-        context.getSystemService(UiModeManager.class).setApplicationNightMode(switch (choice) {
+        UiModeManager manager = context.getSystemService(UiModeManager.class);
+        if (manager == null) return;
+        manager.setApplicationNightMode(switch (choice) {
             case LIGHT -> UiModeManager.MODE_NIGHT_NO;
             case DARK -> UiModeManager.MODE_NIGHT_YES;
             case SYSTEM -> UiModeManager.MODE_NIGHT_AUTO;

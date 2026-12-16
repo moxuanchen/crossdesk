@@ -120,13 +120,21 @@ final class SuperellipseDrawable extends Drawable {
     public void getOutline(Outline outline) {
         Rect b = getBounds();
         if (b.isEmpty()) return;
-        if (Build.VERSION.SDK_INT >= 30 && !path.isEmpty()) {
+        if (Build.VERSION.SDK_INT >= 33 && !path.isEmpty()) {
             outline.setPath(path);
-        } else {
-            float avg = (tl + tr + br + bl) * 0.25f;
-            float maxR = Math.min(b.width(), b.height()) * 0.5f;
-            outline.setRoundRect(b, Math.min(avg, maxR));
+            return;
         }
+        if (Build.VERSION.SDK_INT >= 30 && !path.isEmpty()) {
+            try {
+                outline.setPath(path);
+                return;
+            } catch (IllegalArgumentException ignored) {
+                // Fall back to round rect on API 30-32 if Skia marks cubic path non-convex.
+            }
+        }
+        float avg = (tl + tr + br + bl) * 0.25f;
+        float maxR = Math.min(b.width(), b.height()) * 0.5f;
+        outline.setRoundRect(b, Math.min(avg, maxR));
     }
 
     static void buildSuperellipsePath(Path out, RectF rect, float tl, float tr, float br, float bl) {
@@ -197,10 +205,19 @@ final class SuperellipseDrawable extends Drawable {
             public void getOutline(View v, Outline outline) {
                 int w = v.getWidth(), h = v.getHeight();
                 if (w <= 0 || h <= 0) return;
-                if (Build.VERSION.SDK_INT >= 30) {
+                if (Build.VERSION.SDK_INT >= 33) {
                     rect.set(0f, 0f, w, h);
                     buildSuperellipsePath(clipPath, rect, tl, tr, br, bl);
                     outline.setPath(clipPath);
+                } else if (Build.VERSION.SDK_INT >= 30) {
+                    rect.set(0f, 0f, w, h);
+                    buildSuperellipsePath(clipPath, rect, tl, tr, br, bl);
+                    try {
+                        outline.setPath(clipPath);
+                    } catch (IllegalArgumentException ignored) {
+                        float avg = (tl + tr + br + bl) * 0.25f;
+                        outline.setRoundRect(0, 0, w, h, Math.min(avg, Math.min(w, h) * 0.5f));
+                    }
                 } else {
                     float avg = (tl + tr + br + bl) * 0.25f;
                     outline.setRoundRect(0, 0, w, h, Math.min(avg, Math.min(w, h) * 0.5f));
