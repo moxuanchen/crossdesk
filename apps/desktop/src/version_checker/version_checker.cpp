@@ -88,7 +88,14 @@ UpdateCheckResult CheckUpdateViaProxy(const HttpProxyRoute& proxy) {
         return true;
       });
   if (result.ok) return ParseManifest(body);
-  LOG_WARN("Proxied version check failed: CONNECT={} HTTP={}", result.connect_status, result.status);
+  LOG_WARN("Proxied version check failed: proxy={} CONNECT={} HTTP={}",
+           proxy.url, result.connect_status, result.status);
+  // [custom] Auto-detected system proxy falls back to direct HTTPS when unreachable,
+  // while never bypassing TLS certificate verification errors.
+  if (proxy.fallback_to_direct && !result.certificate_error) {
+    LOG_INFO("Falling back to direct connection for version check");
+    return CheckUpdate();
+  }
   return result.certificate_error ? UpdateCheckError::CertificateVerification : UpdateCheckError::Failed;
 }
 

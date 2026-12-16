@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <cstdint>
 #include <filesystem>
@@ -21,6 +22,8 @@
 #include <minirtc.h>
 
 #ifdef _WIN32
+#include <windows.h>
+#include <winhttp.h>
 #include "platform/windows/runtime_daemon.h"
 #include "platform/windows/service/autostart_control.h"
 #endif
@@ -821,6 +824,127 @@ ProxySettings ConfigCenter::GetProxySettings() const {
 bool ConfigCenter::GetProxyPassword(const ProxySettings& p, std::string& password) const {
   return LoadProxyPassword(p, config_path_.parent_path(), password);
 }
+// [custom] Resolve OS/environment proxy strictly for GitHub update checks and
+// package downloads without affecting remote connection / signaling proxy state.
+static std::optional<std::string> ResolveSystemUpdateProxy() {
+  auto normalize = [](std::string candidate) -> std::optional<std::string> {
+    const auto first = candidate.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos) return std::nullopt;
+    const auto last = candidate.find_last_not_of(" \t\r\n");
+    candidate = candidate.substr(first, last - first + 1);
+    if (candidate.empty()) return std::nullopt;
+    if (candidate.find("://") == std::string::npos) {
+      candidate = "http://" + candidate;
+    }
+    return ConfigCenter::NormalizeNetworkProxy(candidate);
+  };
+
+#ifdef _WIN32
+  auto parse_win_proxy_list = [](const std::wstring& raw) -> std::string {
+    std::string entries;
+    entries.reserve(raw.size());
+    for (wchar_t c : raw) {
+      if (c > 127) return {};
+      entries.push_back(static_cast<char>(c));
+    }
+    if (entries.find('=') == std::string::npos) {
+      const auto first = entries.find_first_not_of(" \t;");
+      if (first == std::string::npos) return {};
+      const auto end = entries.find_first_of("; \t", first);
+      return entries.substr(first, end == std::string::npos ? std::string::npos : end - first);
+    }
+    std::string https_entry;
+    std::string socks_entry;
+    std::string http_entry;
+    size_t start = 0;
+    while (start < entries.size()) {
+      const auto end = entries.find_first_of("; ", start);
+      const auto item =
+          entries.substr(start, end == std::string::npos ? std::string::npos : end - start);
+      if (https_entry.empty() && item.rfind("https=", 0) == 0) {
+        https_entry = item.substr(6);
+      } else if (socks_entry.empty() && item.rfind("socks=", 0) == 0) {
+        const auto addr = item.substr(6);
+        socks_entry = addr.find("://") == std::string::npos ? ("socks5://" + addr) : addr;
+      } else if (http_entry.empty() && item.rfind("http=", 0) == 0) {
+        http_entry = item.substr(5);
+      }
+      if (end == std::string::npos) break;
+      start = end + 1;
+    }
+    if (!https_entry.empty()) return https_entry;
+    if (!socks_entry.empty()) return socks_entry;
+    return http_entry;
+  };
+
+  WINHTTP_CURRENT_USER_IE_PROXY_CONFIG cfg{};
+  if (WinHttpGetIEProxyConfigForCurrentUser(&cfg)) {
+    const std::wstring raw_proxy = cfg.lpszProxy ? cfg.lpszProxy : L"";
+    const std::wstring auto_config_url = cfg.lpszAutoConfigUrl ? cfg.lpszAutoConfigUrl : L"";
+    if (cfg.lpszAutoConfigUrl) GlobalFree(cfg.lpszAutoConfigUrl);
+    if (cfg.lpszProxy) GlobalFree(cfg.lpszProxy);
+    if (cfg.lpszProxyBypass) GlobalFree(cfg.lpszProxyBypass);
+
+    if (!raw_proxy.empty()) {
+      if (auto resolved = normalize(parse_win_proxy_list(raw_proxy)); resolved && !resolved->empty()) {
+        return resolved;
+      }
+    }
+    if (!auto_config_url.empty()) {
+      if (HINTERNET session = WinHttpOpen(L"CrossDesk-Updater/1.0", WINHTTP_ACCESS_TYPE_NO_PROXY,
+                                          WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)) {
+        WINHTTP_AUTOPROXY_OPTIONS opts{};
+        opts.dwFlags = WINHTTP_AUTOPROXY_CONFIG_URL;
+        opts.lpszAutoConfigUrl = auto_config_url.c_str();
+        opts.fAutoLogonIfChallenged = FALSE;
+        WINHTTP_PROXY_INFO info{};
+        std::wstring pac_proxy;
+        if (WinHttpGetProxyForUrl(session, L"https://github.com/", &opts, &info)) {
+          if (info.dwAccessType == WINHTTP_ACCESS_TYPE_NAMED_PROXY && info.lpszProxy) {
+            pac_proxy = info.lpszProxy;
+          }
+          if (info.lpszProxy) GlobalFree(info.lpszProxy);
+          if (info.lpszProxyBypass) GlobalFree(info.lpszProxyBypass);
+        }
+        WinHttpCloseHandle(session);
+        if (!pac_proxy.empty()) {
+          if (auto resolved = normalize(parse_win_proxy_list(pac_proxy));
+              resolved && !resolved->empty()) {
+            return resolved;
+          }
+        }
+      }
+    }
+  }
+
+  for (const char* name :
+       {"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"}) {
+    char buffer[1024]{};
+    const DWORD length = GetEnvironmentVariableA(name, buffer, static_cast<DWORD>(sizeof(buffer)));
+    if (length > 0 && length < sizeof(buffer)) {
+      if (auto resolved = normalize(std::string(buffer, length)); resolved && !resolved->empty()) {
+        return resolved;
+      }
+    }
+  }
+  return std::nullopt;
+#else
+  if (auto fixed = FixedSystemProxy(); fixed && !fixed->empty()) {
+    return fixed;
+  }
+  for (const char* name :
+       {"HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"}) {
+    const char* value = std::getenv(name);
+    if (value && *value) {
+      if (auto resolved = normalize(value); resolved && !resolved->empty()) {
+        return resolved;
+      }
+    }
+  }
+  return std::nullopt;
+#endif
+}
+
 HttpProxyRoute ConfigCenter::GetUpdateProxy() const {
   const auto p = GetProxySettings();
   HttpProxyRoute route;
@@ -829,6 +953,23 @@ HttpProxyRoute ConfigCenter::GetUpdateProxy() const {
     route.url = p.url;
     route.username = p.username;
     route.valid = route.valid && GetProxyPassword(p, route.password);
+    // [custom] Refresh live OS proxy when System mode is active (including ip_direct_only).
+    if (p.mode == ProxyMode::System && route.valid) {
+      if (auto live = ResolveSystemUpdateProxy(); live && !live->empty()) {
+        route.url = *live;
+      }
+    }
+    return route;
+  }
+  // [custom] When CrossDesk's own network proxy is Off (default in ip_direct_only mode),
+  // auto-detect the OS/environment proxy strictly for GitHub update requests, with direct
+  // fallback if the local proxy is unreachable. Normal connections remain untouched.
+  if (route.valid) {
+    if (auto system_proxy = ResolveSystemUpdateProxy(); system_proxy && !system_proxy->empty()) {
+      route.url = *system_proxy;
+      route.fallback_to_direct = true;
+      LOG_INFO("Update proxy auto-detected from system settings: {}", route.url);
+    }
   }
   return route;
 }

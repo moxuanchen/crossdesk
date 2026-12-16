@@ -14,6 +14,9 @@ namespace crossdesk {
 struct HttpProxyRoute {
   std::string url, username, password;
   bool valid = true;
+  // [custom] True when auto-detected from OS/environment exclusively for update
+  // requests, allowing fallback to direct HTTPS if the local proxy is unreachable.
+  bool fallback_to_direct = false;
 };
 struct HttpProxyResult {
   bool ok = false;

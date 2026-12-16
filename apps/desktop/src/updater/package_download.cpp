@@ -16,6 +16,10 @@ namespace {
 using Clock = std::chrono::steady_clock;
 using namespace std::chrono_literals;
 constexpr std::uint64_t kMiB = 1024 * 1024;
+// [custom] Use 2 MiB chunks and cache the redirected HTTPS CDN URL for up to
+// 2 minutes so GitHub Releases downloads avoid a 302 round-trip on every chunk.
+constexpr std::uint64_t kChunkSize = 2 * kMiB;
+constexpr auto kResolvedUrlTtl = 2min;
 constexpr auto kTimeout = std::chrono::seconds(30min);
 constexpr std::size_t kInitialConcurrency = 4;
 constexpr std::size_t kMaxConcurrency = 8;
@@ -66,6 +70,7 @@ struct Transfer {
   std::string expected_range;
   std::uint64_t received = 0;
   bool range_verified = false;
+  bool using_resolved_url = false;
 
   static size_t Header(char* data, size_t size, size_t count, void* context) {
     auto& t = *static_cast<Transfer*>(context);
@@ -121,7 +126,11 @@ bool Transient(CURLcode code, long status) {
          code == CURLE_OPERATION_TIMEDOUT || code == CURLE_PARTIAL_FILE ||
          code == CURLE_COULDNT_RESOLVE_HOST || code == CURLE_COULDNT_RESOLVE_PROXY ||
          code == CURLE_GOT_NOTHING || code == CURLE_RECV_ERROR || code == CURLE_SEND_ERROR ||
-         code == CURLE_COULDNT_CONNECT;
+         code == CURLE_COULDNT_CONNECT
+#if LIBCURL_VERSION_NUM >= 0x074900
+         || code == CURLE_PROXY
+#endif
+      ;
 }
 
 // The multi handle owns a shared connection pool. Detach every easy handle
@@ -145,7 +154,7 @@ class Download {
   bool Run(const fs::path& destination, bool ranges) {
     file_.open(destination, std::ios::binary | std::ios::trunc);
     if (!file_) throw std::runtime_error("Cannot create update download");
-    const auto chunk = ranges ? kMiB : artifact_.size;
+    const auto chunk = ranges ? kChunkSize : artifact_.size;
     for (std::uint64_t pos = 0; pos < artifact_.size; pos += chunk)
       pending_.push_back({pos, std::min(chunk, artifact_.size - pos)});
 
@@ -180,6 +189,14 @@ class Download {
       const int percent = static_cast<int>(bytes * 100 / artifact_.size);
       if (percent > progress_) progress_ = std::min(percent, 99);
       if (ranges && bytes) {
+        if (resolved_url_.empty()) {
+          for (const auto& entry : active_) {
+            if (entry.second.received > 0) {
+              CaptureResolvedUrl(entry.first);
+              if (!resolved_url_.empty()) break;
+            }
+          }
+        }
         confirmed = true;
         concurrency_.Observe(Clock::now(), bytes, artifact_.size - bytes);
       }
@@ -196,14 +213,29 @@ class Download {
   }
 
  private:
+  void CaptureResolvedUrl(CURL* handle) {
+    char* effective = nullptr;
+    if (curl_easy_getinfo(handle, CURLINFO_EFFECTIVE_URL, &effective) == CURLE_OK && effective &&
+        std::string_view(effective).rfind("https://", 0) == 0 && artifact_.url != effective) {
+      resolved_url_ = effective;
+      resolved_at_ = Clock::now();
+    }
+  }
+
   void Start(Part part, bool ranges) {
+    // [custom] Reuse the resolved HTTPS CDN URL while fresh to avoid repeating
+    // GitHub Releases 302 redirects on every range chunk.
+    const bool use_resolved =
+        ranges && !resolved_url_.empty() && (Clock::now() - resolved_at_ < kResolvedUrlTtl);
+    const std::string& target_url = use_resolved ? resolved_url_ : artifact_.url;
     // [custom] Enable HTTPS-only redirects for GitHub Releases CDN downloads.
     auto request =
-        MakeHttpsRequest(proxy_, artifact_.url, true, static_cast<long>(kTimeout.count()));
+        MakeHttpsRequest(proxy_, target_url, true, static_cast<long>(kTimeout.count()));
     auto* c = request.get();
     if (!c) throw std::runtime_error("Cannot initialize update request");
     auto& t =
         active_.emplace(c, Transfer{std::move(request), part, file_, cancel_, {}}).first->second;
+    t.using_resolved_url = use_resolved;
     auto set = [c](CURLoption option, auto value) {
       if (curl_easy_setopt(c, option, value) != CURLE_OK)
         throw std::runtime_error("Cannot configure update request");
@@ -241,8 +273,24 @@ class Download {
     if (ranges && (status == 200 || status == 416)) return false;
     const bool valid =
         result == CURLE_OK && status == (ranges ? 206 : 200) && (!ranges || t.range_verified);
+    const bool proxy_connect_failed =
+        result == CURLE_COULDNT_CONNECT || result == CURLE_COULDNT_RESOLVE_PROXY
+#if LIBCURL_VERSION_NUM >= 0x074900
+        || result == CURLE_PROXY
+#endif
+        ;
+    if (!valid && proxy_.fallback_to_direct && !proxy_.url.empty() && completed_ == 0 &&
+        proxy_connect_failed) {
+      throw TransientDownloadError("Update proxy unreachable");
+    }
     if (valid && t.received == t.part.length) {
+      if (ranges && resolved_url_.empty()) CaptureResolvedUrl(handle);
       completed_ += t.received;
+    } else if (!valid && t.using_resolved_url &&
+               (status == 401 || status == 403 || status == 404 || Transient(result, status))) {
+      // Cached signed CDN URL may have expired; clear it and retry via artifact_.url.
+      resolved_url_.clear();
+      Retry(t, status);
     } else if (valid || Transient(result, status)) {
       // A short chunked response can end without a libcurl error.
       Retry(t, status);
@@ -294,6 +342,8 @@ class Download {
   std::deque<Part> pending_;
   std::map<CURL*, Transfer> active_;
   std::uint64_t completed_ = 0;
+  std::string resolved_url_;
+  Clock::time_point resolved_at_{};
 };
 }  // namespace
 
@@ -306,10 +356,20 @@ void DownloadPackage(const Artifact& artifact, const fs::path& destination,
     throw std::runtime_error("Invalid update request");
   if (!InitializeCurl()) throw std::runtime_error("Cannot initialize update download");
   const auto deadline = Clock::now() + kTimeout;
-  const auto run = [&](bool ranges) {
-    return Download(artifact, proxy, progress, cancel, deadline).Run(destination, ranges);
+  const auto run_with = [&](const HttpProxyRoute& active_proxy) {
+    const auto run = [&](bool ranges) {
+      return Download(artifact, active_proxy, progress, cancel, deadline).Run(destination, ranges);
+    };
+    if (artifact.size <= kChunkSize || !run(true)) run(false);
   };
-  if (artifact.size <= kMiB || !run(true)) run(false);
+  try {
+    run_with(proxy);
+  } catch (const TransientDownloadError&) {
+    // [custom] Fall back to direct HTTPS when an auto-detected OS proxy fails.
+    if (cancel || !proxy.fallback_to_direct || proxy.url.empty() || Clock::now() >= deadline)
+      throw;
+    run_with(HttpProxyRoute{});
+  }
   if (cancel) throw std::runtime_error("Update cancelled");
   VerifyPackage(destination, artifact);
   progress = 100;
