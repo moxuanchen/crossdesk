@@ -418,6 +418,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         dragSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         cursor.setOnGenericMotionListener((v, event) -> {
             if (isPen(event, 0)) {
+                /* [upstream default]
                 int action = event.getActionMasked();
                 if (penPointer < 0 && !session.isViewOnly() && !pictureInPicture && !gameMode &&
                         (action == MotionEvent.ACTION_HOVER_ENTER || action == MotionEvent.ACTION_HOVER_MOVE) &&
@@ -425,6 +426,8 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
                     setHardwarePointerDevice(event.getDeviceId());
                     mouseInput.move(viewport.normalizedX(event.getX()), viewport.normalizedY(event.getY()));
                 }
+                */
+                // [custom] Swallow stylus hover without jumping absolute coordinates or hiding the virtual cursor.
                 return true;
             }
             if (isRawTouchpadScroll(event)) return false; // Let the session window handle focused input.
@@ -436,7 +439,9 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
             }
             return true;
         });
-        setContentDescription(L10n.tr("单指轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"));
+        // [upstream default] setContentDescription(L10n.tr("单指轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"));
+        // [custom] Finger and stylus share relative mouse-pointer gestures.
+        setContentDescription(L10n.tr("单指或手写笔轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"));
     }
     void videoSize(int width, int height) { videoSize(width, height, 0); }
     void videoSize(int width, int height, int display) {
@@ -1118,10 +1123,13 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         // The video and cursor share one input surface. Read stylus axes before
         // ViewGroup transforms the event for a child and can discard orientation.
+        /* [upstream default]
         if (penPointer >= 0 || isPen(event, event.getActionIndex())) {
             if (!onFilterTouchEventForSecurity(event)) return false;
             if (handlePen(event)) return true;
         }
+        */
+        // [custom] Let stylus events fall through to the same relative mouse-pointer touch pipeline as fingers.
         return super.dispatchTouchEvent(event);
     }
 

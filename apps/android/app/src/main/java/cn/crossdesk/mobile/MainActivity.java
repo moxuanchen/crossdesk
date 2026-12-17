@@ -1395,8 +1395,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         video=new RemoteVideoView(this,session);
         cursorChanged(session.cursorShape, session.cursorBitmap, true);
         video.setSessionGestureExclusion(!isInMultiWindowMode() && !isInPictureInPictureMode());
-        video.setRelative(sessionDefaults.getBoolean("relativeMouse",true));
-        video.setFixedMousePointer(sessionDefaults.getBoolean(VirtualMousePreference.FIXED_POINTER_KEY, false));
+        // [upstream default] video.setRelative(sessionDefaults.getBoolean("relativeMouse",true));
+        // [custom] Enforce relative mouse-pointer mode ("鼠标指针") for both finger and stylus.
+        video.setRelative(true);
+        // [upstream default] video.setFixedMousePointer(sessionDefaults.getBoolean(VirtualMousePreference.FIXED_POINTER_KEY, false));
+        video.setFixedMousePointer(false);
         video.setInvertWheel(sessionDefaults.getBoolean(VirtualMousePreference.INVERT_WHEEL_KEY, false));
         video.setFixedPicture(sessionDefaults.getBoolean(FIXED_PICTURE, false));
         VirtualMousePreference virtualMousePreference = new VirtualMousePreference(sessionDefaults);
@@ -1414,7 +1417,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){sendKeyChord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
             public void mute(){muted=!muted;if(session!=null)session.control(2,muted?0:1);controls.setMuted(muted);}
+            /* [upstream default]
             public void mouse(){boolean relative=!sessionDefaults.getBoolean("relativeMouse",true);sessionDefaults.edit().putBoolean("relativeMouse",relative).apply();video.setRelative(relative);controls.setRelative(relative);}
+            */
+            // [custom] Mode switching disabled; always stay in relative mouse-pointer mode.
+            public void mouse(){}
             public void virtualMouse(){controls.setVirtualMouseVisible(virtualMousePreference.toggle());}
             /* [upstream default]
             public boolean autoRotate() { return RemoteOrientation.enabled(sessionDefaults, preferences); }
@@ -1439,7 +1446,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void retryVideoSettings() {
                 if (videoSettings.failed) updateVideoSettings(videoSettings.lastRequested, videoSettings.lastSaveFields);
             }
-        });controls.setHostPlatform(hostPlatform);controls.setRelative(sessionDefaults.getBoolean("relativeMouse",true));controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });controls.setHostPlatform(hostPlatform);
+        // [upstream default] controls.setRelative(sessionDefaults.getBoolean("relativeMouse",true));
+        controls.setRelative(true);
+        controls.setMuted(muted);controls.videoSettings(videoSettings);controls.displayResolutions(displayResolutions,selectedDisplay);root.addView(controls,new LinearLayout.LayoutParams(-1,-1));getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         controls.setVirtualMouseVisible(virtualMousePreference.visible());
         controls.attachGamePad(session,video,sessionDefaults);
         video.videoBottomChanged = controls::videoBottomChanged;
@@ -1651,11 +1661,18 @@ public final class MainActivity extends Activity implements NativeSession.Listen
 
     private void sessionSettings(LinearLayout content, SharedPreferences defaults) {
         VirtualMousePreference virtualMousePreference = new VirtualMousePreference(defaults);
-        LinearLayout mouse=section(content,L10n.tr("鼠标控制"),MobileUi.SETTINGS_CARD_RADIUS);mouse.setPadding(dp(12),dp(12),dp(12),dp(10));boolean relative=defaults.getBoolean("relativeMouse",true);
-        mouse.addView(text(L10n.tr("控制模式"),13,true));
-        ui.gap(mouse,6);
-        mouse.addView(segments(new String[]{L10n.tr("相对位置"),L10n.tr("绝对位置")},relative?0:1,true,index->defaults.edit().putBoolean("relativeMouse",index==0).apply()));
-        TextView gestureHint = text(L10n.tr("单指轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"), 12, false);
+        LinearLayout mouse=section(content,L10n.tr("鼠标控制"),MobileUi.SETTINGS_CARD_RADIUS);mouse.setPadding(dp(12),dp(12),dp(12),dp(10));
+        // [upstream default] boolean relative=defaults.getBoolean("relativeMouse",true);
+        // [upstream default] mouse.addView(text(L10n.tr("控制模式"),13,true));
+        // [upstream default] ui.gap(mouse,6);
+        // [upstream default] mouse.addView(segments(new String[]{L10n.tr("相对位置"),L10n.tr("绝对位置")},relative?0:1,true,index->defaults.edit().putBoolean("relativeMouse",index==0).apply()));
+        // [custom] Fixed relative touchpad mode labeled "鼠标指针" (no toggle button); finger and stylus share the same cursor sliding behavior.
+        LinearLayout modeRow = row();
+        modeRow.addView(text(L10n.tr("控制模式"), 13, true), new LinearLayout.LayoutParams(0, -2, 1));
+        modeRow.addView(ui.chip(L10n.tr("鼠标指针"), ui.primaryFill, FileUi.tint(ui.primaryFill), ui.primaryFill));
+        mouse.addView(modeRow, ui.size(-1, -2));
+        // [upstream default] TextView gestureHint = text(L10n.tr("单指轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"), 12, false);
+        TextView gestureHint = text(L10n.tr("单指或手写笔轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"), 12, false);
         gestureHint.setTextColor(ui.secondary);
         gestureHint.setLineSpacing(dp(3), 1f);
         gestureHint.setPadding(dp(2), dp(8), dp(2), 0);
@@ -1666,10 +1683,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         mouse.addView(segments(new String[]{L10n.tr("显示"),L10n.tr("隐藏")},virtualMousePreference.visible()?0:1,true,
                 index->virtualMousePreference.setVisible(index==0)));
         ui.gap(mouse,6);
-        addModeSwitch(mouse, L10n.tr("固定虚拟鼠标指针"), defaults, VirtualMousePreference.FIXED_POINTER_KEY, false);
+        // [upstream default] addModeSwitch(mouse, L10n.tr("固定虚拟鼠标指针"), defaults, VirtualMousePreference.FIXED_POINTER_KEY, false);
         addModeSwitch(mouse, L10n.tr("翻转滚轮方向"), defaults, VirtualMousePreference.INVERT_WHEEL_KEY, false);
-        addModeSwitch(mouse, L10n.tr("游戏模式"), defaults, "gameMode", false);
-        addModeSwitch(mouse, L10n.tr("原生触控"), defaults, "nativeTouch", false);
+        // [upstream default] addModeSwitch(mouse, L10n.tr("游戏模式"), defaults, "gameMode", false);
+        // [upstream default] addModeSwitch(mouse, L10n.tr("原生触控"), defaults, "nativeTouch", false);
         LinearLayout panning = section(content, L10n.tr("光标贴边时画面行为"), MobileUi.SETTINGS_CARD_RADIUS,
                 L10n.tr("放大后可用三指拖动画面。"));
         panning.setPadding(dp(12), dp(10), dp(12), dp(10));

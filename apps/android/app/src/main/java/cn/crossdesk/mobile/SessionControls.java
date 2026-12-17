@@ -189,7 +189,7 @@ final class SessionControls extends FrameLayout {
         gameSession = session;
         gameVideo = video;
         inputDefaults = defaults;
-        if (!session.isViewOnly() && defaults.getBoolean("gameMode", false)) setGameActive(true);
+        /* [upstream default] if (!session.isViewOnly() && defaults.getBoolean("gameMode", false)) setGameActive(true); */
         refreshTouchCapability();
         video.setStreamFrameRate(settings.applied.frameRate);
     }
@@ -199,7 +199,9 @@ final class SessionControls extends FrameLayout {
     }
     void refreshTouchCapability() {
         if (gameVideo == null) return;
-        gameVideo.setNativeTouch(!gameSession.isViewOnly() && inputDefaults.getBoolean("nativeTouch", false));
+        // [upstream default] gameVideo.setNativeTouch(!gameSession.isViewOnly() && inputDefaults.getBoolean("nativeTouch", false));
+        // [custom] Disable native touch so finger and stylus always stay in relative mouse-pointer mode.
+        gameVideo.setNativeTouch(false);
         positionMouse();
         if (menu != null && menuPage.equals("controls")) openMenu("controls");
     }
@@ -236,7 +238,7 @@ final class SessionControls extends FrameLayout {
         gameSession.setViewOnly(enable);
         if (!enable) hideViewOnlyNotice();
         gameVideo.updateGestureExclusion();
-        setGameActive(!enable && inputDefaults.getBoolean("gameMode", false));
+        // [upstream default] setGameActive(!enable && inputDefaults.getBoolean("gameMode", false));
         refreshTouchCapability();
     }
     private void toggleGame() {
@@ -432,6 +434,14 @@ final class SessionControls extends FrameLayout {
         }
         TextView title = ui.text(L10n.tr(label), filePage ? 17 : 15, true);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        // [custom] Display current "鼠标指针" mode as a non-interactive badge (no mode toggle button).
+        if (page.equals("controls") && (gameSession == null || !gameSession.isViewOnly())) {
+            LinearLayout modeBadge = panelUi.chip(L10n.tr("鼠标指针"), panelUi.primaryFill,
+                    FileUi.tint(panelUi.primaryFill), panelUi.primaryFill);
+            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
+            badgeLp.rightMargin = ui.dp(6);
+            header.addView(modeBadge, badgeLp);
+        }
         header.addView(panelUi.ghostIconButton("close",L10n.tr("关闭控制栏"),panelUi.secondary,18,this::closeMenu),ui.size(36,36));
         menu.addView(header);ui.gap(menu,9);
         if(page.equals("video")){videoFeedback=ui.text("",12,false);videoFeedback.setOnClickListener(v -> actions.retryVideoSettings());videoFeedback.setPadding(0,0,0,ui.dp(9));menu.addView(videoFeedback);}
@@ -464,7 +474,8 @@ final class SessionControls extends FrameLayout {
             }
         }
         if(page.equals("controls")){
-            boolean pinned = inputDefaults != null && inputDefaults.getBoolean(VirtualMousePreference.FIXED_POINTER_KEY, false);
+            // [upstream default] boolean pinned = inputDefaults != null && inputDefaults.getBoolean(VirtualMousePreference.FIXED_POINTER_KEY, false);
+            boolean pinned = false;
             boolean inverted = inputDefaults != null && inputDefaults.getBoolean(VirtualMousePreference.INVERT_WHEEL_KEY, false);
             String[] labels={L10n.tr("键盘"),mouseVisible?L10n.tr("收起鼠标"):L10n.tr("虚拟鼠标"),relative?L10n.tr("相对鼠标"):L10n.tr("绝对鼠标"),L10n.tr("显示器"),L10n.tr("画面设置"),muted?L10n.tr("静音"):L10n.tr("声音"),L10n.tr("文件传输"),L10n.tr("网络状态"),L10n.tr("剪贴板"),L10n.tr("隐私屏"),L10n.tr(gameActive?"退出游戏模式":"游戏模式"),L10n.tr("原生触控"),L10n.tr("仅观看"),/* [upstream default] L10n.tr("自动旋转屏幕") */ L10n.tr("旋转屏幕"),L10n.tr("编辑游戏按键"),
                     L10n.tr(gameSession != null && gameSession.microphoneSharing ? "停止共享麦克风" :
@@ -491,7 +502,9 @@ final class SessionControls extends FrameLayout {
                     }};
             menuColumns=controlColumns();
             java.util.List<Integer> visibleControls=new java.util.ArrayList<>();
-            int[] controlOrder = {12, 0, 1, PIN_POINTER, INVERT_WHEEL, 2, 11, 10, EDIT_GAME_CONTROLS, 3, 4, 13, 5, 15, 8, 6, 7, 9};
+            // [upstream default] int[] controlOrder = {12, 0, 1, PIN_POINTER, INVERT_WHEEL, 2, 11, 10, EDIT_GAME_CONTROLS, 3, 4, 13, 5, 15, 8, 6, 7, 9};
+            // [custom] Keep only relative mouse-pointer mode with virtual mouse (1) and invert wheel (INVERT_WHEEL); hide pinned pointer, relative/absolute toggle (2), native touch (11), and game mode (10, EDIT_GAME_CONTROLS).
+            int[] controlOrder = {12, 0, 1, INVERT_WHEEL, 3, 4, 13, 5, 15, 8, 6, 7, 9};
             for (int index : controlOrder) {
                 if (index == EDIT_GAME_CONTROLS && !gameActive) continue;
                 if (index == PIN_POINTER && (gameActive || gameVideo == null)) continue;
