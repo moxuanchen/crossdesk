@@ -540,6 +540,11 @@ final class SessionControls extends FrameLayout {
                     if(index==9){privacyButton=control;privacyIcon=icon;privacyCaption=caption;}
                     LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(62),1);if(col>0)p.leftMargin=ui.dp(8);line.addView(control,p);
                 }body.addView(line);if((row+1)*menuColumns<controlCount)ui.gap(body,8);}
+            // [custom] Adjust live using the active global/device profile, then save on release.
+            if (gameVideo != null && inputDefaults != null && !gameSession.isViewOnly() && !gameActive) {
+                ui.gap(body,12);
+                body.addView(new PointerSensitivityControl(panelUi, inputDefaults, gameVideo::setPointerSensitivity));
+            }
             privacyFeedback=ui.text("",11,false);privacyFeedback.setTextColor(ui.secondary);privacyFeedback.setPadding(0,ui.dp(7),0,0);privacyFeedback.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(privacyFeedback);renderPrivacy();
             ui.gap(body,7);
             sendLabel=ui.text("",11,false);sendLabel.setTextColor(ui.secondary);sendLabel.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(sendLabel);

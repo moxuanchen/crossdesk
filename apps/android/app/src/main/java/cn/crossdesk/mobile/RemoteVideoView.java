@@ -52,6 +52,8 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     private VirtualMouseBar virtualMouse;
     private boolean fixedMousePointer;
     private boolean invertWheel;
+    // [custom] Gain applies after gesture recognition, in the shared touch-motion path.
+    private float pointerSensitivity = PointerSensitivity.DEFAULT / 100f;
     private float fixedTipX, fixedTipY;
     private boolean landscapeAtFit;
     private boolean nativeTouchMovedPointer;
@@ -547,6 +549,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         virtualMouse.setTranslationY(Math.max(0, Math.min(maxY, barY)));
     }
     void setInvertWheel(boolean value) { invertWheel = value; }
+    void setPointerSensitivity(int percent) { pointerSensitivity = PointerSensitivity.normalize(percent) / 100f; }
     private int applyWheelInversion(int steps) { return invertWheel ? -steps : steps; }
 
     private void sendMouse(float x, float y, int flag, int wheel) {
@@ -612,6 +615,9 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     private void moveRelative(float dx, float dy) {
         if (pictureInPicture || viewport.width() <= 0 || viewport.height() <= 0) return;
         if (!Float.isFinite(dx) || !Float.isFinite(dy) || (dx == 0 && dy == 0)) return;
+        // [custom] Scale once before the visible/hidden virtual mouse paths diverge.
+        dx *= pointerSensitivity;
+        dy *= pointerSensitivity;
         if (virtualMouse != null) { moveMouseBar(dx, dy); return; }
         float nextX = Math.max(0, Math.min(1, x + dx / viewport.width()));
         float nextY = Math.max(0, Math.min(1, y + dy / viewport.height()));

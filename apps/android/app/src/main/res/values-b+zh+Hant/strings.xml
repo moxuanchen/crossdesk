@@ -532,4 +532,7 @@
     <string name="text_589de1433cbfdab4" formatted="false">"傳輸記錄"</string>
     <string name="text_990f283d1b1d7b57" formatted="false">"暫無傳輸記錄"</string>
     <string name="text_95d30bca39245514" formatted="false">"已選 {0} 項"</string>
+    <string name="text_9dc7fb11a35fac2d" formatted="false">"指標靈敏度"</string>
+    <string name="text_ba2e93e73037c71e" formatted="false">"恢復預設"</string>
+    <string name="text_225d7fdaaaf74325" formatted="false">"按滑動距離比例移動游標，放大畫面可精細定位。"</string>
 </resources>

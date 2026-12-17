@@ -532,4 +532,7 @@
     <string name="text_589de1433cbfdab4" formatted="false">"История передач"</string>
     <string name="text_990f283d1b1d7b57" formatted="false">"Передач пока нет"</string>
     <string name="text_95d30bca39245514" formatted="false">"Выбрано: {0}"</string>
+    <string name="text_9dc7fb11a35fac2d" formatted="false">"Чувствительность указателя"</string>
+    <string name="text_ba2e93e73037c71e" formatted="false">"Восстановить по умолчанию"</string>
+    <string name="text_225d7fdaaaf74325" formatted="false">"Указатель перемещается пропорционально длине свайпа. Увеличьте изображение для точного наведения."</string>
 </resources>

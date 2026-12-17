@@ -28,6 +28,8 @@ Last updated: December 15, 2026
 
 **Android 控制端** 在本机保存连接偏好、最近连接记录与本机配对身份。设备身份私钥、已保存的访问密码及您主动选择记住的 Windows 锁屏密码均通过 Android Keystore 加密存储于应用私有空间，不上传且不纳入系统备份。删除对应连接记录会同步删除已保存的密码。
 
+**指针灵敏度** 作为全局或设备专属偏好保存在 Android 应用私有设置中，在控制端本地换算滑动位移，远控连接中发送换算后的鼠标坐标。
+
 **远程画面预览** 在 Android 端默认关闭。仅在您在「设置 → 隐私」手动开启后，才会于本机私有目录保存最近一次连接画面用于卡片预览；关闭该选项或点击「清除预览图」会立即删除。
 
 **剪贴板与文件** 默认仅在您主动操作时传输；若在会话中开启双向剪贴板自动同步，前台复制的文本会发送给远端，切入后台、画中画或断开会话时自动停止。文件收发均通过 Android 系统文件选择器完成，不申请访问整个存储空间。
@@ -69,6 +71,8 @@ All remote screen, audio, keyboard/mouse input, clipboard text, and file transfe
 The **Windows host** stores local configuration, password settings, trusted device lists, and operational logs under `%APPDATA%\CrossDesk\`, `%LOCALAPPDATA%\CrossDesk\cache\`, and `%ProgramData%\CrossDeskUnattended\` (for unattended service mode).
 
 The **Android controller** stores preferences, recent connections, and pairing identity locally. Pairing private keys, remembered access passwords, and optionally saved Windows lock-screen passwords are encrypted using Android Keystore in private app storage and excluded from device backups. Deleting a recent connection also removes its saved passwords.
+
+**Pointer sensitivity** is stored as a global or per-device preference in the Android app’s private settings. Swipe distances are converted locally on the controller, and the resulting mouse coordinates are sent over the remote-control connection.
 
 **Remote previews** on Android are disabled by default. When enabled in Settings -> Privacy, one preview frame per connection is stored locally only and can be cleared at any time.
 

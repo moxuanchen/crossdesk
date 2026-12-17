@@ -538,6 +538,9 @@ final class LocalizationKeys {
         IDS.put("传输记录", R.string.text_589de1433cbfdab4);
         IDS.put("暂无传输记录", R.string.text_990f283d1b1d7b57);
         IDS.put("已选 {0} 项", R.string.text_95d30bca39245514);
+        IDS.put("指针灵敏度", R.string.text_9dc7fb11a35fac2d);
+        IDS.put("恢复默认", R.string.text_ba2e93e73037c71e);
+        IDS.put("按滑动距离比例移动光标，放大画面可精细定位。", R.string.text_225d7fdaaaf74325);
     }
     private LocalizationKeys() {}
 }

@@ -1443,6 +1443,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // [upstream default] video.setRelative(sessionDefaults.getBoolean("relativeMouse",true));
         // [custom] Enforce relative mouse-pointer mode ("鼠标指针") for both finger and stylus.
         video.setRelative(true);
+        // [custom] Reapply the active global/device gain whenever the session view is created.
+        video.setPointerSensitivity(PointerSensitivity.read(sessionDefaults));
         // [upstream default] video.setFixedMousePointer(sessionDefaults.getBoolean(VirtualMousePreference.FIXED_POINTER_KEY, false));
         video.setFixedMousePointer(false);
         video.setInvertWheel(sessionDefaults.getBoolean(VirtualMousePreference.INVERT_WHEEL_KEY, false));
@@ -1674,6 +1676,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if (enabled) {
                 edit.putBoolean("enabled", true);
                 RemoteOrientation.copyDefaults(preferences, edit);
+                // [custom] New device profiles start with the current global pointer gain.
+                edit.putInt(PointerSensitivity.KEY, PointerSensitivity.read(preferences));
                 for (String key : new String[]{"relativeMouse", VirtualMousePreference.KEY, VirtualMousePreference.FIXED_POINTER_KEY,
                         VirtualMousePreference.INVERT_WHEEL_KEY, "gameMode", "nativeTouch", FIXED_PICTURE}) {
                     if (preferences.contains(key)) edit.putBoolean(key, preferences.getBoolean(key, false));
@@ -1722,6 +1726,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         gestureHint.setLineSpacing(dp(3), 1f);
         gestureHint.setPadding(dp(2), dp(8), dp(2), 0);
         mouse.addView(gestureHint);
+        // [custom] Use the same picker and stored percentage as the live session menu.
+        ui.gap(mouse,12);
+        mouse.addView(new PointerSensitivityControl(ui, defaults, percent -> {}), ui.size(-1, -2));
         ui.gap(mouse,12);
         mouse.addView(text(L10n.tr("虚拟鼠标"),13,true));
         ui.gap(mouse,6);

@@ -18745,6 +18745,48 @@
       "pt-BR": "Seleção: {0}",
       "tr": "{0} seçildi",
       "he": "נבחרו {0}"
+    },
+    "指针灵敏度": {
+      "zh-Hans": "指针灵敏度",
+      "en": "Pointer sensitivity",
+      "ru": "Чувствительность указателя",
+      "zh-Hant": "指標靈敏度",
+      "ja": "ポインター感度",
+      "ko": "포인터 감도",
+      "de": "Zeigerempfindlichkeit",
+      "fr": "Sensibilité du pointeur",
+      "es": "Sensibilidad del puntero",
+      "pt-BR": "Sensibilidade do ponteiro",
+      "tr": "İşaretçi hassasiyeti",
+      "he": "רגישות מצביע"
+    },
+    "恢复默认": {
+      "zh-Hans": "恢复默认",
+      "en": "Restore default",
+      "ru": "Восстановить по умолчанию",
+      "zh-Hant": "恢復預設",
+      "ja": "既定値に戻す",
+      "ko": "기본값 복원",
+      "de": "Standard wiederherstellen",
+      "fr": "Rétablir la valeur par défaut",
+      "es": "Restaurar valor predeterminado",
+      "pt-BR": "Restaurar padrão",
+      "tr": "Varsayılanı geri yükle",
+      "he": "שחזור ברירת מחדל"
+    },
+    "按滑动距离比例移动光标，放大画面可精细定位。": {
+      "zh-Hans": "按滑动距离比例移动光标，放大画面可精细定位。",
+      "en": "Move the pointer in proportion to the swipe distance. Zoom in for precise positioning.",
+      "ru": "Указатель перемещается пропорционально длине свайпа. Увеличьте изображение для точного наведения.",
+      "zh-Hant": "按滑動距離比例移動游標，放大畫面可精細定位。",
+      "ja": "スワイプ距離に比例してポインターを移動します。拡大すると細かく位置を調整できます。",
+      "ko": "스와이프 거리에 비례하여 포인터를 이동합니다. 화면을 확대하면 정밀하게 조정할 수 있습니다.",
+      "de": "Der Zeiger bewegt sich proportional zur Wischstrecke. Für präzise Positionierung vergrößern.",
+      "fr": "Le pointeur se déplace proportionnellement à la distance du glissement. Zoomez pour un positionnement précis.",
+      "es": "El puntero se mueve en proporción a la distancia del deslizamiento. Amplía la imagen para posicionarlo con precisión.",
+      "pt-BR": "O ponteiro se move proporcionalmente à distância do deslize. Amplie a imagem para posicionar com precisão.",
+      "tr": "İşaretçi kaydırma mesafesiyle orantılı hareket eder. Hassas konumlandırma için yakınlaştırın.",
+      "he": "המצביע נע ביחס למרחק ההחלקה. ניתן להגדיל את התמונה למיקום מדויק."
     }
   },
   "desktop": {
@@ -20799,7 +20841,10 @@
       "下载失败，请重试",
       "传输记录",
       "暂无传输记录",
-      "已选 {0} 项"
+      "已选 {0} 项",
+      "指针灵敏度",
+      "恢复默认",
+      "按滑动距离比例移动光标，放大画面可精细定位。"
     ],
     "ios": [
       "双击笔身",
