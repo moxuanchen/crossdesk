@@ -77,12 +77,16 @@ final class FlLiquidGlass {
         }
 
         boolean drawBackdrop(Canvas canvas, View target, View backdropSource, Path clipPath) {
+            return drawBackdrop(canvas, target, backdropSource, clipPath, 0);
+        }
+
+        boolean drawBackdrop(Canvas canvas, View target, View backdropSource, Path clipPath, int backgroundFillColor) {
             lastBackdropDrawn = false;
             if (impl == null || backdropSource == null || !canvas.isHardwareAccelerated()) return false;
             if (target.getWidth() <= 0 || target.getHeight() <= 0) return false;
             if (backdropSource.getWidth() <= 0 || backdropSource.getHeight() <= 0) return false;
             if (Build.VERSION.SDK_INT >= 31) {
-                lastBackdropDrawn = ((Api31Impl) impl).draw(canvas, target, backdropSource, clipPath, blurPadPx);
+                lastBackdropDrawn = ((Api31Impl) impl).draw(canvas, target, backdropSource, clipPath, blurPadPx, backgroundFillColor);
             }
             return lastBackdropDrawn;
         }
@@ -107,7 +111,7 @@ final class FlLiquidGlass {
                 node.setRenderEffect(RenderEffect.createChainEffect(vibrancy, blur));
             }
 
-            boolean draw(Canvas canvas, View target, View source, Path clipPath, int pad) {
+            boolean draw(Canvas canvas, View target, View source, Path clipPath, int pad, int backgroundFillColor) {
                 if (capturing) return false;
                 capturing = true;
                 try {
@@ -121,13 +125,18 @@ final class FlLiquidGlass {
                     node.setPosition(0, 0, rw, rh);
                     RecordingCanvas rc = node.beginRecording(rw, rh);
                     try {
+                        if (backgroundFillColor != 0) rc.drawColor(backgroundFillColor);
                         rc.translate(pad - dx, pad - dy);
                         source.draw(rc);
                     } finally {
                         node.endRecording();
                     }
                     int save = canvas.save();
-                    canvas.clipPath(clipPath);
+                    if (clipPath != null) {
+                        canvas.clipPath(clipPath);
+                    } else {
+                        canvas.clipRect(0, 0, target.getWidth(), target.getHeight());
+                    }
                     canvas.translate(-pad, -pad);
                     canvas.drawRenderNode(node);
                     canvas.restoreToCount(save);

@@ -51,6 +51,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private TextView aboutUpdateLabel;
     private boolean navigatingBack;
     private FrameLayout canvas, safeArea;
+    private FlTopBar activeTopBar;
+    private int lastSafeLeft, lastSafeTop, lastSafeRight, lastSafeBottom;
     private View buttonBar;
     // A per-app night override can mask system changes from onConfigurationChanged.
     private final BroadcastReceiver systemAppearance=new BroadcastReceiver() {
@@ -408,17 +410,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // the content, unlike Android 15's enforced edge-to-edge layout.
         if(Build.VERSION.SDK_INT>=30&&Build.VERSION.SDK_INT<35)getWindow().setDecorFitsSystemWindows(!sessionPage);
         signalBadge=null;identitySummary=null;announcementBadge=null;announcementView=null;announcementRefresh=null;
+        activeTopBar=null;
         settingsUpdateDot=null;aboutUpdateDot=null;settingsUpdateButton=null;aboutUpdateRow=null;aboutUpdateLabel=null;
         previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentGrid=null;
         canvas=new FrameLayout(this);canvas.setBackgroundColor(sessionPage?Color.BLACK:ui.background);
         safeArea=new FrameLayout(this);canvas.addView(safeArea,new FrameLayout.LayoutParams(-1,-1));
         root=ui.pageColumn(sessionPage?0:nextPage.equals("home")?1200:720);
-        if (!sessionPage) {
-            safeArea.setClipChildren(false);
-            safeArea.setClipToPadding(false);
-            root.setClipChildren(false);
-            root.setClipToPadding(false);
-        }
         safeArea.addView(root,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         buttonBar=null;
         if (Build.VERSION.SDK_INT>=35 && !sessionPage) {
@@ -432,7 +429,23 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
                 view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
                 if(controls!=null)controls.keyboardInsets(Math.max(0,insets.getInsets(WindowInsets.Type.ime()).bottom-bars.bottom),insets.isVisible(WindowInsets.Type.ime()),bars.bottom);
-            }else view.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets;
+            } else {
+                int left = insets.getSystemWindowInsetLeft();
+                int top = insets.getSystemWindowInsetTop();
+                int right = insets.getSystemWindowInsetRight();
+                int bottom = insets.getSystemWindowInsetBottom();
+                lastSafeLeft = left;
+                lastSafeTop = top;
+                lastSafeRight = right;
+                lastSafeBottom = bottom;
+                if (activeTopBar != null) {
+                    view.setPadding(left, 0, right, bottom);
+                    activeTopBar.setTopInset(top);
+                } else {
+                    view.setPadding(left, top, right, bottom);
+                }
+            }
+            return insets;
         });
         root.setFocusableInTouchMode(true);pageHost.show(canvas,motion);
         applySystemBars();
@@ -516,36 +529,66 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         box.setMinHeight(dp(42));
         return box;
     }
-    private LinearLayout navigation(String title,Runnable back){
-        LinearLayout bar=row();bar.setPadding(dp(16),0,dp(16),0);root.addView(bar,ui.size(-1,54));
-        bar.addView(ui.iconButton("back",L10n.tr("返回"),this::navigateBack),ui.size(40,40));
-        TextView label=text(title,16,true);label.setGravity(Gravity.CENTER);label.setSingleLine();label.setEllipsize(TextUtils.TruncateAt.END);bar.addView(label,new LinearLayout.LayoutParams(0,-1,1));
-        bar.addView(new View(this),ui.size(40,40));backAction=back;return bar;
+    private void attachTopBar(FlTopBar topBar, View scrollView, View scrollInnerContent, int topGapPx) {
+        activeTopBar = topBar;
+        topBar.attachScroll(root, scrollView, scrollInnerContent, topGapPx);
+        safeArea.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        safeArea.setPadding(lastSafeLeft, 0, lastSafeRight, lastSafeBottom);
+        topBar.setTopInset(lastSafeTop);
+        safeArea.requestApplyInsets();
+    }
+    private LinearLayout navigationBar(String title, Runnable back) {
+        LinearLayout bar = row();
+        bar.setPadding(dp(16), 0, dp(16), 0);
+        bar.addView(ui.iconButton("back", L10n.tr("返回"), this::navigateBack), ui.size(40, 40));
+        TextView label = text(title, 16, true);
+        label.setGravity(Gravity.CENTER);
+        label.setSingleLine();
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(label, new LinearLayout.LayoutParams(0, -1, 1));
+        bar.addView(new View(this), ui.size(40, 40));
+        backAction = back;
+        return bar;
+    }
+    private LinearLayout navigation(String title, Runnable back) {
+        LinearLayout bar = navigationBar(title, back);
+        root.addView(bar, ui.size(-1, 54));
+        return bar;
     }
     LinearLayout formRootPage(String name, String title) {
         installRoot(name, false);
         LinearLayout bar = row();
         bar.setPadding(dp(16), dp(10), dp(16), dp(4));
         bar.addView(ui.pageTitle(title), new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(bar, ui.size(-1, 52));
         backAction = () -> home("");
         ScrollView scroll = new ScrollView(this);
         scroll.setId(R.id.page_scroll);
         scroll.setFillViewport(true);
-        scroll.setClipChildren(false);
-        scroll.setClipToPadding(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
         LinearLayout content = column();
         content.setClipChildren(false);
         content.setClipToPadding(false);
         content.setPadding(dp(16), dp(8), dp(16), dp(104));
         scroll.addView(content);
+        attachTopBar(new FlTopBar(ui, bar, 52, 720), scroll, content, dp(8));
         return content;
     }
-    LinearLayout formPage(String name,String title,Runnable back){
-        installRoot(name,false);navigation(title,back);ScrollView scroll=new ScrollView(this);scroll.setId(R.id.page_scroll);scroll.setFillViewport(true);scroll.setClipChildren(false);scroll.setClipToPadding(false);scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout content=column();content.setClipChildren(false);content.setClipToPadding(false);content.setPadding(dp(16),dp(10),dp(16),dp(28));scroll.addView(content);return content;
+    LinearLayout formPage(String name, String title, Runnable back) {
+        installRoot(name, false);
+        LinearLayout bar = navigationBar(title, back);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setId(R.id.page_scroll);
+        scroll.setFillViewport(true);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        LinearLayout content = column();
+        content.setClipChildren(false);
+        content.setClipToPadding(false);
+        content.setPadding(dp(16), dp(10), dp(16), dp(28));
+        scroll.addView(content);
+        attachTopBar(new FlTopBar(ui, bar, 54, 720), scroll, content, dp(10));
+        return content;
     }
     LinearLayout section(LinearLayout content,String title){
         return section(content,title,MobileUi.SETTINGS_CARD_RADIUS);
@@ -594,7 +637,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void home(String message){
         backAction=null;updateHomeOrientation();installRoot("home",false);
-        LinearLayout toolbar=row();toolbar.setPadding(dp(16),dp(10),dp(16),dp(4));root.addView(toolbar,ui.size(-1,52));
+        LinearLayout toolbar=row();toolbar.setPadding(dp(16),dp(10),dp(16),dp(4));
         toolbar.addView(ui.pageTitle("CrossDesk"),new LinearLayout.LayoutParams(0,-2,1));
         signalBadge=text("",11,true);signalBadge.setGravity(Gravity.CENTER);signalBadge.setPadding(dp(10),0,dp(10),0);signalBadge.setSingleLine(true);
         signalBadge.setOnClickListener(v->{
@@ -626,7 +669,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         toolbar.addView(settingsButton,ui.size(40,40));
         */
         renderAppUpdates();
-        HomeLayout layout=new HomeLayout(ui);root.addView(layout,new LinearLayout.LayoutParams(-1,0,1));LinearLayout content=layout.panels;
+        HomeLayout layout=new HomeLayout(ui);root.addView(layout,new LinearLayout.LayoutParams(-1,-1));
+        attachTopBar(new FlTopBar(ui, toolbar, 52, 1200), layout, layout.panels, dp(8));
+        LinearLayout content=layout.panels;
 
         // [custom] Redesigned spacious 3-tier Quick Connect card (Header+ViewOnly -> Full-width Input -> Full-width CTA).
         LinearLayout connection=column();connection.setPadding(dp(16),dp(14),dp(16),dp(16));content.addView(ui.shadowCard(connection,24));

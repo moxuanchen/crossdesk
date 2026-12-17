@@ -20,8 +20,6 @@ final class HomeLayout extends ScrollView {
         this.ui = ui;
         setOverScrollMode(View.OVER_SCROLL_NEVER);
         setFillViewport(true);
-        setClipChildren(false);
-        setClipToPadding(false);
         setScrollBarStyle(View.SCROLLBARS_OUTSIDE_OVERLAY);
 
         panels = new LinearLayout(ui.context);
