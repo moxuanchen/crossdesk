@@ -38,12 +38,13 @@ final class RemoteKeyboard extends LinearLayout {
     private final Runnable imeRetry=()->{
         if(opened&&!computer&&!switching&&!imeVisible)normalIme(true);
     };
-    private final Runnable imeFallback=()->{
-        if(opened&&!computer&&!switching&&!imeVisible&&hasHardwareKeyboard()){
-            // [custom] If Android suppresses the soft IME while a physical keyboard is attached, fall back to the touch PC keyboard.
-            editor.pause();computer=true;render();changed.run();
+    private final Runnable imeFallback = this::fallbackToComputerKeyboard;
+    private void fallbackToComputerKeyboard() {
+        if (opened && !computer && !switching && !imeVisible && hasHardwareKeyboard()) {
+            // If Android suppresses the soft IME while a physical keyboard is attached, fall back to the touch PC keyboard.
+            editor.pause(); computer = true; render(); changed.run();
         }
-    };
+    }
     private final Map<String,TextView> keyViews=new HashMap<>();
     private static final int REPEAT_DELAY_MS=400, REPEAT_INTERVAL_MS=60;
     private TextView repeatView;
