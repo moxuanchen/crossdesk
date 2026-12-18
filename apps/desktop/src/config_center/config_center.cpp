@@ -128,9 +128,21 @@ ConfigCenter::ConfigCenter(const std::filesystem::path& config_path, LoadMode mo
 ConfigCenter::~ConfigCenter() {}
 
 ConfigCenter::LANGUAGE ConfigCenter::LanguageFromSetting(long value) {
+#if defined(_WIN32)
+  // [custom] Windows only keeps Simplified Chinese, English, and Follow System.
+  // [upstream default]
+  // if (value == kSystemLanguageSetting) return LANGUAGE::SYSTEM;
+  // if (value < 0 || value > static_cast<long>(LANGUAGE::SYSTEM)) return LANGUAGE::ENGLISH;
+  // return static_cast<LANGUAGE>(value > kSystemLanguageSetting ? value - 1 : value);
+  if (value == kSystemLanguageSetting) return LANGUAGE::SYSTEM;
+  if (value == 0 || value == 3) return LANGUAGE::CHINESE;
+  return LANGUAGE::ENGLISH;
+#else
+  // [upstream default]
   if (value == kSystemLanguageSetting) return LANGUAGE::SYSTEM;
   if (value < 0 || value > static_cast<long>(LANGUAGE::SYSTEM)) return LANGUAGE::ENGLISH;
   return static_cast<LANGUAGE>(value > kSystemLanguageSetting ? value - 1 : value);
+#endif
 }
 
 int ConfigCenter::LanguageSettingValue(LANGUAGE language) {
@@ -730,8 +742,20 @@ int ConfigCenter::SetThemePreference(ThemePreference theme) {
 }
 
 int ConfigCenter::SetLanguage(LANGUAGE language) {
+#if defined(_WIN32)
+  // [custom] Windows only accepts Simplified Chinese, English, and Follow System.
+  // [upstream default]
+  // const int value = static_cast<int>(language);
+  // if (value < 0 || value > static_cast<int>(LANGUAGE::SYSTEM)) return -1;
+  if (language != LANGUAGE::CHINESE && language != LANGUAGE::ENGLISH &&
+      language != LANGUAGE::SYSTEM) {
+    return -1;
+  }
+#else
+  // [upstream default]
   const int value = static_cast<int>(language);
   if (value < 0 || value > static_cast<int>(LANGUAGE::SYSTEM)) return -1;
+#endif
   if (StoreValues({{"language", std::to_string(LanguageSettingValue(language))}}) != 0) return -1;
   language_ = language;
   return 0;

@@ -22,6 +22,23 @@ inline slint::SharedString Text(const std::string& value) {
   return slint::SharedString(value);
 }
 
+// [custom] Map ConfigCenter::LANGUAGE values (including kSystemLanguage = 12)
+// to/from the Settings language dropdown index ([supported languages..., "Follow System"]).
+inline int LanguageOptionIndex(int language_value) {
+  const int supported_count =
+      static_cast<int>(localization::GetSupportedLanguages().size());
+  if (language_value == localization::kSystemLanguage) return supported_count;
+  return localization::detail::ClampLanguageIndex(language_value);
+}
+
+inline int LanguageValueFromOptionIndex(int option_index) {
+  const int supported_count =
+      static_cast<int>(localization::GetSupportedLanguages().size());
+  if (option_index == supported_count) return localization::kSystemLanguage;
+  if (option_index >= 0 && option_index < supported_count) return option_index;
+  return localization::kSystemLanguage;
+}
+
 template <typename Component>
 void ApplyServerStrings(const Component& component, int language_index) {
   const int language = localization::detail::ClampLanguageIndex(language_index);

@@ -2521,7 +2521,10 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   }
 #endif
   auto& main = ui_->Window(gallery_window);
-  main->set_language_index(language_button_value_);
+  // [upstream default] main->set_language_index(language_button_value_);
+  // [custom] Map stored ConfigCenter::LANGUAGE (including kSystemLanguage) to dropdown index.
+  main->set_language_index(
+      ui_localization::LanguageOptionIndex(language_button_value_));
   main->set_theme_index(static_cast<int>(config_center_->GetThemePreference()));
   main->set_slint_backend_index(static_cast<int>(config_center_->GetSlintBackend()));
   main->set_codec_index(video_encode_format_button_value_);
@@ -8234,8 +8237,12 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         main->global<ui::LanStrings>().invoke_error_message(UiText(error.what())));
     return false;
   }
+  // [upstream default]
+  // language_button_value_ =
+  //     std::clamp(main->get_language_index(), 0, localization::kSystemLanguage);
+  // [custom] Map dropdown index back to ConfigCenter::LANGUAGE (including kSystemLanguage).
   language_button_value_ =
-      std::clamp(main->get_language_index(), 0, localization::kSystemLanguage);
+      ui_localization::LanguageValueFromOptionIndex(main->get_language_index());
   video_encode_format_button_value_ = std::clamp(
       main->get_codec_index(), 0, static_cast<int>(ConfigCenter::kVideoEncodeFormats.size()) - 1);
   enable_self_hosted_ = config_center_->IsSelfHosted();

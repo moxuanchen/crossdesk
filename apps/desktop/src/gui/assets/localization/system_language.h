@@ -33,6 +33,28 @@ inline int MatchLanguage(std::string tag) {
   }
   tag = tag.substr(0, tag.find_first_of(".@"));
   const auto base = tag.substr(0, tag.find('-'));
+#if defined(_WIN32)
+  // [custom] Windows only keeps Simplified Chinese and English.
+  // [upstream default]
+  // if (base == "zh") {
+  //   const auto parts = "-" + tag + "-";
+  //   if (parts.find("-hans-") != std::string::npos) return 0;
+  //   return parts.find("-hant-") != std::string::npos ||
+  //                  parts.find("-tw-") != std::string::npos ||
+  //                  parts.find("-hk-") != std::string::npos ||
+  //                  parts.find("-mo-") != std::string::npos ? 3 : 0;
+  // }
+  // const char* codes[] = {"zh", "en", "ru", "zh", "ja", "ko", "de", "fr", "es", "pt", "tr", "he"};
+  // for (int i = 1; i < kSystemLanguage; ++i)
+  //   if (i != 3 && base == codes[i]) return i;
+  // if (base == "iw") return kHebrewLanguage;
+  // if (base == "c" || base == "posix") return kEnglishLanguage;
+  // return -1;
+  if (base == "zh") return 0;
+  if (base == "en" || base == "c" || base == "posix") return kEnglishLanguage;
+  return -1;
+#else
+  // [upstream default]
   if (base == "zh") {
     const auto parts = "-" + tag + "-";
     if (parts.find("-hans-") != std::string::npos) return 0;
@@ -48,6 +70,7 @@ inline int MatchLanguage(std::string tag) {
   if (base == "iw") return kHebrewLanguage;
   if (base == "c" || base == "posix") return kEnglishLanguage;
   return -1;
+#endif
 }
 
 inline int MatchPreferredLanguages(const std::vector<std::string>& tags) {

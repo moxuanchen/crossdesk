@@ -20,7 +20,7 @@
 | **锁屏密码支持空格** | Windows 输入注入对空格发送标准 `VK_SPACE`；Android 密码框关闭输入法联想并提供「显示密码」切换 | 开箱即用，支持含前导/中间/尾随空格的 Windows 登录密码 |
 | **Android 鼠标指针模式** | 统一固定为 **鼠标指针**（相对触控板）模式，手指与平板手写笔均只滑动移动光标，保留单击左击、长按拖拽、双指轻点右击、双指滑动滚轮、三指平移及屏幕虚拟鼠标 | 「指针灵敏度」支持 0.25×～3.00× 调节（默认 1.00×、步长 0.05×），全局与设备专属设置均可保存，会话内即时调整；支持「虚拟鼠标」显隐与「翻转滚轮方向」，绝对位置、固定指针、原生触控与游戏模式入口以注释保留 |
 | **Android 屏幕旋转** | 取消「自动旋转屏幕」开关，全应用默认跟随系统自动旋转设置，远控悬浮菜单提供手动 **旋转屏幕** 按钮 | 手动切横/竖屏后，若系统自动旋转已开启，物理转向对齐时会自动恢复跟随系统旋转 |
-| **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈、赞助商广告与上游源码/协议外链；Windows 主界面仅保留本机被控视图 | 上游板块均以注释保留，按需可还原 |
+| **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈、赞助商广告与上游源码/协议外链；Windows 主界面仅保留本机被控视图，Windows 端及安装包语言仅保留 **简体中文** 与 **English**（支持跟随系统） | 上游板块及多语言均以注释保留，按需可还原 |
 | **FlClash 风格与液态玻璃** | 双端视觉、交互与动效全面对齐 FlClash（`prism_ui`）：四层无边框表面、Vivid `#007AFF` 色板、超椭圆圆角；Windows 端采用可折叠侧边栏（本机桌面 / 设置）+ 本机概览看板 + 磨砂浮层；Android 端采用实时背景模糊液态玻璃胶囊底栏（连接 / 设置，支持滑动切页）、紧凑三段式首页、真圆纯色悬浮控制球与浮动抽屉；双端「关于」均作为「设置」的子页面 | 支持浅色 / 深色 / 跟随系统，Android「设置 → 外观 → 液态玻璃效果」可开关 |
 | **双端独立版本与手动更新** | Windows 与 Android 版本号及补丁号完全独立（默认配置在 `.github/custom-versions.json`），分别发布 `windows-v<base>-<patch>` 与 `android-v<base>-<patch>` GitHub Release；双端均为**用户主动检查、手动应用内下载、Ed25519 + SHA-256 校验后原地覆盖安装** | 无后台自动轮询、无静默自动下载，临时包自动清理，单端发版互不影响另一端版本号 |
 | **专属拆分签名 CI** | 拆分为 **Windows x64** 与 **Android arm64** 两个独立工作流，按需单独构建或并行触发；发布时自动合并并保留另一端的 Ed25519 签名 `version.json` | 手动触发，支持各自独立的基线版本、`patch`、`use_cuda`（仅 Windows）、`publish_release`、`release_notes` |
@@ -87,7 +87,8 @@
   - `apps/desktop/src/platform/windows/input/windows_text_input.h`：空格字符发送标准 `VK_SPACE`，修复锁屏/安全桌面空格输入。
   - `apps/desktop/resources/windows/crossdesk.manifest`、`apps/desktop/tests/windows_manifest_resource_test.cpp`、`apps/desktop/src/app/main.cpp`、`apps/desktop/src/platform/windows/service/autostart_control.cpp` / `autostart_state.cpp`、`apps/desktop/src/gui/runtime/gui_runtime.cpp`、`apps/desktop/scripts/windows/trust_custom_cert.ps1`：Windows 安装版改为普通用户权限（`asInvoker`）无护盾启动，日常高权限操作（管理员窗口输入、锁屏/UAC、物理熄屏虚拟显示器）由 `CrossDeskService` 透明接管，开关开机自启/服务修复/覆盖更新按需提权，并提供一键信任本机自签证书脚本。
 - **Windows 端界面裁剪与去官方化**
-  - `apps/desktop/src/gui/application/gui_application.cpp`：关闭首次启动欢迎弹窗，禁用官网与赞助链接回调，更新检查受 `auto_update_check` 开关控制。
+  - `apps/desktop/src/gui/application/gui_application.cpp`：关闭首次启动欢迎弹窗，禁用官网与赞助链接回调，更新检查受 `auto_update_check` 开关控制，并通过 `ui_localization.h` 映射精简后的语言下拉索引。
+  - `apps/desktop/src/gui/assets/localization/localization.h` / `system_language.h`、`apps/desktop/src/config_center/config_center.cpp`、`apps/desktop/src/gui/ui/ui_localization.h`、`apps/desktop/scripts/windows/installer_languages.nsh` / `nsis_script.nsi` / `Repair-CrossDesk-Service.cmd.in` / `repair_languages.cmd.in`：Windows 桌面端、安装向导与服务修复脚本仅保留简体中文与 English（含跟随系统在两者间自动切换），其余语言以注释保留。
   - `apps/desktop/src/gui/ui/main_window.slint` / `about_panel.slint`：注释远程桌面主控卡片（本机卡片全宽显示）、最近连接面板、DeskHub、公告、反馈、更新徽标与赞助商区块。
 - **Android 控制端定制**
   - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`：新增「仅 IP 直连」（默认开）与「检查官方更新」（默认关）开关；隐藏信令/中继/官方公告与更新角标；仅 IP 模式放行本地功能免官方授权；密码框禁用联想并添加明文切换按钮。

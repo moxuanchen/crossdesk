@@ -4,13 +4,16 @@ chcp 65001 >nul
 set "lang=en"
 rem Console PowerShell can force its own UI culture to English. An unstarted
 rem thread still reports the user's Windows UI culture.
+rem [custom] Windows only keeps Simplified Chinese and English.
+rem [upstream default]
+rem set "lang=%%A"
+rem if /i "%%A"=="pt" set "lang=pt-BR"
+rem if /i "%%A"=="zh" (
+rem     set "lang=zh-Hans"
+rem     for %%L in (TW HK MO Hant) do if /i "%%B"=="%%L" set "lang=zh-Hant"
+rem )
 for /f "tokens=1,2 delims=-" %%A in ('%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -Command "[Threading.Thread]::new([Threading.ThreadStart]{}).CurrentUICulture.Name"') do (
-    set "lang=%%A"
-    if /i "%%A"=="pt" set "lang=pt-BR"
-    if /i "%%A"=="zh" (
-        set "lang=zh-Hans"
-        for %%L in (TW HK MO Hant) do if /i "%%B"=="%%L" set "lang=zh-Hant"
-    )
+    if /i "%%A"=="zh" set "lang=zh-Hans"
 )
 call :messages
 title %RepairShortcut%
