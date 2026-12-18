@@ -453,6 +453,8 @@ struct VirtualDisplayJobState {
 // GUI can poll status without elevation. Plug/unplug install a driver and
 // change the interactive desktop's topology as SYSTEM, so those commands are
 // accepted only from a CrossDesk executable in this helper's own directory.
+// [custom] Accept both CrossDesk.exe and crossdesk_service.exe (forwarding to
+// the Session-1 SYSTEM secure-input helper) from this helper's own directory.
 bool IsTrustedVirtualDisplayClient(HANDLE pipe) {
   ULONG client_pid = 0;
   if (!GetNamedPipeClientProcessId(pipe, &client_pid)) return false;
@@ -471,7 +473,10 @@ bool IsTrustedVirtualDisplayClient(HANDLE pipe) {
   if (own_length == 0 || own_length >= MAX_PATH) return false;
   std::error_code ignored;
   const std::filesystem::path client(image);
-  if (_wcsicmp(client.filename().c_str(), L"CrossDesk.exe") != 0) return false;
+  const auto filename = client.filename();
+  if (_wcsicmp(filename.c_str(), L"CrossDesk.exe") != 0 &&
+      _wcsicmp(filename.c_str(), L"crossdesk_service.exe") != 0)
+    return false;
   const std::filesystem::path client_directory =
       std::filesystem::weakly_canonical(client.parent_path(), ignored);
   const std::filesystem::path own_directory = std::filesystem::weakly_canonical(
@@ -488,6 +493,7 @@ std::string BuildVirtualDisplayStatusResponse(VirtualDisplayJobState* job) {
   json["driver_installed"] = status.driver_installed;
   json["plugged_monitors"] = status.plugged_monitors;
   std::lock_guard<std::mutex> lock(job->mutex);
+  json["owned_monitors"] = job->plugged_by_helper + job->plugged_for_privacy;
   json["busy"] = job->busy;
   json["last_action"] = job->last_action;
   json["last_error"] = job->last_error;
@@ -1868,9 +1874,18 @@ std::vector<uint8_t> StartSecureDesktopSharedCapture(
 }
 
 std::vector<uint8_t> HandleSecureInputHelperCommand(
-    const std::string& command,
+    const std::string& command, HANDLE pipe,
+    VirtualDisplayJobState* virtual_display_job,
     SecureSharedCaptureState* capture_state,
     const std::shared_ptr<void>& owner_process, DWORD owner_pid) {
+  // [custom] Run virtual display provisioning/teardown inside the Session-1
+  // SYSTEM helper so asInvoker CrossDesk.exe can toggle display_off privacy.
+  if (virtual_display_job != nullptr) {
+    bool vd_handled = false;
+    std::string vd_response = HandleVirtualDisplayCommand(
+        command, pipe, virtual_display_job, &vd_handled);
+    if (vd_handled) return BuildTextResponseBytes(vd_response);
+  }
   if (command.rfind(crossdesk::kSecureTextInputCommandPrefix, 0) == 0) {
     crossdesk::SecureTextInputRequest request;
     if (!crossdesk::ParseSecureTextInputCommand(command, request))
@@ -1978,7 +1993,8 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
 
 void HandleSecureInputHelperPipeClient(
     HANDLE pipe, HANDLE event_handle,
-    std::shared_ptr<SecureSharedCaptureState> capture_state) {
+    std::shared_ptr<SecureSharedCaptureState> capture_state,
+    std::shared_ptr<VirtualDisplayJobState> virtual_display_job) {
   char buffer[crossdesk::kSecureInputCommandBufferBytes] = {0};
   DWORD bytes_read = 0;
   DWORD error = ERROR_SUCCESS;
@@ -1997,7 +2013,8 @@ void HandleSecureInputHelperPipeClient(
           [](void* handle) { CloseHandle(handle); });
     }
     std::vector<uint8_t> response = HandleSecureInputHelperCommand(
-        std::string(buffer, buffer + bytes_read), capture_state.get(),
+        std::string(buffer, buffer + bytes_read), pipe,
+        virtual_display_job.get(), capture_state.get(),
         owner_process, owner_pid);
     DWORD bytes_written = 0;
     if (!response.empty()) {
@@ -2020,6 +2037,7 @@ void HandleSecureInputHelperPipeClient(
 void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
   auto capture_state = std::make_shared<SecureSharedCaptureState>();
   capture_state->session_id = session_id;
+  auto virtual_display_job = std::make_shared<VirtualDisplayJobState>();
 
   IpcSecurityAttributes security_attributes;
   SECURITY_ATTRIBUTES* pipe_attributes = nullptr;
@@ -2089,7 +2107,7 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
     }
 
     std::thread(HandleSecureInputHelperPipeClient, pipe, overlapped.hEvent,
-                capture_state)
+                capture_state, virtual_display_job)
         .detach();
   }
 

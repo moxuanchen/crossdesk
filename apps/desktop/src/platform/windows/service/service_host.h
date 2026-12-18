@@ -99,6 +99,10 @@ class CrossDeskServiceHost {
                                           bool relative);
   std::string SendSecureDesktopTextInput(DWORD client_session_id,
                                          const std::string& text);
+  // [custom] Forward virtual display provisioning to the Session-1 SYSTEM helper.
+  std::string ForwardVirtualDisplayCommand(const std::string& command,
+                                           DWORD client_session_id,
+                                           HANDLE client_pipe);
 
   static void WINAPI ServiceMain(DWORD argc, LPWSTR* argv);
   static BOOL WINAPI ConsoleControlHandler(DWORD control_type);
@@ -160,6 +164,8 @@ class CrossDeskServiceHost {
   // the SYSTEM helper available for elevated windows such as Task Manager.
   ULONGLONG user_desktop_input_until_tick_ = 0;
   ULONGLONG sas_secure_desktop_until_tick_ = 0;
+  ULONGLONG virtual_display_keepalive_until_tick_ = 0;
+  bool virtual_display_active_ = false;
   bool session_locked_ = false;
   bool logon_ui_visible_ = false;
   bool consent_ui_visible_ = false;

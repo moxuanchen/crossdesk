@@ -31,6 +31,10 @@ final class SessionControls extends FrameLayout {
         default void releasePhysicalKeys() { }
         default void toggleMicrophone() { }
         default void togglePrivacy() { }
+        // [custom] UU-Remote-style PIN/password fill unlock actions.
+        default void fillUnlock() { }
+        default void editFillUnlock() { }
+        default boolean hasSavedFillUnlock() { return false; }
     }
     private final MobileUi ui;
     private final Actions actions;
@@ -64,6 +68,10 @@ final class SessionControls extends FrameLayout {
     private MobileUi.Icon privacyIcon;
     private View pointerShackle;
     private TextView privacyFeedback,privacyCaption;
+    private final LinearLayout unlockPill;
+    private final MobileUi.Icon unlockPillIcon;
+    private final TextView unlockPillLabel;
+    private final FrameLayout unlockPillEdit;
     private TextView sendLabel, receiveLabel, transferButton;
     private SessionFileList fileList;
     private RemoteFileList remoteList;
@@ -122,6 +130,41 @@ final class SessionControls extends FrameLayout {
         noticeLayout.setMargins(ui.dp(12), 0, ui.dp(12), 0);
         privacyNotice.setVisibility(GONE);
         addView(privacyNotice, noticeLayout);
+        // [custom] Floating lock-screen fill/unlock capsule at top-center while Windows is locked.
+        unlockPill = ui.row();
+        unlockPill.setGravity(Gravity.CENTER_VERTICAL);
+        unlockPill.setBackground(sessionStatusBackground());
+        unlockPill.setPadding(ui.dp(14), ui.dp(6), ui.dp(10), ui.dp(6));
+        unlockPill.setClickable(true);
+        unlockPill.setFocusable(true);
+        LinearLayout unlockPrimary = ui.row();
+        unlockPrimary.setGravity(Gravity.CENTER_VERTICAL);
+        unlockPrimary.setPadding(0, ui.dp(2), ui.dp(4), ui.dp(2));
+        unlockPrimary.setClickable(true);
+        unlockPrimary.setFocusable(true);
+        unlockPrimary.setOnClickListener(v -> actions.fillUnlock());
+        unlockPillIcon = ui.icon("key", Color.WHITE);
+        unlockPrimary.addView(unlockPillIcon, ui.size(16, 16));
+        unlockPillLabel = ui.text(L10n.tr("填入解锁"), 13, true);
+        unlockPillLabel.setTextColor(Color.WHITE);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(-2, -2);
+        labelLp.leftMargin = ui.dp(6);
+        unlockPrimary.addView(unlockPillLabel, labelLp);
+        unlockPill.addView(unlockPrimary);
+        unlockPillEdit = new FrameLayout(context);
+        unlockPillEdit.setContentDescription(L10n.tr("修改锁屏密码"));
+        unlockPillEdit.setClickable(true);
+        unlockPillEdit.setFocusable(true);
+        unlockPillEdit.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(14), false, true));
+        unlockPillEdit.addView(ui.icon("settings", 0xFFD4D6DA), new LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
+        unlockPillEdit.setOnClickListener(v -> actions.editFillUnlock());
+        LinearLayout.LayoutParams editLp = ui.size(30, 30);
+        editLp.leftMargin = ui.dp(4);
+        unlockPill.addView(unlockPillEdit, editLp);
+        LayoutParams unlockLayout = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        unlockLayout.setMargins(ui.dp(12), ui.dp(14), ui.dp(12), 0);
+        unlockPill.setVisibility(GONE);
+        addView(unlockPill, unlockLayout);
         orb = new FrameLayout(context);
         orb.setContentDescription(L10n.tr("展开远程控制菜单"));
         orb.setFocusable(true);
@@ -165,8 +208,11 @@ final class SessionControls extends FrameLayout {
         });
     }
     void setRelative(boolean value){relative=value;if(menu!=null&&menuPage.equals("controls"))openMenu("controls");}
+    private String hostPlatform = "";
     void setHostPlatform(String platform){
+        hostPlatform = platform == null ? "" : platform;
         keyboard.setPlatform(platform);
+        refreshUnlockPill();
     }
     private NativeSession gameSession;
     private RemoteVideoView gameVideo;
@@ -175,6 +221,7 @@ final class SessionControls extends FrameLayout {
     private static final int EDIT_GAME_CONTROLS = 14;
     private static final int PIN_POINTER = 16;
     private static final int INVERT_WHEEL = 17;
+    private static final int FILL_UNLOCK = 18;
     boolean gameModeActive() { return gameActive; }
     boolean toggleGameMouse() {
         return gameActive && gamePad.toggleGameMouse();
@@ -192,6 +239,7 @@ final class SessionControls extends FrameLayout {
         /* [upstream default] if (!session.isViewOnly() && defaults.getBoolean("gameMode", false)) setGameActive(true); */
         refreshTouchCapability();
         video.setStreamFrameRate(settings.applied.frameRate);
+        refreshUnlockPill();
     }
     private void toggleNativeTouch() {
         inputDefaults.edit().putBoolean("nativeTouch", !gameVideo.nativeTouchEnabled()).apply();
@@ -240,6 +288,7 @@ final class SessionControls extends FrameLayout {
         gameVideo.updateGestureExclusion();
         // [upstream default] setGameActive(!enable && inputDefaults.getBoolean("gameMode", false));
         refreshTouchCapability();
+        refreshUnlockPill();
     }
     private void toggleGame() {
         closeMenu(); closeKeyboard(); cancelMouseInput();
@@ -269,7 +318,7 @@ final class SessionControls extends FrameLayout {
     void setPictureInPicture(boolean value){
         pictureInPicture=value;
         if(value){cancelMouseInput();closeMenu();closeKeyboard();}
-        setVisibility(value?GONE:VISIBLE);positionMouse();updateOrbIdleTimer();
+        setVisibility(value?GONE:VISIBLE);positionMouse();updateOrbIdleTimer();refreshUnlockPill();
     }
     private void toggleMouse(){cancelMouseInput();closeMenu();actions.virtualMouse();}
     /** The preference is owned by the activity so the settings page shares it. */
@@ -303,7 +352,7 @@ final class SessionControls extends FrameLayout {
         else if (gameActive && gameVideo.gameMouseCaptured()) gameVideo.releaseMouse();
         else closeKeyboard();
     }
-    void videoSize(int width,int height){waiting.setVisibility(GONE);if(gameActive)gamePad.setVisibility(VISIBLE);positionMouse();}
+    void videoSize(int width,int height){waiting.setVisibility(GONE);if(gameActive)gamePad.setVisibility(VISIBLE);positionMouse();refreshUnlockPill();}
     void resetVideoStatistics(){statistics(new RemoteNetworkStatistics.Snapshot(network.report,0,0,0,Double.NaN,network.rtt,network.remoteEncoder,network.localDecoder,network.host,network.captureMethod));}
     void statistics(RemoteNetworkStatistics.Snapshot value){network=value;renderNetwork();}
     void videoSettings(RemoteVideoSettings value){
@@ -479,8 +528,8 @@ final class SessionControls extends FrameLayout {
             boolean inverted = inputDefaults != null && inputDefaults.getBoolean(VirtualMousePreference.INVERT_WHEEL_KEY, false);
             String[] labels={L10n.tr("键盘"),mouseVisible?L10n.tr("收起鼠标"):L10n.tr("虚拟鼠标"),relative?L10n.tr("相对鼠标"):L10n.tr("绝对鼠标"),L10n.tr("显示器"),L10n.tr("画面设置"),muted?L10n.tr("静音"):L10n.tr("声音"),L10n.tr("文件传输"),L10n.tr("网络状态"),L10n.tr("剪贴板"),L10n.tr("隐私屏"),L10n.tr(gameActive?"退出游戏模式":"游戏模式"),L10n.tr("原生触控"),L10n.tr("仅观看"),/* [upstream default] L10n.tr("自动旋转屏幕") */ L10n.tr("旋转屏幕"),L10n.tr("编辑游戏按键"),
                     L10n.tr(gameSession != null && gameSession.microphoneSharing ? "停止共享麦克风" :
-                            gameSession != null && gameSession.microphonePending() ? "连接中…" : "共享麦克风"), L10n.tr("固定指针"), L10n.tr("翻转滚轮方向")};
-            String[] icons={"keyboard","mouse","mouse","display","sliders","audio","folder","chart","clipboard","eye","gamepad","mouse","monitor_eye","rotate","settings","microphone","cursor_lock","invert_wheel"};
+                            gameSession != null && gameSession.microphonePending() ? "连接中…" : "共享麦克风"), L10n.tr("固定指针"), L10n.tr("翻转滚轮方向"), L10n.tr("填入密码")};
+            String[] icons={"keyboard","mouse","mouse","display","sliders","audio","folder","chart","clipboard","eye","gamepad","mouse","monitor_eye","rotate","settings","microphone","cursor_lock","invert_wheel","key"};
             Runnable[] clicks={()->{closeMenu();toggleKeyboard();},this::toggleMouse,actions::mouse,actions::display,()->openMenu("video"),actions::mute,()->openMenu("files"),()->openMenu("network"),actions::clipboard,actions::togglePrivacy,this::toggleGame,this::toggleNativeTouch,this::toggleViewOnly,
                     // [upstream default] () -> { actions.setAutoRotate(!actions.autoRotate()); openMenu("controls"); },
                     () -> { closeMenu(); actions.rotateScreen(); },
@@ -499,12 +548,13 @@ final class SessionControls extends FrameLayout {
                         gameVideo.setInvertWheel(!inverted);
                         inputDefaults.edit().putBoolean(VirtualMousePreference.INVERT_WHEEL_KEY, !inverted).apply();
                         openMenu("controls");
-                    }};
+                    },
+                    () -> { closeMenu(); actions.editFillUnlock(); }};
             menuColumns=controlColumns();
             java.util.List<Integer> visibleControls=new java.util.ArrayList<>();
             // [upstream default] int[] controlOrder = {12, 0, 1, PIN_POINTER, INVERT_WHEEL, 2, 11, 10, EDIT_GAME_CONTROLS, 3, 4, 13, 5, 15, 8, 6, 7, 9};
-            // [custom] Keep only relative mouse-pointer mode with virtual mouse (1) and invert wheel (INVERT_WHEEL); hide pinned pointer, relative/absolute toggle (2), native touch (11), and game mode (10, EDIT_GAME_CONTROLS).
-            int[] controlOrder = {12, 0, 1, INVERT_WHEEL, 3, 4, 13, 5, 15, 8, 6, 7, 9};
+            // [custom] Keep only relative mouse-pointer mode with virtual mouse (1) and invert wheel (INVERT_WHEEL); hide pinned pointer, relative/absolute toggle (2), native touch (11), and game mode (10, EDIT_GAME_CONTROLS); add FILL_UNLOCK (18).
+            int[] controlOrder = {12, 0, 1, FILL_UNLOCK, INVERT_WHEEL, 3, 4, 13, 5, 15, 8, 6, 7, 9};
             for (int index : controlOrder) {
                 if (index == EDIT_GAME_CONTROLS && !gameActive) continue;
                 if (index == PIN_POINTER && (gameActive || gameVideo == null)) continue;
@@ -599,7 +649,21 @@ final class SessionControls extends FrameLayout {
         positionMouse();
         updateOrbIdleTimer();
     }
+    // [custom] Show floating fill/unlock capsule only while Windows is on lock-screen/credential-ui.
+    void refreshUnlockPill() {
+        boolean visible = gameSession != null && !gameSession.isViewOnly() && !pictureInPicture
+                && waiting.getVisibility() == GONE
+                && ("windows".equals(hostPlatform) || hostPlatform.isEmpty())
+                && gameSession.isRemoteLocked();
+        unlockPill.setVisibility(visible ? VISIBLE : GONE);
+        if (!visible) return;
+        boolean hasSaved = actions.hasSavedFillUnlock();
+        unlockPillIcon.setName(hasSaved ? "unlock" : "key");
+        unlockPillLabel.setText(hasSaved ? L10n.tr("一键解锁") : L10n.tr("填入解锁"));
+        unlockPillEdit.setVisibility(hasSaved ? VISIBLE : GONE);
+    }
     private void renderPrivacy(){
+        refreshUnlockPill();
         boolean showPrivacy = privacy.desktopAvailable && (gameSession == null || !gameSession.isViewOnly());
         if (menu != null && menuPage.equals("controls") && (privacyButton != null) != showPrivacy) {
             openMenu("controls");return;

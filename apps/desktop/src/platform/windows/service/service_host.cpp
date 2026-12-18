@@ -35,6 +35,7 @@
 #include "unattended_config.h"
 #include "shared_identity.h"
 #include "rdp_session_handoff.h"
+#include "../virtual_display/usbmmidd_policy.h"
 
 namespace crossdesk {
 
@@ -293,6 +294,32 @@ std::string QueryNamedPipeMessage(const std::wstring& pipe_name,
     return BuildErrorJson(error.c_str(), code);
   }
   return std::string(response.begin(), response.end());
+}
+
+// [custom] Restrict service-forwarded virtual display mutations to the sibling CrossDesk.exe.
+bool IsTrustedVirtualDisplayPipeClient(HANDLE pipe) {
+  ULONG client_pid = 0;
+  if (!GetNamedPipeClientProcessId(pipe, &client_pid)) return false;
+  HANDLE process =
+      OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, client_pid);
+  if (process == nullptr) return false;
+  wchar_t image[MAX_PATH] = {0};
+  DWORD length = MAX_PATH;
+  const bool queried =
+      QueryFullProcessImageNameW(process, 0, image, &length) && length > 0;
+  CloseHandle(process);
+  if (!queried) return false;
+
+  const std::wstring own = platform::CurrentExecutablePath();
+  if (own.empty()) return false;
+  std::error_code ignored;
+  const std::filesystem::path client(image);
+  if (_wcsicmp(client.filename().c_str(), L"CrossDesk.exe") != 0) return false;
+  const std::filesystem::path client_directory =
+      std::filesystem::weakly_canonical(client.parent_path(), ignored);
+  const std::filesystem::path own_directory = std::filesystem::weakly_canonical(
+      std::filesystem::path(own).parent_path(), ignored);
+  return _wcsicmp(client_directory.c_str(), own_directory.c_str()) == 0;
 }
 
 std::string BuildSecureDesktopKeyboardIpcCommand(int key_code, bool is_down,
@@ -1067,6 +1094,8 @@ int CrossDeskServiceHost::InitializeRuntime() {
   secure_input_helper_started_at_tick_ = 0;
   user_desktop_input_until_tick_ = 0;
   sas_secure_desktop_until_tick_ = 0;
+  virtual_display_keepalive_until_tick_ = 0;
+  virtual_display_active_ = false;
   session_helper_process_handle_ = nullptr;
   session_helper_stop_event_ = nullptr;
   secure_input_helper_process_handle_ = nullptr;
@@ -1110,6 +1139,11 @@ void CrossDeskServiceHost::ShutdownRuntime() {
   }
   if (session_state_thread_.joinable()) session_state_thread_.join();
   StopSecureInputHelper();
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    virtual_display_active_ = false;
+    virtual_display_keepalive_until_tick_ = 0;
+  }
   StopSessionHelper();
   if (session_state_event_) {
     CloseHandle(session_state_event_);
@@ -1642,7 +1676,9 @@ bool CrossDeskServiceHost::ShouldKeepSecureInputHelperLocked(
   }
 
   return HasSecureInputUiLocked() || GetEffectiveSessionLockedLocked() ||
-         GetTickCount64() < user_desktop_input_until_tick_;
+         virtual_display_active_ ||
+         GetTickCount64() < user_desktop_input_until_tick_ ||
+         GetTickCount64() < virtual_display_keepalive_until_tick_;
 }
 
 std::string CrossDeskServiceHost::ResolveInteractiveStageLocked() const {
@@ -2246,10 +2282,14 @@ void CrossDeskServiceHost::RecordSessionEvent(DWORD event_type,
       sas_secure_desktop_until_tick_ = 0;
       sas_secure_desktop_seen_ = false;
       user_desktop_input_until_tick_ = 0;
+      virtual_display_keepalive_until_tick_ = 0;
+      virtual_display_active_ = false;
     }
     if (session_id == active_session_id_) {
       if (event_type == WTS_SESSION_LOGOFF) {
         user_desktop_input_until_tick_ = 0;
+        virtual_display_keepalive_until_tick_ = 0;
+        virtual_display_active_ = false;
       }
       // Do not let an older helper sample override a session notification.
       ResetSessionHelperReportedStateLocked("session_event", 0);
@@ -2320,6 +2360,13 @@ std::string CrossDeskServiceHost::HandleIpcCommand(const std::string& command,
   }
   if (normalized == "sas") {
     return SendSecureAttentionSequence(client_session_id);
+  }
+  if (normalized == kCrossDeskVirtualDisplayStatusCommand ||
+      normalized == kCrossDeskVirtualDisplayUnplugCommand ||
+      normalized == kCrossDeskPrivacyDisplayUnplugCommand ||
+      normalized.rfind(kCrossDeskVirtualDisplayPlugCommandPrefix, 0) == 0) {
+    return ForwardVirtualDisplayCommand(normalized, client_session_id,
+                                        client_pipe);
   }
   int key_code = 0;
   bool is_down = false;
@@ -2711,6 +2758,82 @@ std::string CrossDeskServiceHost::SendSecureDesktopTextInput(
   return QueryNamedPipeMessage(
       GetCrossDeskSecureInputHelperPipeName(target.session_id),
       BuildSecureTextInputCommand(text, target.stage, target.desktop), 1000);
+}
+
+std::string CrossDeskServiceHost::ForwardVirtualDisplayCommand(
+    const std::string& command, DWORD client_session_id, HANDLE client_pipe) {
+  if (client_session_id == 0xFFFFFFFF ||
+      client_session_id != WTSGetActiveConsoleSessionId()) {
+    return BuildErrorJson("service_session_mismatch");
+  }
+  const bool is_status = (command == kCrossDeskVirtualDisplayStatusCommand);
+  const bool is_unplug =
+      (command == kCrossDeskVirtualDisplayUnplugCommand ||
+       command == kCrossDeskPrivacyDisplayUnplugCommand);
+  const bool is_plug = !is_status && !is_unplug;
+  if (!is_status && !IsTrustedVirtualDisplayPipeClient(client_pipe)) {
+    LOG_WARN("Service rejected virtual display command '{}' from an untrusted client",
+             command);
+    return BuildErrorJson("virtual_display_client_not_allowed",
+                          ERROR_ACCESS_DENIED);
+  }
+
+  const ULONGLONG keepalive_ms = is_plug ? 120000ull : 30000ull;
+  bool helper_running = false;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (active_session_id_ == 0xFFFFFFFF) {
+      return BuildErrorJson("no_active_console_session");
+    }
+    if (active_session_id_ != client_session_id) {
+      return BuildErrorJson("service_session_mismatch");
+    }
+    const ULONGLONG now = GetTickCount64();
+    virtual_display_keepalive_until_tick_ = now + keepalive_ms;
+    fast_poll_until_ = now + kInteractiveActivityMs;
+    helper_running = secure_input_helper_running_ &&
+                     secure_input_helper_session_id_ == client_session_id;
+  }
+
+  if (!helper_running) {
+    WakeSessionState();
+    const ULONGLONG deadline = GetTickCount64() + 1500;
+    while (GetTickCount64() < deadline) {
+      if (stop_event_ != nullptr &&
+          WaitForSingleObject(stop_event_, 50) == WAIT_OBJECT_0) {
+        return BuildErrorJson("service_stopping", ERROR_SHUTDOWN_IN_PROGRESS);
+      }
+      if (stop_event_ == nullptr) Sleep(50);
+      std::lock_guard<std::mutex> lock(state_mutex_);
+      if (secure_input_helper_running_ &&
+          secure_input_helper_session_id_ == client_session_id) {
+        helper_running = true;
+        break;
+      }
+    }
+  }
+  if (!helper_running) {
+    return BuildErrorJson("secure_input_helper_not_ready", ERROR_NOT_READY);
+  }
+
+  const std::wstring helper_pipe =
+      GetCrossDeskSecureInputHelperPipeName(client_session_id);
+  const std::string response = QueryNamedPipeMessage(helper_pipe, command, 2000);
+
+  const auto json = Json::parse(response, nullptr, false);
+  if (json.is_object() && json.value("ok", false)) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (is_plug) {
+      virtual_display_active_ = true;
+      virtual_display_keepalive_until_tick_ = GetTickCount64() + 120000ull;
+    } else if (is_status) {
+      virtual_display_active_ =
+          json.value("busy", false) || json.value("owned_monitors", 0) > 0;
+    } else if (is_unplug) {
+      virtual_display_keepalive_until_tick_ = GetTickCount64() + 30000ull;
+    }
+  }
+  return response;
 }
 
 ServiceRegistrationState QueryCrossDeskServiceRegistration(

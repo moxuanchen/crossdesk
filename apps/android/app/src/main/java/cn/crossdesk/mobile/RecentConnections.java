@@ -20,6 +20,8 @@ final class RecentConnections {
     private String key(String server){return "recentList:"+server;}
     private String credential(String server,String id){return "remote-password:"+server+":"+id;}
     static final String PENDING_UNLOCK = "pending:";
+    // [custom] Prefix for UU-Remote-style lock-screen fill PIN/password entries.
+    static final String FILL_UNLOCK = "fill:";
     static String unlockKey(String server, String id) {
         return "windows-unlock-v1:" + storageKey(server, id);
     }
@@ -84,6 +86,7 @@ final class RecentConnections {
         if (item == null) return L10n.tr("保存失败，请重试");
         try {
             if (lock) {
+                /* [upstream default]
                 if (!supportsWindowsUnlock(item) || (blank && !"windows".equals(item.optString("platform"))) ||
                         !validUnlockPassword(password, blank)) return L10n.tr("无法提交 Windows 密码。");
                 String key = unlockKey(server, id);
@@ -94,6 +97,10 @@ final class RecentConnections {
                 String prefix = !blank && target.matches("CrossDesk/WindowsUnlock/viewer/[0-9a-f]{64}")
                         ? target + ":" : PENDING_UNLOCK;
                 secrets.put(key, prefix + (blank ? "B" : "P" + password));
+                */
+                // [custom] Store lock-screen password/PIN for UU-Remote-style fill unlock; empty clears it.
+                if (!supportsWindowsUnlock(item)) return L10n.tr("无法提交 Windows 密码。");
+                return saveFillPassword(server, id, password);
             } else {
                 boolean direct = id.contains(":");
                 if (direct && !password.matches("[A-Za-z0-9]{6}"))
@@ -125,6 +132,36 @@ final class RecentConnections {
         byte[] bytes = password.getBytes(StandardCharsets.UTF_8);
         java.util.Arrays.fill(bytes, (byte) 0);
         return bytes.length <= 1024;
+    }
+    // [custom] Read/write encrypted lock-screen fill password/PIN per device.
+    String savedFillPassword(String server, String id) {
+        try {
+            String raw = secrets.get(unlockKey(server, id));
+            if (raw.startsWith(FILL_UNLOCK)) return raw.substring(FILL_UNLOCK.length());
+            if (raw.startsWith(PENDING_UNLOCK)) {
+                String value = raw.substring(PENDING_UNLOCK.length());
+                return value.startsWith("P") && value.length() > 1 ? value.substring(1) : "";
+            }
+            int separator = raw.indexOf(':');
+            if (separator > 0 && raw.substring(0, separator).matches("CrossDesk/WindowsUnlock/viewer/[0-9a-f]{64}")) {
+                String value = raw.substring(separator + 1);
+                return value.startsWith("P") && value.length() > 1 ? value.substring(1) : "";
+            }
+        } catch (Exception ignored) { }
+        return "";
+    }
+    String saveFillPassword(String server, String id, String password) {
+        try {
+            if (password == null || password.isEmpty()) {
+                secrets.remove(unlockKey(server, id));
+                return "";
+            }
+            if (!validUnlockPassword(password, false)) return L10n.tr("无法提交 Windows 密码。");
+            secrets.put(unlockKey(server, id), FILL_UNLOCK + password);
+            return "";
+        } catch (Exception error) {
+            return L10n.tr("无法保存密码，请检查系统凭据库后重试。");
+        }
     }
     JSONObject find(String server,String id){return find(list(server),id);}
     boolean contains(String server,String id){return find(server,id) != null;}

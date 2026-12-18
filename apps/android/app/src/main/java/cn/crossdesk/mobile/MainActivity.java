@@ -164,6 +164,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private String pendingConnectionMessage="";
     private AlertDialog remoteUpdateDialog;
     private Dialog privacyUnlockDialog, windowsUnlockDialog;
+    // [custom] UU-Remote-style lock-screen fill unlock dialog and pending task.
+    private Dialog fillUnlockDialog;
+    private Runnable pendingFillUnlockTask;
     private TextView privacyUnlockMessage, privacyLockButton;
     private RemoteVersionCheck remoteVersionCheck;
     private String host, connectedRemote="", hostPlatform="", remoteClipboard="", pendingPassword="", page="home";
@@ -1156,7 +1159,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         pwdBg.setStroke(Math.max(1, dp(0.75f)), ui.dark ? 0x24FFFFFF : 0x16000000);
         passwordRow.setBackground(pwdBg);
         // [custom] Disable IME suggestions & allow visibility toggle so space characters in Windows lock passwords are preserved and verifiable.
-        EditText password = field(dialogUi, lock ? L10n.tr("Windows 账号密码") : L10n.tr("访问密码"),
+        EditText password = field(dialogUi, lock ? L10n.tr("Windows 锁屏密码或 PIN") : L10n.tr("访问密码"),
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         password.setBackgroundColor(Color.TRANSPARENT);
         password.setSaveEnabled(false);
@@ -1173,10 +1176,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         passwordRow.addView(eyeHolder[0], eyeLp);
         fields.addView(passwordRow, ui.size(-1, -2));
         CheckBox blank = blankAccountOption(password);
-        if (lock && "windows".equals(item.optString("platform"))) fields.addView(blank);
+        /* [upstream default] if (lock && "windows".equals(item.optString("platform"))) fields.addView(blank); */
         ui.gap(fields, 8);
-        String hint = lock ? (item.optBoolean("remember") ? L10n.tr("保存在本机，供解锁此设备上的账号时使用。")
-                : L10n.tr("下次连接时请勾选「保存密码」，才能使用锁屏密码。"))
+        String hint = lock ? L10n.tr("保存在本机，供锁屏时一键填入并回车解锁；留空保存可清除。")
                 : (id.contains(":") ? L10n.tr("访问密码必须为 6 位英文字母或数字，区分大小写。")
                 : L10n.tr("请输入 1–6 位英文字母或数字密码"));
         TextView hintView = text(hint, 13, false);
@@ -1184,7 +1186,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         fields.addView(hintView);
         final Dialog[] holder = {null};
         holder[0] = new FlDialog(ui)
-                .title(lock ? L10n.tr("修改锁屏密码") : L10n.tr("修改连接密码"))
+                .title(lock ? L10n.tr("修改锁屏密码 / PIN") : L10n.tr("修改连接密码"))
                 .view(fields)
                 .secure(true)
                 .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
@@ -1401,7 +1403,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         session=new NativeSession(this,host,port,id,secret,this);
         session.setViewOnly(viewOnly);
-        session.windowsUnlockEnabled = rememberPassword;
+        /* [upstream default] session.windowsUnlockEnabled = rememberPassword; */
+        // [custom] Disable legacy Windows Credential Provider auto-unlock; use UU-Remote-style PIN/password fill instead.
+        session.windowsUnlockEnabled = false;
         session.setUnlockForeground(foreground && resumed);
         session.expectedKey=expectedHostKey;session.savedCredential=saved;
         showProgress();
@@ -1460,6 +1464,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             public void releasePhysicalKeys(){ releaseKeys(); }
             public void toggleMicrophone(){MainActivity.this.toggleMicrophone();}
             public void togglePrivacy(){if(ready&&session!=null)session.togglePrivacy();}
+            // [custom] UU-Remote-style lock-screen PIN/password fill actions.
+            public void fillUnlock(){MainActivity.this.fillUnlock();}
+            public void editFillUnlock(){MainActivity.this.openFillUnlockDialog();}
+            public boolean hasSavedFillUnlock(){return !connectedRemote.isEmpty() && !history.savedFillPassword(serverKey(), connectedRemote).isEmpty();}
             public void key(int code){sendKeyChord(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){sendKeyChord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -2648,11 +2656,151 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             // if(foreground&&preferences.getBoolean("networkConsent",false))remoteVersionCheck.hostInfo(info);
         }
     }
+    private void cancelPendingFillUnlock() {
+        if (pendingFillUnlockTask != null) {
+            mainHandler.removeCallbacks(pendingFillUnlockTask);
+            pendingFillUnlockTask = null;
+        }
+    }
     private void dismissWindowsUnlock() {
+        cancelPendingFillUnlock();
+        if (fillUnlockDialog != null) { fillUnlockDialog.dismiss(); fillUnlockDialog = null; }
         if (windowsUnlockDialog != null) windowsUnlockDialog.dismiss();
         windowsUnlockDialog = null;
     }
+    // [custom] UU-Remote-style lock-screen fill unlock: first-time fill leaves Enter to the user; saved one-tap fill sends Enter.
+    private void fillUnlock() {
+        if (session == null || !ready || session.isViewOnly()) return;
+        String saved = connectedRemote.isEmpty() ? "" : history.savedFillPassword(serverKey(), connectedRemote);
+        if (!saved.isEmpty()) performFillUnlock(saved, true);
+        else openFillUnlockDialog();
+    }
+    private void openFillUnlockDialog() {
+        if (session == null || !ready || session.isViewOnly() || fillUnlockDialog != null || isFinishing()) return;
+        releaseKeys();
+        if (controls != null) { controls.closeKeyboard(); controls.cancelMouseInput(); }
+        if (video != null) video.releaseMouse();
+        boolean hasSaved = !connectedRemote.isEmpty() && !history.savedFillPassword(serverKey(), connectedRemote).isEmpty();
+        MobileUi dialogUi = ui.elevated();
+        LinearLayout content = column();
+        LinearLayout passwordRow = row();
+        SuperellipseDrawable pwdBg = dialogUi.background(dialogUi.block, 14);
+        pwdBg.setStroke(Math.max(1, dp(0.75f)), ui.dark ? 0x24FFFFFF : 0x16000000);
+        passwordRow.setBackground(pwdBg);
+        EditText password = field(dialogUi, L10n.tr("Windows 锁屏密码或 PIN"),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        password.setBackgroundColor(Color.TRANSPARENT);
+        password.setSaveEnabled(false);
+        password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        passwordRow.addView(password, new LinearLayout.LayoutParams(0, dp(48), 1));
+        final FrameLayout[] eyeHolder = {null};
+        eyeHolder[0] = ui.ghostIconButton("eye", L10n.tr("显示密码"), ui.secondary, 20, () -> {
+            boolean hidden = password.getTransformationMethod() != null;
+            password.setTransformationMethod(hidden ? null : PasswordTransformationMethod.getInstance());
+            password.setSelection(password.length());
+            ((MobileUi.Icon) eyeHolder[0].getChildAt(0)).setName(hidden ? "eye_off" : "eye");
+        });
+        LinearLayout.LayoutParams eyeLp = ui.size(40, 40);
+        eyeLp.rightMargin = dp(4);
+        passwordRow.addView(eyeHolder[0], eyeLp);
+        content.addView(passwordRow, ui.size(-1, -2));
+        ui.gap(content, 8);
+        CheckBox remember = styledCheckBox(L10n.tr("保存密码，下次点击「一键解锁」自动填入并回车"));
+        remember.setChecked(hasSaved);
+        content.addView(remember);
+        TextView hint = text(L10n.tr("本次填入后请自行按回车（Windows PIN 输满后会自动解锁）。密码加密保存在本机。"), 12, false);
+        hint.setTextColor(ui.secondary);
+        content.addView(hint);
+        final Dialog[] holder = {null};
+        if (hasSaved) {
+            ui.gap(content, 8);
+            TextView clearBtn = ui.action(L10n.tr("清除已保存密码"), ui.destructive, () -> {
+                history.saveFillPassword(serverKey(), connectedRemote, "");
+                if (controls != null) controls.refreshUnlockPill();
+                if (holder[0] != null) holder[0].dismiss();
+                toast(L10n.tr("已清除保存的锁屏密码"));
+            });
+            FlPressEffect.attachInk(clearBtn, Color.TRANSPARENT, dp(14), false, ui.dark);
+            content.addView(clearBtn);
+        }
+        holder[0] = new FlDialog(ui)
+                .title(L10n.tr("填入锁屏密码 / PIN"))
+                .view(content)
+                .secure(true)
+                .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
+                .action(L10n.tr("填入"), FlDialog.ButtonTone.PRIMARY, false, () -> {
+                    String value = password.getText().toString();
+                    if (!RecentConnections.validUnlockPassword(value, false)) {
+                        showToast(L10n.tr("请输入有效锁屏密码或 PIN"), FlToastHost.Tone.ERROR);
+                        return;
+                    }
+                    if (remember.isChecked() && !connectedRemote.isEmpty()) {
+                        String saveError = history.saveFillPassword(serverKey(), connectedRemote, value);
+                        if (!saveError.isEmpty()) {
+                            showToast(saveError, FlToastHost.Tone.ERROR);
+                            return;
+                        }
+                        if (controls != null) controls.refreshUnlockPill();
+                    }
+                    if (holder[0] != null) holder[0].dismiss();
+                    performFillUnlock(value, false);
+                }).show();
+        fillUnlockDialog = holder[0];
+        holder[0].setOnDismissListener(d -> {
+            password.setText("");
+            if (fillUnlockDialog == holder[0]) fillUnlockDialog = null;
+            syncKeyboardCapture();
+        });
+    }
+    private void performFillUnlock(String secret, boolean pressEnter) {
+        if (session == null || !ready || session.isViewOnly() || secret.isEmpty()) return;
+        cancelPendingFillUnlock();
+        final NativeSession targetSession = session;
+        Runnable doFill = () -> {
+            pendingFillUnlockTask = null;
+            if (targetSession != session || targetSession.isClosed() || targetSession.isViewOnly()) return;
+            if (!targetSession.textEdit(0, secret)) {
+                showToast(L10n.tr("无法填入锁屏密码，请检查连接状态"), FlToastHost.Tone.ERROR);
+                return;
+            }
+            if (pressEnter) {
+                Runnable enterTask = () -> {
+                    pendingFillUnlockTask = null;
+                    if (targetSession != session || targetSession.isClosed() || targetSession.isViewOnly()
+                            || targetSession.isRemoteDesktopUnlocked()) return;
+                    targetSession.chord(0x0D, new int[0], true);
+                };
+                pendingFillUnlockTask = enterTask;
+                mainHandler.postDelayed(enterTask, 250);
+            }
+        };
+        if (targetSession.isRemoteLockWallpaper()) {
+            targetSession.chord(0x20, new int[0], true);
+            final long deadline = android.os.SystemClock.elapsedRealtime() + 700;
+            Runnable waitPrompt = new Runnable() {
+                @Override public void run() {
+                    if (targetSession != session || targetSession.isClosed() || targetSession.isViewOnly()) {
+                        pendingFillUnlockTask = null;
+                        return;
+                    }
+                    if (!targetSession.isRemoteLockWallpaper() || android.os.SystemClock.elapsedRealtime() >= deadline) {
+                        pendingFillUnlockTask = doFill;
+                        mainHandler.postDelayed(doFill, 250);
+                    } else {
+                        pendingFillUnlockTask = this;
+                        mainHandler.postDelayed(this, 100);
+                    }
+                }
+            };
+            pendingFillUnlockTask = waitPrompt;
+            mainHandler.postDelayed(waitPrompt, 150);
+        } else {
+            doFill.run();
+        }
+        toast(pressEnter ? L10n.tr("正在自动填入并解锁…") : L10n.tr("已填入密码，请按回车或等待解锁"));
+    }
     @Override public void windowsUnlockChanged() {
+        /* [upstream default]
         NativeSession current = session;
         if (current == null || !current.hasWindowsUnlockOffer()) { dismissWindowsUnlock(); return; }
         if (windowsUnlockDialog != null || !ready || !foreground || !resumed || pictureInPictureUi ||
@@ -2728,6 +2876,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if (windowsUnlockDialog == holder[0]) windowsUnlockDialog = null;
             syncKeyboardCapture();
         });
+        */
     }
 
     private void dismissPrivacyUnlockDialog() {
@@ -2763,7 +2912,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (controls != null) controls.refreshSessionControls();
     }
     @Override public void privacyChanged() {
-        if (controls != null && session != null) controls.privacyScreen(session.privacyScreen);
+        if (controls != null && session != null) {
+            controls.privacyScreen(session.privacyScreen);
+            controls.refreshUnlockPill();
+        }
         if (!ready || session == null || !session.privacyScreen.unlockNotice) {
             dismissPrivacyUnlockDialog(); return;
         }

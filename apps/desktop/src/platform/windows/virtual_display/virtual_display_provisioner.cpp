@@ -15,6 +15,7 @@
 #include "display_presence.h"
 #include "named_pipe_deadline.h"
 #include "rd_log.h"
+#include "service_host.h"
 #include "session_helper_shared.h"
 #include "usbmmidd_virtual_display.h"
 
@@ -25,6 +26,7 @@ namespace {
 using Json = nlohmann::json;
 
 constexpr DWORD kHelperStatusTimeoutMs = 500;
+constexpr DWORD kServiceStatusTimeoutMs = 2500;
 constexpr DWORD kHelperCommandTimeoutMs = 2000;
 constexpr DWORD kHelperPollIntervalMs = 250;
 constexpr DWORD kPlugTimeoutMs = 20 * 1000;
@@ -77,11 +79,12 @@ bool QueryHelper(const std::wstring& pipe, const std::string& command,
   return true;
 }
 
-HelperVirtualDisplayStatus QueryHelperStatus(const std::wstring& pipe) {
+HelperVirtualDisplayStatus QueryHelperStatus(
+    const std::wstring& pipe, DWORD timeout_ms = kHelperStatusTimeoutMs) {
   HelperVirtualDisplayStatus status;
   Json json;
   if (!QueryHelper(pipe, kCrossDeskVirtualDisplayStatusCommand,
-                   kHelperStatusTimeoutMs, &json, &status.error)) {
+                   timeout_ms, &json, &status.error)) {
     return status;
   }
   status.ok = true;
@@ -103,6 +106,11 @@ bool WaitForHelperJob(const std::wstring& pipe, DWORD timeout_ms,
   while (true) {
     *final_status = QueryHelperStatus(pipe);
     if (!final_status->ok) {
+      if (final_status->error == "secure_input_helper_not_ready" &&
+          !cancelled() && GetTickCount64() < deadline) {
+        Sleep(kHelperPollIntervalMs);
+        continue;
+      }
       *error = final_status->error;
       return false;
     }
@@ -144,16 +152,30 @@ bool VirtualDisplayProvisioner::AcquireViaHelper(VirtualDisplayMode mode,
                                                  std::string* error,
                                                  bool* helper_reachable, bool for_privacy) {
   *helper_reachable = false;
-  const std::wstring pipe = OwnSessionHelperPipeName();
-  if (pipe.empty()) {
-    *error = "session_id_unavailable";
-    return false;
+  helper_pipe_.clear();
+  // [custom] Prefer CrossDeskService (which forwards to the Session-1 SYSTEM
+  // helper) so unelevated asInvoker GUI hosts can provision usbmmidd displays.
+  std::wstring pipe = kCrossDeskServicePipeName;
+  HelperVirtualDisplayStatus status =
+      QueryHelperStatus(pipe, kServiceStatusTimeoutMs);
+  if (!status.ok && status.error == "secure_input_helper_not_ready" && !Cancelled()) {
+    Sleep(kHelperPollIntervalMs);
+    status = QueryHelperStatus(pipe, kServiceStatusTimeoutMs);
   }
-  HelperVirtualDisplayStatus status = QueryHelperStatus(pipe);
   if (!status.ok) {
-    *error = status.error;
-    return false;
+    const std::wstring fallback_pipe = OwnSessionHelperPipeName();
+    if (fallback_pipe.empty()) {
+      *error = status.error.empty() ? "session_id_unavailable" : status.error;
+      return false;
+    }
+    pipe = fallback_pipe;
+    status = QueryHelperStatus(pipe);
+    if (!status.ok) {
+      *error = status.error;
+      return false;
+    }
   }
+  helper_pipe_ = pipe;
   *helper_reachable = true;
   if (!status.package_available) {
     *error = "usbmmidd_package_missing";
@@ -274,7 +296,8 @@ void VirtualDisplayProvisioner::Release() {
   std::string error;
   bool ok = false;
   if (release_helper) {
-    const std::wstring pipe = OwnSessionHelperPipeName();
+    const std::wstring pipe =
+        !helper_pipe_.empty() ? helper_pipe_ : OwnSessionHelperPipeName();
     Json json;
     HelperVirtualDisplayStatus status;
     const char* command = privacy_helper_ ? kCrossDeskPrivacyDisplayUnplugCommand

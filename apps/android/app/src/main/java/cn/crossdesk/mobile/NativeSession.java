@@ -81,6 +81,13 @@ final class NativeSession implements AutoCloseable {
     boolean unlockAllowsBlank;
     private final Runnable unlockTimeout = () -> finishWindowsUnlock("expired");
     private volatile boolean unlockForeground;
+    // [custom] Live Windows interactive stage from service_status for UU-Remote-style fill unlock.
+    private volatile String interactiveStage = "";
+    boolean isRemoteLocked() {
+        return "lock-screen".equals(interactiveStage) || "credential-ui".equals(interactiveStage);
+    }
+    boolean isRemoteLockWallpaper() { return "lock-screen".equals(interactiveStage); }
+    boolean isRemoteDesktopUnlocked() { return "user-desktop".equals(interactiveStage); }
 
     private final int port;
     private long handle;
@@ -596,7 +603,9 @@ final class NativeSession implements AutoCloseable {
                             listener.privacyChanged();
                         } else if(event.optInt("type",-1)==5){
                             JSONObject service=event.optJSONObject("service_status");
-                            privacyScreen.setInteractiveStage(service==null?"":service.optString("interactive_stage",""));
+                            String stage = service==null?"":service.optString("interactive_stage","");
+                            interactiveStage = stage;
+                            privacyScreen.setInteractiveStage(stage);
                             listener.privacyChanged();
                         }
                         listener.data(event);

@@ -61,6 +61,8 @@ class VirtualDisplayProvisioner {
   // Monitors plugged by this process (helper-plugged ones are tracked there).
   int plugged_locally_ = 0;
   UsbmmiddPlug local_plug_;
+  // [custom] Remember which helper pipe (CrossDeskService or session_helper) owns the plug.
+  std::wstring helper_pipe_;
 };
 
 }  // namespace crossdesk
