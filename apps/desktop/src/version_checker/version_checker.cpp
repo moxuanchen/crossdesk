@@ -56,12 +56,16 @@ UpdateCheckResult ParseManifest(const std::string& body) {
                                                  false
 #endif
       );
+#if !defined(__linux__) || !CROSSDESK_PORTABLE
+      const auto download_url =
+          updater::DownloadUrl(body, platform, info->version);
+#endif
 #if !defined(__linux__)
-      info->download_url = updater::DownloadUrl(manifest.dump(), platform, info->version);
+      info->download_url = download_url;
 #endif
 #if !CROSSDESK_PORTABLE
-      if (updater::DownloadUrl(manifest.dump(), platform, info->version) != updater::kReleasesPageUrl)
-        info->update_envelope = updater::SignedDownload(manifest.dump(), platform);
+      if (download_url != updater::kReleasesPageUrl)
+        info->update_envelope = updater::SignedDownload(body, platform);
 #endif
 #endif
       LOG_INFO("Fetched version.json: latest_version={}, releaseDate={}, patch={}",

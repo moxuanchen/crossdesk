@@ -37,17 +37,10 @@ class LocalizedString {
 
 inline const std::vector<LanguageOption>& GetSupportedLanguages() {
 #if defined(_WIN32)
-  // [custom] Windows only keeps Simplified Chinese and English.
-  // [upstream default]
-  // static const std::vector<LanguageOption> kSupportedLanguages = {
-  //     {"zh-CN", "简体中文"}, {"en-US", "English"}, {"ru-RU", "Русский"},
-  //     {"zh-Hant", "繁體中文"}, {"ja", "日本語"}, {"ko", "한국어"},
-  //     {"de", "Deutsch"}, {"fr", "Français"}, {"es", "Español"},
-  //     {"pt-BR", "Português (Brasil)"}, {"tr", "Türkçe"}, {"he", "עברית"}};
+  // Windows only keeps Simplified Chinese and English.
   static const std::vector<LanguageOption> kSupportedLanguages = {
       {"zh-CN", "简体中文"}, {"en-US", "English"}};
 #else
-  // [upstream default]
   static const std::vector<LanguageOption> kSupportedLanguages = {
       {"zh-CN", "简体中文"}, {"en-US", "English"}, {"ru-RU", "Русский"},
       {"zh-Hant", "繁體中文"}, {"ja", "日本語"}, {"ko", "한국어"},
@@ -62,15 +55,11 @@ namespace detail {
 inline int ClampLanguageIndex(int language_index) {
   if (language_index == kSystemLanguage) return SystemLanguage();
 #if defined(_WIN32)
-  // [custom] Windows maps legacy Traditional Chinese (3) to Simplified Chinese (0)
+  // Windows maps legacy Traditional Chinese (3) to Simplified Chinese (0)
   // and all other non-Simplified-Chinese values to English (1).
-  // [upstream default]
-  // return language_index >= 0 && language_index < kSystemLanguage
-  //            ? language_index : kEnglishLanguage;
   if (language_index == 0 || language_index == 3) return 0;
   return kEnglishLanguage;
 #else
-  // [upstream default]
   return language_index >= 0 && language_index < kSystemLanguage
              ? language_index : kEnglishLanguage;
 #endif

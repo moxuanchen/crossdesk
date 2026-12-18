@@ -29,10 +29,6 @@ constexpr bool IsPrivacyScreenModeSupported(PrivacyScreenMode mode) {
 #endif
 }
 
-// [upstream default]
-// inline constexpr auto kDefaultPrivacyScreenMode =
-//     IsPrivacyScreenModeSupported(kPrivacyScreenModes[0])
-//         ? kPrivacyScreenModes[0] : PrivacyScreenMode::display_off;
 inline constexpr auto kDefaultPrivacyScreenMode = PrivacyScreenMode::display_off;
 #endif
 

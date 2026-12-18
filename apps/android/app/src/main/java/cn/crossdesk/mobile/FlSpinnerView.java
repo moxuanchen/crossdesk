@@ -32,15 +32,6 @@ final class FlSpinnerView extends View {
         applyColor();
     }
 
-    void setColor(int color) {
-        if (this.color != color) {
-            this.color = color;
-            shader = null;
-            applyColor();
-            invalidate();
-        }
-    }
-
     private void applyColor() {
         trackPaint.setColor(Color.argb(31, Color.red(color), Color.green(color), Color.blue(color)));
     }

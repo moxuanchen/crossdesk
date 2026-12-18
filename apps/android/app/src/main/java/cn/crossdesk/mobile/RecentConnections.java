@@ -86,19 +86,7 @@ final class RecentConnections {
         if (item == null) return L10n.tr("保存失败，请重试");
         try {
             if (lock) {
-                /* [upstream default]
-                if (!supportsWindowsUnlock(item) || (blank && !"windows".equals(item.optString("platform"))) ||
-                        !validUnlockPassword(password, blank)) return L10n.tr("无法提交 Windows 密码。");
-                String key = unlockKey(server, id);
-                String previous = secrets.get(key);
-                int separator = previous.indexOf(':');
-                String target = separator < 0 ? "" : previous.substring(0, separator);
-                // Only reuse an existing account binding. A blank choice always needs confirmation.
-                String prefix = !blank && target.matches("CrossDesk/WindowsUnlock/viewer/[0-9a-f]{64}")
-                        ? target + ":" : PENDING_UNLOCK;
-                secrets.put(key, prefix + (blank ? "B" : "P" + password));
-                */
-                // [custom] Store lock-screen password/PIN for UU-Remote-style fill unlock; empty clears it.
+                // Store lock-screen password/PIN for fill unlock; empty clears it.
                 if (!supportsWindowsUnlock(item)) return L10n.tr("无法提交 Windows 密码。");
                 return saveFillPassword(server, id, password);
             } else {

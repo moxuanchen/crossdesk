@@ -1,6 +1,5 @@
 package cn.crossdesk.mobile;
 
-import android.os.Build;
 import android.view.InputDevice;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
@@ -230,12 +229,7 @@ final class RemotePhysicalKeyboard {
                 || (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0) return false;
         // A compatibility layer can preserve KEY_ESC even if it loses the device ID.
         if (event.getScanCode() == SCAN_ESC) return true;
-        /* [upstream default]
-        // The Honor GT2 Pro smart keyboard reports Esc as Linux KEY_BACK on this tablet.
-        if (event.getScanCode() != SCAN_BACK || !"CHG-W60".equals(Build.MODEL)
-                || (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) return false;
-        */
-        // [custom] Generalize Esc-as-KEY_BACK handling to all physical alphabetic keyboards, not only CHG-W60.
+        // Generalize Esc-as-KEY_BACK handling to all physical alphabetic keyboards.
         if (event.getScanCode() != SCAN_BACK || (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) return false;
         InputDevice device = event.getDevice();
         return device != null && !device.isVirtual()

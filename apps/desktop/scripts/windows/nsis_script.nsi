@@ -69,23 +69,6 @@ Var InstallFailureCode
 Var PurgeCheckbox
 Var PurgeLocalData
 
-; NSIS matches the UI language before .onInit. The primary language alone
-; cannot distinguish Hong Kong and Macao from other Chinese variants.
-; [upstream default]
-; !macro SelectChineseVariant
-;     ${If} $LANGUAGE = ${LANG_SIMPCHINESE}
-;     ${OrIf} $LANGUAGE = ${LANG_TRADCHINESE}
-;         System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
-;         ${If} $0 = 0x0c04 ; zh-HK
-;         ${OrIf} $0 = 0x1404 ; zh-MO
-;         ${OrIf} $0 = ${LANG_TRADCHINESE}
-;             StrCpy $LANGUAGE ${LANG_TRADCHINESE}
-;         ${Else}
-;             StrCpy $LANGUAGE ${LANG_SIMPCHINESE}
-;         ${EndIf}
-;     ${EndIf}
-; !macroend
-; [custom] Windows installer only keeps Simplified Chinese and English.
 ; Map all Chinese UI locales (PRIMARYLANGID == LANG_CHINESE = 0x04) to Simplified Chinese,
 ; and all other locales to English.
 !macro SelectChineseVariant

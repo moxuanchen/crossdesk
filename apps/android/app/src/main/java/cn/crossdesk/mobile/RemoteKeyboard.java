@@ -90,7 +90,6 @@ final class RemoteKeyboard extends LinearLayout {
     }
     private void feedback(View view){view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);}
     boolean isOpen(){return opened;}
-    boolean isComputer(){return computer;}
     void setPlatform(String value) {
         String platform = RemoteShortcuts.platform(value);
         if (hostPlatform.equals(platform)) return;

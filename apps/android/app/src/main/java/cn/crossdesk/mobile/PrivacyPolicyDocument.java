@@ -21,7 +21,9 @@ final class PrivacyPolicyDocument {
                 !chinese&&end>=0?value.substring(end+"## English".length()).trim():value;
     }
     private static String load(Context context){
-        try{return LicenseCatalog.read(context,"PRIVACY.md");}catch(IOException error){return null;}
+        try(var input=context.getAssets().open("PRIVACY.md");var output=new java.io.ByteArrayOutputStream()){
+            byte[] buffer=new byte[8192];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);return output.toString("UTF-8");
+        }catch(IOException error){return null;}
     }
     ScrollView view(MobileUi ui){
         ScrollView scroll=new ScrollView(ui.context);scroll.setId(R.id.page_scroll);scroll.setOverScrollMode(android.view.View.OVER_SCROLL_NEVER);

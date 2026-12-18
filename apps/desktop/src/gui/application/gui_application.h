@@ -37,8 +37,6 @@ public:
   explicit GuiApplication(std::unique_ptr<ConfigCenter> config = nullptr);
   ~GuiApplication();
 
-  // [upstream default] int Run(bool login_launch = false);
-  // [custom] Optional flag to complete elevated autostart enable on launch.
   int Run(bool login_launch = false, bool apply_autostart_on_launch = false);
 #ifdef _WIN32
   int RunUnattended(void* stop_event, UnattendedPower& power);
@@ -103,9 +101,6 @@ private:
 #endif
   void PollUpdateCheck();
   bool SessionWorkPending();
-#if CROSSDESK_HAS_UPDATER
-  bool IdleForUpdate();
-#endif
   std::string DiagnosticReport(bool failure) const;
   void ExportDiagnosticLogs();
   void PollDiagnosticExport();

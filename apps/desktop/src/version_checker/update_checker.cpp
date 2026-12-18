@@ -1,6 +1,5 @@
 #include "update_checker.h"
 
-#include <algorithm>
 #include <utility>
 
 #include "rd_log.h"
@@ -14,6 +13,7 @@ UpdateChecker::UpdateChecker(std::string current_version, Fetch fetch)
 UpdateChecker::~UpdateChecker() { Stop(); }
 
 bool UpdateChecker::RequestCheck(TimePoint now) {
+  (void)now;
   if (stopped_ || pending_.valid()) {
     return false;
   }
@@ -23,18 +23,17 @@ bool UpdateChecker::RequestCheck(TimePoint now) {
     return true;
   } catch (const std::exception& error) {
     LOG_WARN("Could not start update check: {}", error.what());
-    ScheduleRetry(now);
+    MarkFailed();
     return false;
   }
 }
 
 bool UpdateChecker::Poll(TimePoint now) {
+  (void)now;
   if (stopped_) {
     return false;
   }
   if (!pending_.valid()) {
-    // [custom] Manual-only update checks: do not auto-start checks on schedule.
-    (void)now;
     return false;
   }
   if (pending_.wait_for(0ms) != std::future_status::ready) {
@@ -50,7 +49,7 @@ bool UpdateChecker::Poll(TimePoint now) {
     LOG_WARN("Update check failed with an unknown error");
   }
   if (const auto* error = std::get_if<UpdateCheckError>(&result)) {
-    ScheduleRetry(now, *error);
+    MarkFailed(*error);
     return true;
   }
   auto& info = std::get<VersionInfo>(result);
@@ -60,7 +59,7 @@ bool UpdateChecker::Poll(TimePoint now) {
   if (!IsValidAppVersion(current_version_) || !IsValidAppVersion(info.version)) {
     LOG_WARN("Cannot compare invalid application versions: current={}, latest={}",
              current_version_, info.version);
-    ScheduleRetry(now);
+    MarkFailed();
     return true;
   }
   latest_ = std::move(info);
@@ -68,15 +67,10 @@ bool UpdateChecker::Poll(TimePoint now) {
       IsNewerVersionWithMetadata(current_version_, latest_->version,
                                  latest_->release_date, latest_->patch);
   status_ = update_available_ ? Status::Available : Status::UpToDate;
-  failures_ = 0;
-  next_check_ = TimePoint::max();
   return true;
 }
 
-void UpdateChecker::ScheduleRetry(TimePoint now, UpdateCheckError error) {
-  (void)now;
-  next_check_ = TimePoint::max();
-  failures_ = std::min(failures_ + 1, 3u);
+void UpdateChecker::MarkFailed(UpdateCheckError error) {
   status_ = error == UpdateCheckError::CertificateVerification
                 ? Status::CertificateError : Status::Failed;
 }

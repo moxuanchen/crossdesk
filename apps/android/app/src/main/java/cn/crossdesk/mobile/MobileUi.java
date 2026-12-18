@@ -40,7 +40,7 @@ final class MobileUi {
 
     // Legacy compatibility aliases mapped onto FlClash tokens
     final int background, surface, input, ink, secondary, mutedIcon, line, blue, red, green;
-    final int primaryFill, control, selection, accentSurface, warning, warningSurface, errorSurface, successSurface;
+    final int primaryFill, control, selection, warning, warningSurface, errorSurface, successSurface;
 
     MobileUi(Context context) {
         this(context, false);
@@ -90,7 +90,6 @@ final class MobileUi {
             onWarningContainer = 0xFFFFDCBE;
             errorSurface = 0xFF93000A;
             onErrorContainer = 0xFFFFDAD6;
-            accentSurface = 0xFF1D3557;
             alertScrim = 0x7A000000;     // 48%
         } else {
             page = 0xFFEFEFF2;
@@ -116,7 +115,6 @@ final class MobileUi {
             onWarningContainer = 0xFF693C00;
             errorSurface = 0xFFFFDAD6;
             onErrorContainer = 0xFF93000A;
-            accentSurface = 0xFFD6E8FF;
             alertScrim = 0x33000000;     // 20%
         }
         modalScrim = 0x52000000;         // 32%
@@ -182,20 +180,6 @@ final class MobileUi {
         return wrapper;
     }
 
-    /** Floating surface (menus, popups) with FlClash floatingOf / Liquid Glass fill and e2 shadow. */
-    FrameLayout floatingCard(View content, int radiusDp) {
-        int r = dp(radiusDp);
-        content.setBackground(glassSurface(floating, radiusDp, 0, false));
-        SuperellipseDrawable.clipView(content, r);
-        FrameLayout wrapper = new FrameLayout(context);
-        wrapper.setClipChildren(false);
-        wrapper.setClipToPadding(false);
-        wrapper.setBackground(new SuperellipseDrawable.Shadow(
-                r, SuperellipseDrawable.Shadow.Level.E2, dark, density));
-        wrapper.addView(content, new FrameLayout.LayoutParams(-1, -2));
-        return wrapper;
-    }
-
     LinearLayout column() {
         LinearLayout v = new LinearLayout(context);
         v.setOrientation(LinearLayout.VERTICAL);
@@ -233,24 +217,7 @@ final class MobileUi {
     }
 
     TextView pageTitle(String title) {
-        TextView v = text(title, 20, true);
-        v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        return v;
-    }
-
-    TextView listHeader(String title) {
-        TextView v = text(title, 13, true);
-        v.setTextColor(secondary);
-        v.setPadding(dp(16), dp(14), dp(16), dp(6));
-        return v;
-    }
-
-    TextView listFooter(String caption) {
-        TextView v = text(caption, 12, false);
-        v.setTextColor(secondary);
-        v.setPadding(dp(16), dp(6), dp(16), dp(4));
-        v.setLineSpacing(dp(3), 1f);
-        return v;
+        return text(title, 20, true);
     }
 
     /** FlClash DashboardChip: compact full pill with optional 6dp status dot and tabular numerals. */

@@ -44,16 +44,13 @@ class UpdateChecker {
   const std::optional<VersionInfo>& latest() const { return latest_; }
 
  private:
-  void ScheduleRetry(TimePoint now, UpdateCheckError error = UpdateCheckError::Failed);
+  void MarkFailed(UpdateCheckError error = UpdateCheckError::Failed);
 
   std::string current_version_;
   Fetch fetch_;
   std::future<UpdateCheckResult> pending_;
   std::optional<VersionInfo> latest_;
-  // [custom] Default to manual-only checks (no automatic startup or background polling).
-  TimePoint next_check_ = TimePoint::max();
   Status status_ = Status::Idle;
-  unsigned int failures_ = 0;
   bool update_available_ = false;
   bool stopped_ = false;
 };

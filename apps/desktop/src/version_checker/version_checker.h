@@ -14,7 +14,6 @@
 
 namespace crossdesk {
 
-// [upstream default] inline constexpr char kUpdateServerHost[] = "version.crossdesk.cn";
 inline constexpr char kUpdateServerHost[] = "github.com";
 // [custom] Custom GitHub Releases latest version manifest URL.
 inline constexpr char kUpdateManifestUrl[] =

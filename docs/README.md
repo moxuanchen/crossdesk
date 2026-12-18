@@ -23,5 +23,5 @@
 
 ## 说明
 
-- 本仓库所有定制裁剪均采用「保留上游代码 + 注释裁剪 + 默认配置调整」的方式维护；如需查看 Android 客户端更细粒度的原生手势与硬件解码说明，也可参考 [apps/android/README.md](../apps/android/README.md)（该文件同时随 Android 构建打包进应用内「关于」页面）。
+- 本仓库所有定制裁剪以直接精简多余代码 + 默认配置开关化的方式维护；如需查看 Android 客户端更细粒度的原生手势与硬件解码说明，也可参考 [apps/android/README.md](../apps/android/README.md)（该文件同时随 Android 构建打包进应用内「关于」页面）。
 - 仓库源码基于 [kunkundi/crossdesk](https://github.com/kunkundi/crossdesk)（当前基础版本 `1.7.11`），遵循 [GNU GPL v3](../LICENSE)。

@@ -12,7 +12,6 @@ import javax.net.ssl.HttpsURLConnection;
 /** One check per desktop session. State and completion callbacks run on main. */
 final class RemoteVersionCheck {
     static final String NOTICE = "被控端版本过低，请升级到最新版本。";
-    // [upstream default] static final String RELEASE_URL = "https://version.crossdesk.cn/version.json";
     static final String RELEASE_URL =
             "https://github.com/moxuanchen/crossdesk/releases/latest/download/version.json";
     private static final int MAX_HTTPS_REDIRECTS = 6;

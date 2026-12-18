@@ -463,36 +463,6 @@ export component ImGuiCheckBox inherits FlatSurface {
     }
 }
 
-export component MiniToggleSwitch inherits Rectangle {
-    in-out property <bool> checked;
-    in property <bool> enabled: true;
-    in property <bool> interactive: true;
-    callback toggled(bool);
-
-    width: 34px;
-    height: 20px;
-    background: !root.enabled ? UiTheme.inset
-              : root.checked ? UiTheme.primary : UiTheme.inset;
-    opacity: root.enabled ? 1.0 : 0.45;
-    border-radius: self.height / 2;
-    animate background { duration: 220ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
-    Rectangle {
-        x: root.checked ? parent.width - self.width - 3px : 3px;
-        y: 3px;
-        width: 14px;
-        height: 14px;
-        border-radius: 7px;
-        background: root.checked ? white : UiTheme.pick(#7c7f88, #a3a7b0);
-        animate x { duration: 240ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
-        animate background { duration: 200ms; }
-    }
-    if root.interactive: TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.checked = !root.checked; root.toggled(root.checked); }
-    }
-}
-
 export component CompactButton inherits FlatSurface {
     in property <string> text;
     in property <length> text-size: ImGuiFontStyle.body;

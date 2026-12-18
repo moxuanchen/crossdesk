@@ -64,7 +64,7 @@
 
 ### 7. Windows 主界面为什么没有「远程桌面」输入框和「最近连接」？
 
-本仓库定位为 **Windows 纯被控端 + Android 纯主控端**，为了保持桌面端简洁、防止误操作，已在 `apps/desktop/src/gui/ui/main_window.slint` 中将远程主控卡片、最近连接、DeskHub、公告、反馈与赞助商广告注释隐藏，但未删除逻辑代码。如需恢复，搜索该文件中的 `[custom]` 注释块还原并重新构建即可。
+本仓库定位为 **Windows 纯被控端 + Android 纯主控端**，为了保持桌面端简洁、防止误操作，已在 `apps/desktop/src/gui/ui/main_window.slint` 中移除了远程主控卡片、最近连接、DeskHub、公告、反馈与赞助商广告等 UI 板块。如需找回上游界面，可从 Git 历史或上游仓库对照恢复。
 
 ### 8. 如何检查并升级到新版本？会新增多余安装包吗？
 

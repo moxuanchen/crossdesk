@@ -46,26 +46,10 @@ final class SuperellipseDrawable extends Drawable {
         this.bl = bl;
     }
 
-    void setFillColor(int color) {
-        if (fillPaint.getColor() != color) {
-            fillPaint.setColor(color);
-            invalidateSelf();
-        }
-    }
-
     void setStroke(float widthPx, int color) {
         strokeWidth = Math.max(0f, widthPx);
         strokePaint.setStrokeWidth(strokeWidth);
         strokePaint.setColor(color);
-        rebuildPath();
-        invalidateSelf();
-    }
-
-    void setRadii(float tl, float tr, float br, float bl) {
-        this.tl = tl;
-        this.tr = tr;
-        this.br = br;
-        this.bl = bl;
         rebuildPath();
         invalidateSelf();
     }

@@ -26,8 +26,6 @@ public:
   Render(const Render &) = delete;
   Render &operator=(const Render &) = delete;
 
-  // [upstream default] int Run(bool login_launch = false);
-  // [custom] Optional flag to complete elevated autostart enable on launch.
   int Run(bool login_launch = false, bool apply_autostart_on_launch = false);
 #ifdef _WIN32
   int RunUnattended(void* stop_event, UnattendedPower& power);

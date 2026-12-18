@@ -1812,8 +1812,6 @@ GuiApplication::~GuiApplication() {
 #endif
 }
 
-// [upstream default] int GuiApplication::Run(bool login_launch) {
-// [custom] Accept optional flag to complete elevated autostart enable on launch.
 int GuiApplication::Run(bool login_launch, bool apply_autostart_on_launch) {
   (void)apply_autostart_on_launch;
 #ifndef __OHOS__
@@ -2268,10 +2266,6 @@ void GuiApplication::InitializeUi() {
     LOG_WARN("Could not install the window keyboard message hook");
   }
 #endif
-  // [custom] Disable first-launch official release welcome / sponsor modal.
-  // const auto last_presented = config_center_->GetLastPresentedRelease();
-  // ui_->main->set_release_welcome_pending(
-  //     last_presented.empty() || IsNewerVersion(last_presented, CROSSDESK_VERSION));
   ui_->main->set_release_welcome_pending(false);
 #if defined(__APPLE__)
   SetMacStreamImmersiveFullscreen(config_center_->IsMacosImmersiveFullscreenEnabled());
@@ -2521,8 +2515,7 @@ void GuiApplication::ResetSettingsUi(bool gallery_window) {
   }
 #endif
   auto& main = ui_->Window(gallery_window);
-  // [upstream default] main->set_language_index(language_button_value_);
-  // [custom] Map stored ConfigCenter::LANGUAGE (including kSystemLanguage) to dropdown index.
+  // Map stored ConfigCenter::LANGUAGE (including kSystemLanguage) to dropdown index.
   main->set_language_index(
       ui_localization::LanguageOptionIndex(language_button_value_));
   main->set_theme_index(static_cast<int>(config_center_->GetThemePreference()));
@@ -3251,35 +3244,13 @@ void GuiApplication::BindMainCallbacks(bool gallery_window) {
     StartVbCableSetupLocked();
 #endif
   });
-  main->on_open_feedback_github([this, main] {
-    // [custom] Upstream GitHub feedback link disabled.
-    // if (!OpenUrl("https://github.com/kunkundi/crossdesk/issues/new/choose")) {
-    //   main->set_feedback_succeeded(false);
-    //   main->set_feedback_status(UiText(localization::Literal(
-    //       "无法打开浏览器，请访问 GitHub 项目页面。", localization_language_index_)));
-    // }
-    (void)this;
-    (void)main;
-  });
+  main->on_open_feedback_github([] {});
   main->on_copy_diagnostics([this](bool failure) {
     const auto text = DiagnosticReport(failure);
     if (text.empty()) return false;
     return SDL_SetClipboardText(text.c_str());
   });
   main->on_export_diagnostic_logs([this] { ExportDiagnosticLogs(); });
-  main->on_open_afdian_sponsor([this] {
-    // [custom] Official sponsorship links disabled.
-    // OpenUrl("https://afdian.com/a/kunkundi");
-    (void)this;
-  });
-  main->on_open_github_sponsor([this] {
-    // OpenUrl("https://github.com/sponsors/kunkundi");
-    (void)this;
-  });
-  main->on_open_kofi_sponsor([this] {
-    // OpenUrl("https://ko-fi.com/kunkundi");
-    (void)this;
-  });
   main->on_dismiss_release_welcome([this] {
     ui_->main->set_release_welcome_open(false);
     // Retry if the initial write failed while the dialog was on screen.
@@ -4386,18 +4357,6 @@ void GuiApplication::Tick() {
   SyncGallery();
   SyncConnectionDialog();
   SyncPlatformDialogs();
-  // [custom] Disable official release welcome / sponsor popup.
-  // if (ui_->main->get_release_welcome_pending() &&
-  //     ui_->main->window().is_visible() &&
-  //     !ui_->main->window().is_minimized() &&
-  //     ui_->main->get_can_show_release_welcome() &&
-  //     !ui_->file_dialog_open && !HasActiveSession()) {
-  //   ui_->main->set_release_welcome_open(true);
-  //   ui_->main->set_release_welcome_pending(false);
-  //   if (config_center_->SetLastPresentedRelease(CROSSDESK_VERSION) != 0) {
-  //     LOG_WARN("Could not persist the displayed release version");
-  //   }
-  // }
   SyncStreamWindows();
   SyncSessionVideoStats();
   UpdateVideoFrameScheduler();
@@ -4423,33 +4382,6 @@ void GuiApplication::Tick() {
 #endif
   UpdateTickInterval();
 }
-
-#if CROSSDESK_HAS_UPDATER
-bool GuiApplication::IdleForUpdate() {
-  if (exit_ || server_switching_ || lan_connecting_ || show_connection_status_window_ ||
-      !ui_->batch_operations.empty() || ui_->transfers_pending || ui_->file_dialog_open ||
-      ui_->diagnostic_export.valid() || !session_cleanup_tasks_.empty() ||
-      !controller_cleanup_tasks_.empty() || connection_peer_cleanup_.valid() ||
-      SessionWorkPending()) return false;
-  for (const auto& window : {ui_->main, ui_->wall}) {
-    if (window->get_settings_open() || window->get_update_confirm_open() ||
-        window->get_connection_dialog_open() || window->get_lan_open()) return false;
-  }
-  {
-    std::shared_lock lock(connection_status_mutex_);
-    for (const auto& [_, status] : connection_status_)
-      if (status == MiniRtcConnectionGathering) return false;
-  }
-#ifdef _WIN32
-  // The background host can own a connection that has no GUI mirror yet.
-  if (managed_host_frontend_ &&
-      (!local_host_ || !local_host_->Connected() || !local_status_deadline_ ||
-       !local_host_status_.values.value("update_idle", false))) return false;
-#endif
-  const auto clipboard = clipboard_.NotificationSnapshot();
-  return !clipboard || clipboard->transfer.status != file_transfer::ReceiveStatus::Receiving;
-}
-#endif
 
 void GuiApplication::PollUpdateCheck() {
   // [custom] Poll manual update checks and manual in-app updater progress only.
@@ -8237,10 +8169,7 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         main->global<ui::LanStrings>().invoke_error_message(UiText(error.what())));
     return false;
   }
-  // [upstream default]
-  // language_button_value_ =
-  //     std::clamp(main->get_language_index(), 0, localization::kSystemLanguage);
-  // [custom] Map dropdown index back to ConfigCenter::LANGUAGE (including kSystemLanguage).
+  // Map dropdown index back to ConfigCenter::LANGUAGE (including kSystemLanguage).
   language_button_value_ =
       ui_localization::LanguageValueFromOptionIndex(main->get_language_index());
   video_encode_format_button_value_ = std::clamp(

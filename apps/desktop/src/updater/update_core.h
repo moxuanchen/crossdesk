@@ -20,7 +20,6 @@ namespace crossdesk::updater {
 namespace fs = std::filesystem;
 
 inline constexpr std::uint64_t kMaxPackageSize = 2ULL * 1024 * 1024 * 1024;
-// [upstream default] inline constexpr char kDownloadOrigin[] = "https://downloads.crossdesk.cn";
 inline constexpr char kDownloadOrigin[] =
     "https://github.com/moxuanchen/crossdesk/releases/download";
 inline constexpr char kReleasesPageUrl[] =

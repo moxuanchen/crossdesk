@@ -29,8 +29,6 @@ final class AppUpdateInstaller {
 
     Status status = Status.IDLE;
     int progress = 0;
-    long downloadedBytes = 0;
-    long totalBytes = 0;
     String downloadedVersion = "";
     String error = "";
 
@@ -107,8 +105,6 @@ final class AppUpdateInstaller {
         pendingInstallAfterPermission = false;
         status = Status.DOWNLOADING;
         progress = 0;
-        downloadedBytes = 0;
-        totalBytes = pkg.size;
         downloadedVersion = "";
         error = "";
         changed.run();
@@ -163,11 +159,9 @@ final class AppUpdateInstaller {
                     if (percent != lastReportedPercent && (now - lastReportTime >= 150 || percent == 99)) {
                         lastReportedPercent = percent;
                         lastReportTime = now;
-                        final long snapReceived = received;
                         final int snapPercent = percent;
                         main.post(() -> {
                             if (token != generation || cancelled) return;
-                            downloadedBytes = snapReceived;
                             progress = snapPercent;
                             changed.run();
                         });
@@ -203,7 +197,6 @@ final class AppUpdateInstaller {
                 activeConnection = null;
                 status = Status.READY;
                 progress = 100;
-                downloadedBytes = pkg.size;
                 downloadedVersion = pkg.version;
                 error = "";
                 changed.run();

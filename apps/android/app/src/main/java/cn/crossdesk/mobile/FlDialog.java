@@ -148,7 +148,7 @@ final class FlDialog {
             int gap = ui.dp(8);
             for (int i = 0; i < actions.size(); i++) {
                 ActionSpec spec = actions.get(i);
-                TextView btn = buildActionButton(spec, dialog, scrim, card, dismissing);
+                TextView btn = buildActionButton(spec, dialog, scrim, dismissing);
                 LinearLayout.LayoutParams lp = sideBySide
                         ? new LinearLayout.LayoutParams(0, ui.dp(44), 1f)
                         : new LinearLayout.LayoutParams(-1, ui.dp(44));
@@ -245,7 +245,7 @@ final class FlDialog {
         return Math.max(1, Math.min(max, availableWidth - margin));
     }
 
-    private TextView buildActionButton(ActionSpec spec, Dialog dialog, View scrim, View card, boolean[] dismissing) {
+    private TextView buildActionButton(ActionSpec spec, Dialog dialog, View scrim, boolean[] dismissing) {
         int bg;
         int fg;
         if (spec.tone == ButtonTone.PRIMARY) {

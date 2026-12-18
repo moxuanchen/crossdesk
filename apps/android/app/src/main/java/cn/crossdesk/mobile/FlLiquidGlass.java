@@ -65,13 +65,9 @@ final class FlLiquidGlass {
     static final class BackdropCapturer {
         private final Object impl;
         private final int blurPadPx;
-        private final float blurRadiusPx;
-        private final boolean dark;
-        private boolean lastBackdropDrawn;
 
         BackdropCapturer(boolean dark, float density, float blurRadiusDp) {
-            this.dark = dark;
-            this.blurRadiusPx = Math.max(4f, blurRadiusDp * density);
+            float blurRadiusPx = Math.max(4f, blurRadiusDp * density);
             this.blurPadPx = Math.round((blurRadiusDp * 0.85f) * density);
             this.impl = Build.VERSION.SDK_INT >= 31 ? new Api31Impl(blurRadiusPx, dark) : null;
         }
@@ -81,18 +77,11 @@ final class FlLiquidGlass {
         }
 
         boolean drawBackdrop(Canvas canvas, View target, View backdropSource, Path clipPath, int backgroundFillColor) {
-            lastBackdropDrawn = false;
             if (impl == null || backdropSource == null || !canvas.isHardwareAccelerated()) return false;
             if (target.getWidth() <= 0 || target.getHeight() <= 0) return false;
             if (backdropSource.getWidth() <= 0 || backdropSource.getHeight() <= 0) return false;
-            if (Build.VERSION.SDK_INT >= 31) {
-                lastBackdropDrawn = ((Api31Impl) impl).draw(canvas, target, backdropSource, clipPath, blurPadPx, backgroundFillColor);
-            }
-            return lastBackdropDrawn;
-        }
-
-        boolean drewLiveBackdrop() {
-            return lastBackdropDrawn;
+            return Build.VERSION.SDK_INT >= 31
+                    && ((Api31Impl) impl).draw(canvas, target, backdropSource, clipPath, blurPadPx, backgroundFillColor);
         }
 
         @TargetApi(31)

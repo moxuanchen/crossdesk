@@ -2,7 +2,6 @@ package cn.crossdesk.mobile;
 
 import android.app.Activity;
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.provider.Settings;
@@ -23,18 +22,6 @@ final class RemoteOrientation {
     private int alignedSamples = 0;
     private OrientationEventListener sensorListener;
     private Activity boundActivity;
-
-    /* [upstream default] Per-profile autoRotate / lockedLandscape toggle removed in favor of manual rotate + system auto-rotate.
-    private static final String AUTO_ROTATE = "autoRotate";
-    private static final String LOCKED_LANDSCAPE = "lockedLandscape";
-    static boolean enabled(SharedPreferences profile, SharedPreferences global) {
-        return profile.getBoolean(AUTO_ROTATE, !global.getBoolean("autoLandscape", false));
-    }
-    */
-
-    static void copyDefaults(SharedPreferences global, SharedPreferences.Editor profile) {
-        // [custom] Orientation follows system auto-rotate setting; no per-device autoRotate lock to copy.
-    }
 
     static boolean isLandscape(Activity activity) {
         return activity.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;

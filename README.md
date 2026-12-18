@@ -4,9 +4,7 @@
 
 # CrossDesk 定制版（Windows 被控 + Android 主控）
 
-本仓库基于开源远程桌面项目 [kunkundi/crossdesk](https://github.com/kunkundi/crossdesk) 定制，专注于 **Windows x64 被控端 + Android arm64 控制端** 的私有化 IP 直连远控场景。
-
-所有定制改动均保留上游源码结构，不需要的界面板块与工作流触发器均以注释方式裁剪而非直接删除，且核心能力尽可能提供开关控制，便于按需恢复或后续合并上游更新。
+本仓库基于开源远程桌面项目 [kunkundi/crossdesk](https://github.com/kunkundi/crossdesk) 定制，专注于 **Windows x64 被控端 + Android arm64 控制端** 的私有化 IP 直连远控场景。核心能力尽可能提供开关控制，不需要的上游界面板块、死代码与多余工作流已做精简清理。
 
 ---
 
@@ -18,9 +16,9 @@
 | **被控端隐私熄屏** | 连接时自动开启隐私屏，且默认使用 **物理熄屏**（`display_off`）模式 | Windows 设置与 Android 会话悬浮菜单均可随时开关/切换 |
 | **断开自动锁屏** | 控制端断开会话后，Windows 被控端自动锁屏（`lock_on_disconnect = true`） | Windows 设置中可开关 |
 | **锁屏密码支持空格** | Windows 输入注入对空格发送标准 `VK_SPACE`；Android 密码框关闭输入法联想并提供「显示密码」切换 | 开箱即用，支持含前导/中间/尾随空格的 Windows 登录密码 |
-| **Android 鼠标指针模式** | 统一固定为 **鼠标指针**（相对触控板）模式，手指与平板手写笔均只滑动移动光标，保留单击左击、长按拖拽、双指轻点右击、双指滑动滚轮、三指平移及屏幕虚拟鼠标 | 「指针灵敏度」支持 0.25×～3.00× 调节（默认 1.00×、步长 0.05×），全局与设备专属设置均可保存，会话内即时调整；支持「虚拟鼠标」显隐与「翻转滚轮方向」，绝对位置、固定指针、原生触控与游戏模式入口以注释保留 |
+| **Android 鼠标指针模式** | 统一固定为 **鼠标指针**（相对触控板）模式，手指与平板手写笔均只滑动移动光标，保留单击左击、长按拖拽、双指轻点右击、双指滑动滚轮、三指平移及屏幕虚拟鼠标 | 「指针灵敏度」支持 0.25×～3.00× 调节（默认 1.00×、步长 0.05×），全局与设备专属设置均可保存，会话内即时调整；支持「虚拟鼠标」显隐与「翻转滚轮方向」，已移除绝对位置、固定指针、原生触控与游戏模式入口 |
 | **Android 屏幕旋转** | 取消「自动旋转屏幕」开关，全应用默认跟随系统自动旋转设置，远控悬浮菜单提供手动 **旋转屏幕** 按钮 | 手动切横/竖屏后，若系统自动旋转已开启，物理转向对齐时会自动恢复跟随系统旋转 |
-| **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈、赞助商广告与上游源码/协议外链；Windows 主界面仅保留本机被控视图，Windows 端及安装包语言仅保留 **简体中文** 与 **English**（支持跟随系统） | 上游板块及多语言均以注释保留，按需可还原 |
+| **去官方化与界面精简** | 关闭首次启动欢迎/赞助弹窗、官方公告、反馈、赞助商广告与上游源码/协议外链；Windows 主界面仅保留本机被控视图，Windows 端及安装包语言仅保留 **简体中文** 与 **English**（支持跟随系统） | 精简代码保持模块化，如需对比上游改动可查阅 Git 历史 |
 | **FlClash 风格与液态玻璃** | 双端视觉、交互与动效全面对齐 FlClash（`prism_ui`）：四层无边框表面、Vivid `#007AFF` 色板、超椭圆圆角；Windows 端采用可折叠侧边栏（本机桌面 / 设置）+ 本机概览看板 + 磨砂浮层；Android 端采用实时背景模糊液态玻璃胶囊底栏（连接 / 设置，支持滑动切页）、紧凑三段式首页、真圆纯色悬浮控制球与浮动抽屉；双端「关于」均作为「设置」的子页面 | 支持浅色 / 深色 / 跟随系统，Android「设置 → 外观 → 液态玻璃效果」可开关 |
 | **双端独立版本与手动更新** | Windows 与 Android 版本号及补丁号完全独立（默认配置在 `.github/custom-versions.json`），分别发布 `windows-v<base>-<patch>` 与 `android-v<base>-<patch>` GitHub Release；双端均为**用户主动检查、手动应用内下载、Ed25519 + SHA-256 校验后原地覆盖安装** | 无后台自动轮询、无静默自动下载，临时包自动清理，单端发版互不影响另一端版本号 |
 | **专属拆分签名 CI** | 拆分为 **Windows x64** 与 **Android arm64** 两个独立工作流，按需单独构建或并行触发；发布时自动合并并保留另一端的 Ed25519 签名 `version.json` | 手动触发，支持各自独立的基线版本、`patch`、`use_cuda`（仅 Windows）、`publish_release`、`release_notes` |
@@ -79,23 +77,23 @@
 
 ## 定制改动文件一览
 
-所有定制修改均带有 `[custom]` 或 `[upstream default]` 注释标记，集中在以下文件：
+核心定制改动集中在以下文件：
 
 - **Windows 被控端配置与行为**
-  - `apps/desktop/src/config_center/config_center.h` / `config_center.cpp`：默认 `ip_direct_only=true`、`connection_mode=ip`、`enable_privacy_screen=true`、`lock_on_disconnect=true`、`auto_update_check=false`、`auto_download_updates=false`。
+  - `apps/desktop/src/config_center/config_center.h` / `config_center.cpp`：默认 `ip_direct_only=true`、`connection_mode=ip`、`enable_privacy_screen=true`、`lock_on_disconnect=true`、`auto_download_updates=false`。
   - `apps/desktop/src/privacy/privacy_screen_mode.h`：默认隐私屏模式改为 `PrivacyScreenMode::display_off`（物理熄屏）。
   - `apps/desktop/src/platform/windows/input/windows_text_input.h`：空格字符发送标准 `VK_SPACE`，修复锁屏/安全桌面空格输入。
   - `apps/desktop/resources/windows/crossdesk.manifest`、`apps/desktop/tests/windows_manifest_resource_test.cpp`、`apps/desktop/src/app/main.cpp`、`apps/desktop/src/platform/windows/service/autostart_control.cpp` / `autostart_state.cpp`、`apps/desktop/src/gui/runtime/gui_runtime.cpp`、`apps/desktop/scripts/windows/trust_custom_cert.ps1`：Windows 安装版改为普通用户权限（`asInvoker`）无护盾启动，日常高权限操作（管理员窗口输入、锁屏/UAC、物理熄屏虚拟显示器）由 `CrossDeskService` 透明接管，开关开机自启/服务修复/覆盖更新按需提权，并提供一键信任本机自签证书脚本。
 - **Windows 端界面裁剪与去官方化**
-  - `apps/desktop/src/gui/application/gui_application.cpp`：关闭首次启动欢迎弹窗，禁用官网与赞助链接回调，更新检查受 `auto_update_check` 开关控制，并通过 `ui_localization.h` 映射精简后的语言下拉索引。
-  - `apps/desktop/src/gui/assets/localization/localization.h` / `system_language.h`、`apps/desktop/src/config_center/config_center.cpp`、`apps/desktop/src/gui/ui/ui_localization.h`、`apps/desktop/scripts/windows/installer_languages.nsh` / `nsis_script.nsi` / `Repair-CrossDesk-Service.cmd.in` / `repair_languages.cmd.in`：Windows 桌面端、安装向导与服务修复脚本仅保留简体中文与 English（含跟随系统在两者间自动切换），其余语言以注释保留。
-  - `apps/desktop/src/gui/ui/main_window.slint` / `about_panel.slint`：注释远程桌面主控卡片（本机卡片全宽显示）、最近连接面板、DeskHub、公告、反馈、更新徽标与赞助商区块。
+  - `apps/desktop/src/gui/application/gui_application.cpp`：关闭首次启动欢迎弹窗，禁用官网与赞助回调，保留严格手动检查更新，并通过 `ui_localization.h` 映射精简后的语言下拉索引。
+  - `apps/desktop/src/gui/assets/localization/localization.h` / `system_language.h`、`apps/desktop/src/config_center/config_center.cpp`、`apps/desktop/src/gui/ui/ui_localization.h`、`apps/desktop/scripts/windows/installer_languages.nsh` / `nsis_script.nsi` / `Repair-CrossDesk-Service.cmd.in` / `repair_languages.cmd.in`：Windows 桌面端、安装向导与服务修复脚本仅保留简体中文与 English（含跟随系统在两者间自动切换）。
+  - `apps/desktop/src/gui/ui/main_window.slint` / `about_panel.slint`：移除远程桌面主控卡片（本机卡片全宽显示）、最近连接面板、DeskHub、公告、反馈与赞助商区块，保留「关于」与手动更新能力。
 - **Android 控制端定制**
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`：新增「仅 IP 直连」（默认开）与「检查官方更新」（默认关）开关；隐藏信令/中继/官方公告与更新角标；仅 IP 模式放行本地功能免官方授权；密码框禁用联想并添加明文切换按钮。
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/RemoteVideoView.java`、`MainActivity.java`、`SessionControls.java`：统一手指与平板手写笔为相对「鼠标指针」（触控板）模式，保留虚拟鼠标与翻转滚轮方向，隐藏绝对位置、固定指针、原生触控与游戏模式入口并在设置页与悬浮菜单头部只读展示「鼠标指针」状态。
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`：新增「仅 IP 直连」（默认开）与自定义默认直连端口（默认 `52888`）；移除官方公告与旧式远端版本弹窗；仅 IP 模式放行本地功能免官方授权；密码框禁用联想并添加明文切换按钮。
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/RemoteVideoView.java`、`MainActivity.java`、`SessionControls.java`：统一手指与平板手写笔为相对「鼠标指针」（触控板）模式，保留虚拟鼠标与翻转滚轮方向，移除绝对位置、固定指针、原生触控与游戏模式入口并在设置页只读展示「鼠标指针」状态。
   - `PointerSensitivity.java`、`PointerSensitivityControl.java` 与上述输入链路：按滑动距离比例调节指针灵敏度，设置页和会话共用滑杆，支持全局/设备专属保存及恢复默认。
   - `apps/android/app/src/main/java/cn/crossdesk/mobile/RemotePreviewStore.java`：仅 IP 直连模式下允许正常启用本地画面预览。
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/AboutPages.java`：注释关于页官方更新链接与检查更新按钮。
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/AboutPages.java`：移除上游开源许可/组件/源码跳转子页面，聚焦本仓库手动更新与诊断复制。
   - `apps/android/test/android/java/cn/crossdesk/mobile/ControllerTest.java`：补充含空格锁屏密码校验单元测试。
 - **双端 FlClash (`prism_ui`) 风格 UI/UX 与动效改造**
   - Windows 端：`apps/desktop/src/gui/ui/ui_theme.slint`、`ui_radius.slint`、`ui_surface.slint`、`common.slint`、`main_window.slint` 及辅助控件/弹窗 Slint 文件、`apps/desktop/src/platform/windows/gui/stream_titlebar.cpp`：实现四层无边框表面、可折叠左侧边栏（本机桌面 / 设置，「关于」归入设置子页面）、Hero 地址与只读状态概览卡片、弹性开关与胶囊分段控件、Win11 DWM 标题栏同色适配。
@@ -105,8 +103,7 @@
   - `apps/desktop/src/updater/update_core.h` / `update_core.cpp`、`package_download.cpp`：校验下载 URL 归属本仓库 GitHub Releases 并支持 HTTPS 302 分片下载，使用内置 Ed25519 公钥验签与 SHA-256 校验后原地静默覆盖安装并清理临时目录。
   - `apps/android/app/src/main/java/cn/crossdesk/mobile/RemoteVersionCheck.java`、`AppUpdateChecker.java`、`AppUpdateInstaller.java`、`UpdateFileProvider.java`、`AndroidManifest.xml`、`apps/android/native/rtc_bridge.cpp`、`apps/android/scripts/release_version.py`：实现严格手动检查、OpenSSL 3 Ed25519 验签、应用内直接下载 APK 至私有缓存并校验 SHA-256、通过零依赖只读 `UpdateFileProvider` 调起系统安装器完成覆盖安装，启动自动清理旧缓存包；自动推导单调递增 `versionCode`。
 - **CI / 工作流**
-  - `.github/workflows/build-custom-windows.yml`、`.github/workflows/build-custom-android.yml`、`.github/workflows/build-android.yml`、`.github/scripts/update_version_manifest.py`：拆分为 Windows x64 与 Android arm64 两个独立工作流，分别注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 编译签名并按需单独发布，自动合并保留另一端在 Ed25519 签名 `version.json` 中的信息。
-  - `.github/workflows/build.yml`、`build-cli.yml`、`build-mcp.yml`、`check-versions.yml`：注释 `push` 自动触发，避免推送时触发上游全平台构建。
+  - `.github/workflows/build-custom-windows.yml`、`.github/workflows/build-custom-android.yml`、`.github/workflows/build-android.yml`、`sign-android.yml`、`.github/scripts/update_version_manifest.py`：拆分为 Windows x64 与 Android arm64 两个独立工作流，分别注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 编译签名并按需单独发布，自动合并保留另一端在 Ed25519 签名 `version.json` 中的信息，并移除不使用的上游跨平台与自动触发工作流。
 
 ---
 

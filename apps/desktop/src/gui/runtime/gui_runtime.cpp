@@ -230,11 +230,10 @@ void GuiRuntime::SendRemoteInput(RemoteAction action, float wheel_delta, bool pr
 
 #ifdef _WIN32
 namespace {
-// [custom] Run current executable elevated and wait for completion (used for
-// on-demand service repair / unattended disable when installed GUI runs asInvoker).
-bool RunSelfElevatedAndWait(const wchar_t* parameters,
-                            DWORD* exit_code_out = nullptr,
-                            DWORD* launch_error_out = nullptr) {
+// Run current executable elevated, either waiting for completion (service repair /
+// unattended disable) or launching asynchronously (on-demand elevated boot enable).
+bool LaunchSelfElevated(const wchar_t* parameters, bool wait,
+                        DWORD* launch_error_out = nullptr) {
   const auto executable = platform::CurrentExecutablePath();
   if (executable.empty()) {
     if (launch_error_out) *launch_error_out = ERROR_PATH_NOT_FOUND;
@@ -244,16 +243,18 @@ bool RunSelfElevatedAndWait(const wchar_t* parameters,
       std::filesystem::path(executable).parent_path().wstring();
   SHELLEXECUTEINFOW execute_info{};
   execute_info.cbSize = sizeof(execute_info);
-  execute_info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+  execute_info.fMask =
+      wait ? (SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC) : SEE_MASK_NOASYNC;
   execute_info.lpVerb = L"runas";
   execute_info.lpFile = executable.c_str();
   execute_info.lpParameters = parameters;
   execute_info.lpDirectory = working_dir.c_str();
-  execute_info.nShow = SW_HIDE;
+  execute_info.nShow = wait ? SW_HIDE : SW_SHOWNORMAL;
   if (!ShellExecuteExW(&execute_info)) {
     if (launch_error_out) *launch_error_out = GetLastError();
     return false;
   }
+  if (!wait) return true;
   DWORD exit_code = 1;
   if (execute_info.hProcess) {
     if (WaitForSingleObject(execute_info.hProcess, 60000) == WAIT_OBJECT_0) {
@@ -261,34 +262,7 @@ bool RunSelfElevatedAndWait(const wchar_t* parameters,
     }
     CloseHandle(execute_info.hProcess);
   }
-  if (exit_code_out) *exit_code_out = exit_code;
   return exit_code == 0;
-}
-
-// [custom] Launch an elevated instance asynchronously (used to switch an
-// unelevated GUI into elevated unattended boot mode on demand).
-bool LaunchSelfElevatedAsync(const wchar_t* parameters,
-                             DWORD* launch_error_out = nullptr) {
-  const auto executable = platform::CurrentExecutablePath();
-  if (executable.empty()) {
-    if (launch_error_out) *launch_error_out = ERROR_PATH_NOT_FOUND;
-    return false;
-  }
-  const auto working_dir =
-      std::filesystem::path(executable).parent_path().wstring();
-  SHELLEXECUTEINFOW execute_info{};
-  execute_info.cbSize = sizeof(execute_info);
-  execute_info.fMask = SEE_MASK_NOASYNC;
-  execute_info.lpVerb = L"runas";
-  execute_info.lpFile = executable.c_str();
-  execute_info.lpParameters = parameters;
-  execute_info.lpDirectory = working_dir.c_str();
-  execute_info.nShow = SW_SHOWNORMAL;
-  if (!ShellExecuteExW(&execute_info)) {
-    if (launch_error_out) *launch_error_out = GetLastError();
-    return false;
-  }
-  return true;
 }
 
 bool StartSharedHostService(bool offer_repair, std::string& error) {
@@ -315,8 +289,7 @@ bool StartSharedHostService(bool offer_repair, std::string& error) {
     if (MessageBoxW(nullptr, prompt.c_str(), L"CrossDesk",
                     MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES) {
       if (!IsAdministratorProcess()) {
-        // [custom] Elevate on demand to repair the service from an asInvoker GUI.
-        if (RunSelfElevatedAndWait(L"--service-repair")) return true;
+        if (LaunchSelfElevated(L"--service-repair", true)) return true;
       } else {
         platform::SingleInstanceGuard command;
         if (command.TryAcquire(platform::InstanceRole::kServiceCli, error) !=
@@ -339,10 +312,8 @@ bool GuiRuntime::SetGuiAutostart(bool enabled, std::string& error) {
   if (SupportsServiceAutostart() && !IsAdministratorProcess()) {
     if (!enabled) {
       if (!ServiceAutostartMatches(false)) {
-        DWORD exit_code = 1;
         DWORD launch_error = ERROR_SUCCESS;
-        if (!RunSelfElevatedAndWait(L"--unattended-disable", &exit_code,
-                                    &launch_error)) {
+        if (!LaunchSelfElevated(L"--unattended-disable", true, &launch_error)) {
           error = (launch_error == ERROR_CANCELLED)
                       ? "Administrator privileges are required to configure boot startup"
                       : "Could not disable unattended startup with administrator privileges";
@@ -356,7 +327,7 @@ bool GuiRuntime::SetGuiAutostart(bool enabled, std::string& error) {
       return false;
     }
     DWORD launch_error = ERROR_SUCCESS;
-    if (!LaunchSelfElevatedAsync(L"--elevate-enable-autostart", &launch_error)) {
+    if (!LaunchSelfElevated(L"--elevate-enable-autostart", false, &launch_error)) {
       error = "Administrator privileges are required to configure boot startup";
       return false;
     }

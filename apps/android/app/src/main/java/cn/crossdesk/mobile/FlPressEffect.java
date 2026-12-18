@@ -36,10 +36,6 @@ final class FlPressEffect {
         view.setBackground(inkDrawable(baseColor, radiusPx, onPrimary, dark));
     }
 
-    static void attachInk(View view, int baseColor, float tl, float tr, float br, float bl, boolean onPrimary, boolean dark) {
-        view.setBackground(inkDrawable(baseColor, tl, tr, br, bl, onPrimary, dark));
-    }
-
     static void attachTint(View view, boolean dark) {
         view.setOnTouchListener((v, event) -> {
             if (!v.isEnabled()) return false;
