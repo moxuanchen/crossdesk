@@ -71,7 +71,8 @@ final class SessionControls extends FrameLayout {
     private final LinearLayout unlockPill;
     private final MobileUi.Icon unlockPillIcon;
     private final TextView unlockPillLabel;
-    private final FrameLayout unlockPillEdit;
+    private final FrameLayout unlockPillEdit, unlockPillKeyboard;
+    private boolean lastUnlockPillVisible, lastUnlockPillSaved;
     private TextView sendLabel, receiveLabel, transferButton;
     private SessionFileList fileList;
     private RemoteFileList remoteList;
@@ -134,14 +135,14 @@ final class SessionControls extends FrameLayout {
         unlockPill = ui.row();
         unlockPill.setGravity(Gravity.CENTER_VERTICAL);
         unlockPill.setBackground(sessionStatusBackground());
-        unlockPill.setPadding(ui.dp(14), ui.dp(6), ui.dp(10), ui.dp(6));
+        unlockPill.setPadding(ui.dp(14), ui.dp(6), ui.dp(8), ui.dp(6));
         unlockPill.setClickable(true);
-        unlockPill.setFocusable(true);
+        unlockPill.setFocusable(false);
         LinearLayout unlockPrimary = ui.row();
         unlockPrimary.setGravity(Gravity.CENTER_VERTICAL);
         unlockPrimary.setPadding(0, ui.dp(2), ui.dp(4), ui.dp(2));
         unlockPrimary.setClickable(true);
-        unlockPrimary.setFocusable(true);
+        unlockPrimary.setFocusable(false);
         unlockPrimary.setOnClickListener(v -> actions.fillUnlock());
         unlockPillIcon = ui.icon("key", Color.WHITE);
         unlockPrimary.addView(unlockPillIcon, ui.size(16, 16));
@@ -151,15 +152,25 @@ final class SessionControls extends FrameLayout {
         labelLp.leftMargin = ui.dp(6);
         unlockPrimary.addView(unlockPillLabel, labelLp);
         unlockPill.addView(unlockPrimary);
+        unlockPillKeyboard = new FrameLayout(context);
+        unlockPillKeyboard.setContentDescription(L10n.tr("键盘"));
+        unlockPillKeyboard.setClickable(true);
+        unlockPillKeyboard.setFocusable(false);
+        unlockPillKeyboard.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(14), false, true));
+        unlockPillKeyboard.addView(ui.icon("keyboard", 0xFFD4D6DA), new LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
+        unlockPillKeyboard.setOnClickListener(v -> toggleKeyboard());
+        LinearLayout.LayoutParams kbLp = ui.size(30, 30);
+        kbLp.leftMargin = ui.dp(4);
+        unlockPill.addView(unlockPillKeyboard, kbLp);
         unlockPillEdit = new FrameLayout(context);
         unlockPillEdit.setContentDescription(L10n.tr("修改锁屏密码"));
         unlockPillEdit.setClickable(true);
-        unlockPillEdit.setFocusable(true);
+        unlockPillEdit.setFocusable(false);
         unlockPillEdit.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(14), false, true));
         unlockPillEdit.addView(ui.icon("settings", 0xFFD4D6DA), new LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
         unlockPillEdit.setOnClickListener(v -> actions.editFillUnlock());
         LinearLayout.LayoutParams editLp = ui.size(30, 30);
-        editLp.leftMargin = ui.dp(4);
+        editLp.leftMargin = ui.dp(2);
         unlockPill.addView(unlockPillEdit, editLp);
         LayoutParams unlockLayout = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         unlockLayout.setMargins(ui.dp(12), ui.dp(14), ui.dp(12), 0);
@@ -570,7 +581,12 @@ final class SessionControls extends FrameLayout {
                 visibleControls.add(index);
             }
             int controlCount=visibleControls.size();
-            for(int row=0;row<(controlCount+menuColumns-1)/menuColumns;row++){LinearLayout line=ui.row();for(int col=0;col<menuColumns;col++){int position=row*menuColumns+col;if(position>=controlCount){View spacer=new View(getContext());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(62),1);if(col>0)p.leftMargin=ui.dp(8);line.addView(spacer,p);continue;}int index=visibleControls.get(position);
+            boolean tabletPanel=getMeasuredWidth()>=ui.dp(600);
+            int tileHeightDp=tabletPanel?68:62;
+            int iconSizeDp=tabletPanel?22:20;
+            int captionMaxSp=tabletPanel?11:10;
+            int captionMinSp=tabletPanel?9:8;
+            for(int row=0;row<(controlCount+menuColumns-1)/menuColumns;row++){LinearLayout line=ui.row();for(int col=0;col<menuColumns;col++){int position=row*menuColumns+col;if(position>=controlCount){View spacer=new View(getContext());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(tileHeightDp),1);if(col>0)p.leftMargin=ui.dp(8);line.addView(spacer,p);continue;}int index=visibleControls.get(position);
                     boolean active = (index == 11 && gameVideo.nativeTouchEnabled()) || (index == 12 && gameSession.isViewOnly())
                             || (index == 8 && gameSession != null && gameSession.clipboardSync.enabled())
                             || (index == 15 && gameSession.microphoneSharing)
@@ -584,11 +600,11 @@ final class SessionControls extends FrameLayout {
                     FlPressEffect.attachTint(control, ui.dark);
                     MobileUi.Icon icon=ui.icon(icons[index],tileFg);
                     icon.setFilled(active);
-                    control.addView(index == PIN_POINTER ? pointerLockIcon(icon, pinned, tileFg) : icon, ui.size(20,20));
-                    ui.gap(control,5);TextView caption=ui.text(labels[index],10,active);caption.setTextColor(tileFg);caption.setMaxLines(2);caption.setAutoSizeTextTypeUniformWithConfiguration(8,10,1,android.util.TypedValue.COMPLEX_UNIT_SP);caption.setGravity(Gravity.CENTER);control.addView(caption);control.setContentDescription(labels[index]);control.setClickable(true);control.setFocusable(true);control.setOnClickListener(v->clicks[index].run());
+                    control.addView(index == PIN_POINTER ? pointerLockIcon(icon, pinned, tileFg) : icon, ui.size(iconSizeDp,iconSizeDp));
+                    ui.gap(control,5);TextView caption=ui.text(labels[index],captionMaxSp,active);caption.setTextColor(tileFg);caption.setMaxLines(2);caption.setAutoSizeTextTypeUniformWithConfiguration(captionMinSp,captionMaxSp,1,android.util.TypedValue.COMPLEX_UNIT_SP);caption.setGravity(Gravity.CENTER);control.addView(caption);control.setContentDescription(labels[index]);control.setClickable(true);control.setFocusable(true);control.setOnClickListener(v->clicks[index].run());
                     if (active) control.setSelected(true);
                     if(index==9){privacyButton=control;privacyIcon=icon;privacyCaption=caption;}
-                    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(62),1);if(col>0)p.leftMargin=ui.dp(8);line.addView(control,p);
+                    LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,ui.dp(tileHeightDp),1);if(col>0)p.leftMargin=ui.dp(8);line.addView(control,p);
                 }body.addView(line);if((row+1)*menuColumns<controlCount)ui.gap(body,8);}
             // [custom] Adjust live using the active global/device profile, then save on release.
             if (gameVideo != null && inputDefaults != null && !gameSession.isViewOnly() && !gameActive) {
@@ -655,9 +671,15 @@ final class SessionControls extends FrameLayout {
                 && waiting.getVisibility() == GONE
                 && ("windows".equals(hostPlatform) || hostPlatform.isEmpty())
                 && gameSession.isRemoteLocked();
+        boolean hasSaved = visible && actions.hasSavedFillUnlock();
+        if (visible == lastUnlockPillVisible && (!visible || hasSaved == lastUnlockPillSaved)
+                && (unlockPill.getVisibility() == VISIBLE) == visible) {
+            return;
+        }
+        lastUnlockPillVisible = visible;
+        lastUnlockPillSaved = hasSaved;
         unlockPill.setVisibility(visible ? VISIBLE : GONE);
         if (!visible) return;
-        boolean hasSaved = actions.hasSavedFillUnlock();
         unlockPillIcon.setName(hasSaved ? "unlock" : "key");
         unlockPillLabel.setText(hasSaved ? L10n.tr("一键解锁") : L10n.tr("填入解锁"));
         unlockPillEdit.setVisibility(hasSaved ? VISIBLE : GONE);
@@ -843,8 +865,11 @@ final class SessionControls extends FrameLayout {
         return icon;
     }
 
-    private int controlColumns(){return getMeasuredHeight()<ui.dp(400)&&getMeasuredWidth()>=ui.dp(400)?4:3;}
-    private int panelWidth(int width){return Math.max(1,Math.min(width-ui.dp(16),controlColumns()==4?ui.dp(380):Math.max(ui.dp(280),Math.min(ui.dp(340),width-ui.dp(160)))));}
+    private int controlColumns(){return (getMeasuredWidth()>=ui.dp(600)||(getMeasuredHeight()<ui.dp(400)&&getMeasuredWidth()>=ui.dp(400)))?4:3;}
+    private int panelWidth(int width){
+        if(width>=ui.dp(600))return Math.max(1,Math.min(width-ui.dp(32),ui.dp(424)));
+        return Math.max(1,Math.min(width-ui.dp(16),controlColumns()==4?ui.dp(380):Math.max(ui.dp(280),Math.min(ui.dp(340),width-ui.dp(160)))));
+    }
     private int panelHeight(int height){
         if (remoteList != null) return Math.min(ui.dp(566), Math.max(1, height - ui.dp(16)));
         if (fileList != null) {

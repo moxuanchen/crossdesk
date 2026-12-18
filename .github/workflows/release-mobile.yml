@@ -1,10 +1,11 @@
 name: Release Mobile
 
 on:
-  push:
-    tags:
-      - "ios-v*"
-      - "android-v*"
+  # [custom] Disabled automatic tag trigger so custom android-v* releases do not invoke upstream mobile release.
+  # push:
+  #   tags:
+  #     - "ios-v*"
+  #     - "android-v*"
   workflow_dispatch:
     inputs:
       source_tag:

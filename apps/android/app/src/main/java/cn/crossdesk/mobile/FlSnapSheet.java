@@ -5,14 +5,19 @@ import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.graphics.Color;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.PathInterpolator;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -30,6 +35,10 @@ final class FlSnapSheet {
     private FlSnapSheet() {}
 
     static Dialog show(MobileUi baseUi, View content, boolean cancelable, boolean showHandle, boolean secure, Runnable onCancel) {
+        return show(baseUi, content, cancelable, showHandle, secure, onCancel, null);
+    }
+
+    static Dialog show(MobileUi baseUi, View content, boolean cancelable, boolean showHandle, boolean secure, Runnable onCancel, EditText initialFocus) {
         MobileUi sheetUi = baseUi.elevated();
         Dialog dialog = new Dialog(baseUi.context, R.style.FlOverlayDialog);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -39,7 +48,7 @@ final class FlSnapSheet {
             dialog.setOnCancelListener(ignored -> onCancel.run());
         }
 
-        boolean wide = baseUi.context.getResources().getConfiguration().smallestScreenWidthDp >= 600;
+        boolean wide = baseUi.context.getResources().getConfiguration().screenWidthDp >= 600;
         int cornerDp = wide ? 28 : 34;
         int cornerPx = baseUi.dp(cornerDp);
         final boolean[] dismissing = {false};
@@ -91,9 +100,14 @@ final class FlSnapSheet {
         }
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int bottom = insets.getSystemWindowInsetBottom();
-            int top = insets.getSystemWindowInsetTop();
-            v.setPadding(0, top, 0, bottom);
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets pad = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(pad.left, pad.top, pad.right, pad.bottom);
+            } else {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
             return insets;
         });
 
@@ -104,14 +118,17 @@ final class FlSnapSheet {
             window.setDimAmount(0f);
             window.setWindowAnimations(0);
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            int softInput = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            if (initialFocus != null) softInput |= WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE;
+            window.setSoftInputMode(softInput);
             if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             if (FlLiquidGlass.applyWindowBlur(window, baseUi) && sheet.getBackground() instanceof FlLiquidGlass.GlassDrawable gd) {
                 gd.setHasWindowBlur(true);
             }
         }
 
-        if (ValueAnimator.areAnimatorsEnabled()) {
+        boolean animate = ValueAnimator.areAnimatorsEnabled();
+        if (animate) {
             root.setAlpha(0f);
             shadowWrap.setAlpha(wide ? 0f : 1f);
             if (wide) {
@@ -120,7 +137,20 @@ final class FlSnapSheet {
             } else {
                 shadowWrap.setTranslationY(baseUi.dp(240));
             }
-            dialog.setOnShowListener(ignored -> {
+        }
+        Runnable showIme = () -> {
+            if (initialFocus == null || !dialog.isShowing() || !initialFocus.isAttachedToWindow()) return;
+            initialFocus.requestFocus();
+            initialFocus.setSelection(initialFocus.length());
+            InputMethodManager imm = baseUi.context.getSystemService(InputMethodManager.class);
+            if (imm != null) imm.showSoftInput(initialFocus, 0);
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController ic = initialFocus.getWindowInsetsController();
+                if (ic != null) ic.show(WindowInsets.Type.ime());
+            }
+        };
+        dialog.setOnShowListener(ignored -> {
+            if (animate) {
                 root.animate().alpha(1f).setDuration(240).setInterpolator(SPRING_IN).start();
                 if (wide) {
                     shadowWrap.animate().scaleX(1f).scaleY(1f).alpha(1f)
@@ -129,8 +159,12 @@ final class FlSnapSheet {
                     shadowWrap.animate().translationY(0f)
                             .setDuration(360).setInterpolator(SPRING_IN).start();
                 }
-            });
-        }
+            }
+            if (initialFocus != null) {
+                initialFocus.post(showIme);
+                initialFocus.postDelayed(showIme, 120);
+            }
+        });
         dialog.show();
         return dialog;
     }

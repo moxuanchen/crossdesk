@@ -1,8 +1,9 @@
 name: Update version.json from Release
 
 on:
-  release:
-    types: [published, edited]
+  # [custom] Disabled automatic release trigger; custom workflows merge and sign version.json directly.
+  # release:
+  #   types: [published, edited]
   workflow_dispatch:
     inputs:
       source_tag:

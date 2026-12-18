@@ -1,11 +1,11 @@
 name: MCP package
 
 on:
-  # [custom] Disabled automatic MCP build on push.
+  # [custom] Disabled automatic MCP build on push and pull_request.
   # push:
   #   branches: ["**"]
   #   tags-ignore: ["mcp-v*", "cli-v*"]
-  pull_request:
+  # pull_request:
   workflow_dispatch:
   workflow_call:
 

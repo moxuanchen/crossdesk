@@ -1,6 +1,8 @@
 package cn.crossdesk.mobile;
 
 import android.content.Context;
+import android.view.InputDevice;
+import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -76,6 +78,52 @@ public class ControllerTest {
         assertEquals(0xDB | 0x100, KeyMap.ascii('{'));
         assertEquals(0x31 | 0x100, KeyMap.ascii('!'));
         assertEquals(0, KeyMap.ascii('中'));
+        assertEquals(0x08, KeyMap.windowsCodeFromScanCode(14));
+        assertEquals(0x0D, KeyMap.windowsCodeFromScanCode(28));
+        assertEquals(0x1B, KeyMap.windowsCodeFromScanCode(1));
+        assertEquals(0x2E, KeyMap.windowsCodeFromScanCode(111));
+        assertEquals(0x20, KeyMap.windowsCodeFromScanCode(57));
+        assertEquals(0x41, KeyMap.windowsCodeFromScanCode(30));
+    }
+
+    @Test public void physicalKeyboardHandlesScanCodeFallbackRepeatsAndMultiple() {
+        java.util.List<String> events = new java.util.ArrayList<>();
+        java.util.List<String> commits = new java.util.ArrayList<>();
+        RemotePhysicalKeyboard keyboard = new RemotePhysicalKeyboard(
+                (code, down) -> events.add(code + ":" + (down ? "down" : "up")),
+                commits::add);
+
+        KeyEvent unknownBackspaceDown = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_UNKNOWN, 0, 0, 1, 14, 0, InputDevice.SOURCE_KEYBOARD);
+        KeyEvent unknownBackspaceUp = new KeyEvent(0, 0, KeyEvent.ACTION_UP,
+                KeyEvent.KEYCODE_UNKNOWN, 0, 0, 1, 14, 0, InputDevice.SOURCE_KEYBOARD);
+        assertEquals(0x08, KeyMap.windowsCode(unknownBackspaceDown));
+        assertTrue(keyboard.down(unknownBackspaceDown, true, true, true, code -> true));
+        assertTrue(keyboard.up(unknownBackspaceUp));
+        assertEquals(java.util.Arrays.asList("8:down", "8:up"), events);
+
+        events.clear();
+        KeyEvent repeatWithoutPriorDown = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_DEL, 1, 0, 2, 14, 0, InputDevice.SOURCE_KEYBOARD);
+        assertTrue(keyboard.down(repeatWithoutPriorDown, true, true, true, code -> true));
+        assertEquals(java.util.Collections.singletonList("8:down"), events);
+        keyboard.releaseAll();
+
+        events.clear();
+        @SuppressWarnings("deprecation")
+        KeyEvent multiChars = new KeyEvent(0, "abc", 1, 0);
+        assertTrue(keyboard.multiple(multiChars, true, true, true, code -> true));
+        assertEquals(java.util.Collections.singletonList("abc"), commits);
+
+        @SuppressWarnings("deprecation")
+        KeyEvent multiBackspace = new KeyEvent(0, 0, KeyEvent.ACTION_MULTIPLE,
+                KeyEvent.KEYCODE_DEL, 2, 0, 1, 14, 0, InputDevice.SOURCE_KEYBOARD);
+        assertTrue(keyboard.multiple(multiBackspace, true, true, true, code -> true));
+        assertEquals(java.util.Arrays.asList("8:down", "8:up", "8:down", "8:up"), events);
+
+        KeyEvent escBack = new KeyEvent(0, 0, KeyEvent.ACTION_DOWN,
+                KeyEvent.KEYCODE_BACK, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 1, 0, InputDevice.SOURCE_KEYBOARD);
+        assertTrue(RemotePhysicalKeyboard.isEscBack(escBack));
     }
 
     @Test public void lockScreenPasswordsAllowSpacesAndPreserveWhitespace() {

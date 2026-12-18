@@ -132,11 +132,12 @@ final class RemoteKeyboardInput extends EditText {
     }
     @Override public boolean onKeyDown(int code,KeyEvent event) {
         if(accepting&&code==KeyEvent.KEYCODE_ENTER){enter();return true;}
-        if(accepting&&code==KeyEvent.KEYCODE_DEL&&length()==0){sender.key(8);return true;}
+        if(accepting&&code==KeyEvent.KEYCODE_DEL&&(length()==0||(getSelectionStart()<=0&&getSelectionEnd()<=0))){sender.key(8);return true;}
+        if(accepting&&code==KeyEvent.KEYCODE_FORWARD_DEL){sender.key(0x2E);return true;}
         return super.onKeyDown(code,event);
     }
     @Override public boolean onKeyUp(int code,KeyEvent event) {
-        if(accepting&&(code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_DEL))return true;
+        if(accepting&&(code==KeyEvent.KEYCODE_ENTER||code==KeyEvent.KEYCODE_DEL||code==KeyEvent.KEYCODE_FORWARD_DEL))return true;
         return super.onKeyUp(code,event);
     }
     @Override public InputConnection onCreateInputConnection(EditorInfo info) {

@@ -35,6 +35,15 @@ final class RemoteKeyboard extends LinearLayout {
     private boolean opened,computer,functions,imeVisible,measuring,switching,targetComputer;
     private int imeHeight,navigationBottom,layoutWidth,layoutHeight,revision,lastInsetsHeight=-1,lastInsetsKey;
     private CancellationSignal transition;
+    private final Runnable imeRetry=()->{
+        if(opened&&!computer&&!switching&&!imeVisible)normalIme(true);
+    };
+    private final Runnable imeFallback=()->{
+        if(opened&&!computer&&!switching&&!imeVisible&&hasHardwareKeyboard()){
+            // [custom] If Android suppresses the soft IME while a physical keyboard is attached, fall back to the touch PC keyboard.
+            editor.pause();computer=true;render();changed.run();
+        }
+    };
     private final Map<String,TextView> keyViews=new HashMap<>();
     private static final int REPEAT_DELAY_MS=400, REPEAT_INTERVAL_MS=60;
     private TextView repeatView;
@@ -52,7 +61,8 @@ final class RemoteKeyboard extends LinearLayout {
         });
         shortcutPanel=new RemoteShortcutPanel(context,ui,this::sendShortcut,()->{render();changed.run();});
         FrameLayout header=new FrameLayout(context);addView(header,new LayoutParams(-1,ui.dp(44)));
-        header.addView(editor,new FrameLayout.LayoutParams(1,1,Gravity.BOTTOM));
+        // [custom] Non-trivial 4dp bounds keep OEM IMEs willing to attach while alpha(0) keeps the editor invisible.
+        header.addView(editor,new FrameLayout.LayoutParams(ui.dp(4),ui.dp(4),Gravity.BOTTOM));
         toolbar=ui.row();toolbar.setGravity(Gravity.CENTER_VERTICAL);toolbar.setPadding(ui.dp(6),0,ui.dp(6),0);
         header.addView(toolbar,new FrameLayout.LayoutParams(-1,-1));
         switchButton=button(L10n.tr("电脑键盘"),()->{shortcuts=false;switchKeyboard();});switchButton.setPadding(ui.dp(8),0,ui.dp(8),0);
@@ -90,9 +100,19 @@ final class RemoteKeyboard extends LinearLayout {
     }
     int bottomInset(){return opened&&!computer?imeHeight:0;}
     private int sizeKey(){Configuration c=getResources().getConfiguration();return c.screenWidthDp*10000+c.screenHeightDp;}
+    private boolean hasHardwareKeyboard(){
+        Configuration c=getResources().getConfiguration();
+        return c.keyboard!=Configuration.KEYBOARD_NOKEYS&&c.hardKeyboardHidden==Configuration.HARDKEYBOARDHIDDEN_NO;
+    }
+    private void cancelImeTimers(){removeCallbacks(imeRetry);removeCallbacks(imeFallback);}
     private int keyAreaHeight(){
         int height=heights.get(sizeKey(),0);
-        if(height==0){Configuration c=getResources().getConfiguration();height=ui.dp(c.screenWidthDp>c.screenHeightDp?200:280);}
+        if(height==0){
+            Configuration c=getResources().getConfiguration();
+            boolean tablet=Math.min(c.screenWidthDp,c.screenHeightDp)>=600;
+            int defaultDp=tablet?(c.screenWidthDp>c.screenHeightDp?248:288):(c.screenWidthDp>c.screenHeightDp?200:280);
+            height=ui.dp(defaultDp);
+        }
         int available=getParent() instanceof View?((View)getParent()).getMeasuredHeight()-ui.dp(44):height;
         return available>0?Math.min(height,available):height;
     }
@@ -100,10 +120,18 @@ final class RemoteKeyboard extends LinearLayout {
     void toggle(){if(opened)close();else open();}
     void open(){
         opened=true;computer=shortcuts=false;modifiers.clear();setVisibility(VISIBLE);render();changed.run();
-        post(()->{if(opened&&!computer)changeIme(true,false,false);});
+        editor.start();
+        post(()->{
+            if(opened&&!computer){
+                changeIme(true,false,false);
+                cancelImeTimers();
+                postDelayed(imeRetry,120);
+                postDelayed(imeFallback,420);
+            }
+        });
     }
     boolean close(){
-        stopRepeat();shortcutPanel.close();if(!opened)return false;opened=false;measuring=switching=false;cancelTransition();modifiers.clear();editor.stop();
+        stopRepeat();cancelImeTimers();shortcutPanel.close();if(!opened)return false;opened=false;measuring=switching=false;cancelTransition();modifiers.clear();editor.stop();
         getContext().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(getWindowToken(),0);
         setVisibility(GONE);changed.run();return true;
     }
@@ -153,6 +181,7 @@ final class RemoteKeyboard extends LinearLayout {
         lastInsetsHeight=height;lastInsetsKey=key;
         navigationBottom=navigation;imeHeight=Build.VERSION.SDK_INT>=30?Math.max(0,height):0;
         boolean wasVisible=imeVisible;imeVisible=visible;
+        if(visible){cancelImeTimers();}
         if(visible&&height>ui.dp(80)){
             heights.put(sizeKey(),height);
             if(measuring){measuring=false;post(()->{if(opened&&computer)changeIme(false,true,false);});}
@@ -161,7 +190,7 @@ final class RemoteKeyboard extends LinearLayout {
         if(opened&&!computer&&!switching&&wasVisible&&!visible&&transition==null){close();return;}
         if(opened){renderKeysIfNeeded(getMeasuredWidth());changed.run();}
     }
-    private void cancelTransition(){revision++;if(transition!=null){CancellationSignal old=transition;transition=null;old.cancel();}}
+    private void cancelTransition(){cancelImeTimers();revision++;if(transition!=null){CancellationSignal old=transition;transition=null;old.cancel();}}
     private void changeIme(boolean show,boolean immediate,boolean measureOnly){
         cancelTransition();if(!opened)return;
         measuring=measureOnly;
@@ -195,8 +224,16 @@ final class RemoteKeyboard extends LinearLayout {
     }
     private void normalIme(boolean show){
         InputMethodManager manager=getContext().getSystemService(InputMethodManager.class);
-        if(show){if(computer)editor.requestFocus();else editor.start();manager.showSoftInput(editor,InputMethodManager.SHOW_IMPLICIT);}
-        else manager.hideSoftInputFromWindow(editor.getWindowToken(),0);
+        if(show){
+            if(computer)editor.requestFocus();else editor.start();
+            // [custom] Use explicit flag (0) instead of SHOW_IMPLICIT plus WindowInsetsController.show(ime) for lock-screen/tablet reliability.
+            if(manager!=null)manager.showSoftInput(editor,0);
+            if(Build.VERSION.SDK_INT>=30){
+                WindowInsetsController ic=editor.getWindowInsetsController();
+                if(ic!=null)ic.show(WindowInsets.Type.ime());
+            }
+        }
+        else if(manager!=null)manager.hideSoftInputFromWindow(editor.getWindowToken(),0);
     }
     private void render(){
         setBackgroundColor(dark()?0xFF202124:0xFFE8EAED);
@@ -214,6 +251,9 @@ final class RemoteKeyboard extends LinearLayout {
     private void renderKeysIfNeeded(int width){
         if(!computer)return;int height=keyAreaHeight();
         if(layoutWidth==width&&layoutHeight==height)return;layoutWidth=width;layoutHeight=height;
+        int maxKeysWidth=ui.dp(860);
+        int sidePad=width>maxKeysWidth?(width-maxKeysWidth)/2:0;
+        keys.setPadding(ui.dp(3)+sidePad,ui.dp(4),ui.dp(3)+sidePad,ui.dp(4));
         stopRepeat();keyViews.clear();keys.removeAllViews();
         if(shortcuts){keys.addView(shortcutPanel.create(),new LayoutParams(-1,-1));return;}
         boolean landscape=getResources().getConfiguration().screenWidthDp>getResources().getConfiguration().screenHeightDp;
@@ -249,7 +289,7 @@ final class RemoteKeyboard extends LinearLayout {
             boolean penultimate=values[0].equals("⇧");float weight=value.equals("空格")?4:1;
             if(penultimate)weight=value.equals("⇧")||value.equals("⌫")?1:(6f/(values.length-2));
             boolean edge=penultimate&&(value.equals("⇧")||value.equals("⌫"));
-            int edgeWidth=Math.max(1,(layoutWidth-ui.dp(6))/8-ui.dp(5));
+            int edgeWidth=Math.max(1,(Math.min(layoutWidth,ui.dp(860))-ui.dp(6))/8-ui.dp(5));
             LayoutParams p=new LayoutParams(edge?edgeWidth:0,-1,edge?0:weight);p.setMargins(ui.dp(2.5f),ui.dp(3),ui.dp(2.5f),ui.dp(3));line.addView(key,p);
         }
         return line;

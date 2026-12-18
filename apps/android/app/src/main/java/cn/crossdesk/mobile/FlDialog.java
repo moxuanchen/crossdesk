@@ -7,11 +7,16 @@ import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.PathInterpolator;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -50,6 +55,7 @@ final class FlDialog {
     private View customView;
     private boolean cancelable = true;
     private boolean secure;
+    private EditText initialFocus;
     private Runnable onCancel;
     private final List<ActionSpec> actions = new ArrayList<>();
 
@@ -62,6 +68,7 @@ final class FlDialog {
     FlDialog view(View value) { this.customView = value; return this; }
     FlDialog cancelable(boolean value) { this.cancelable = value; return this; }
     FlDialog secure(boolean value) { this.secure = value; return this; }
+    FlDialog focusInput(EditText input) { this.initialFocus = input; return this; }
     FlDialog onCancel(Runnable value) { this.onCancel = value; return this; }
 
     FlDialog action(String label, ButtonTone tone, Runnable callback) {
@@ -156,9 +163,31 @@ final class FlDialog {
 
         shadowWrap.addView(card, new FrameLayout.LayoutParams(-1, -2));
         int screenWidth = ui.context.getResources().getDisplayMetrics().widthPixels;
-        int targetWidth = Math.min(ui.dp(348), screenWidth - ui.dp(40));
+        int targetWidth = dialogWidth(screenWidth);
         FrameLayout.LayoutParams cardLp = new FrameLayout.LayoutParams(targetWidth, -2, Gravity.CENTER);
         scrim.addView(shadowWrap, cardLp);
+        // [custom] Apply systemBars + displayCutout + IME insets and keep tablet/split-screen width responsive.
+        scrim.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets pad = insets.getInsets(
+                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(pad.left, pad.top, pad.right, pad.bottom);
+            } else {
+                v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
+        scrim.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            int avail = r - l - v.getPaddingLeft() - v.getPaddingRight();
+            if (avail <= 0) return;
+            int nextWidth = dialogWidth(avail);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) shadowWrap.getLayoutParams();
+            if (lp.width != nextWidth) {
+                lp.width = nextWidth;
+                shadowWrap.setLayoutParams(lp);
+            }
+        });
 
         dialog.setContentView(scrim, new FrameLayout.LayoutParams(-1, -1));
         Window window = dialog.getWindow();
@@ -167,26 +196,53 @@ final class FlDialog {
             window.setDimAmount(0f);
             window.setWindowAnimations(0);
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
-            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            int softInput = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            if (initialFocus != null) softInput |= WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE;
+            window.setSoftInputMode(softInput);
             if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             if (FlLiquidGlass.applyWindowBlur(window, ui) && card.getBackground() instanceof FlLiquidGlass.GlassDrawable gd) {
                 gd.setHasWindowBlur(true);
             }
         }
 
-        if (ValueAnimator.areAnimatorsEnabled()) {
+        boolean animate = ValueAnimator.areAnimatorsEnabled();
+        if (animate) {
             scrim.setAlpha(0f);
             shadowWrap.setScaleX(1.18f);
             shadowWrap.setScaleY(1.18f);
             shadowWrap.setAlpha(0f);
-            dialog.setOnShowListener(ignored -> {
+        }
+        Runnable showIme = () -> {
+            if (initialFocus == null || !dialog.isShowing() || !initialFocus.isAttachedToWindow()) return;
+            initialFocus.requestFocus();
+            initialFocus.setSelection(initialFocus.length());
+            InputMethodManager imm = ui.context.getSystemService(InputMethodManager.class);
+            if (imm != null) imm.showSoftInput(initialFocus, 0);
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController ic = initialFocus.getWindowInsetsController();
+                if (ic != null) ic.show(WindowInsets.Type.ime());
+            }
+        };
+        dialog.setOnShowListener(ignored -> {
+            if (animate) {
                 scrim.animate().alpha(1f).setDuration(240).setInterpolator(ENTER_SPRING).start();
                 shadowWrap.animate().scaleX(1f).scaleY(1f).alpha(1f)
                         .setDuration(404).setInterpolator(ENTER_SPRING).start();
-            });
-        }
+            }
+            if (initialFocus != null) {
+                initialFocus.post(showIme);
+                initialFocus.postDelayed(showIme, 120);
+            }
+        });
         dialog.show();
         return dialog;
+    }
+
+    private int dialogWidth(int availableWidth) {
+        boolean tablet = ui.context.getResources().getConfiguration().screenWidthDp >= 600;
+        int max = ui.dp(tablet ? 440 : 348);
+        int margin = ui.dp(tablet ? 64 : 40);
+        return Math.max(1, Math.min(max, availableWidth - margin));
     }
 
     private TextView buildActionButton(ActionSpec spec, Dialog dialog, View scrim, View card, boolean[] dismissing) {

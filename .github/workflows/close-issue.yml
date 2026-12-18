@@ -1,9 +1,10 @@
 name: Close Inactive Issues
 
 on:
-  schedule:
-    # run every day at midnight
-    - cron: "0 0 * * *"
+  # [custom] Disabled scheduled inactive-issue closer on fork.
+  # schedule:
+  #   # run every day at midnight
+  #   - cron: "0 0 * * *"
   workflow_dispatch:
 
 permissions:

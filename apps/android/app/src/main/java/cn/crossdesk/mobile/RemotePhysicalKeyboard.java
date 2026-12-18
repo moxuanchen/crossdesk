@@ -45,27 +45,52 @@ final class RemotePhysicalKeyboard {
         presses.put(identity(event.getDeviceId(), event.getKeyCode()), new Press(0, true, false));
     }
 
+    // [custom] Detect physical keyboard events reliably across USB/Bluetooth/pogo-pin keyboards and Android compatibility layers.
+    static boolean isHardwareKeyEvent(KeyEvent event) {
+        if (event == null || (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0) return false;
+        InputDevice device = event.getDevice();
+        if (device != null) {
+            if (device.isVirtual()) return false;
+            return event.isFromSource(InputDevice.SOURCE_KEYBOARD)
+                    || device.supportsSource(InputDevice.SOURCE_KEYBOARD)
+                    || device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
+        }
+        if (event.getScanCode() <= 0 || (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) return false;
+        int key = event.getKeyCode();
+        return key != KeyEvent.KEYCODE_BACK && key != KeyEvent.KEYCODE_HOME
+                && key != KeyEvent.KEYCODE_VOLUME_UP && key != KeyEvent.KEYCODE_VOLUME_DOWN
+                && key != KeyEvent.KEYCODE_POWER;
+    }
+
+    private static int keyToken(KeyEvent event) {
+        int key = event.getKeyCode();
+        return key != KeyEvent.KEYCODE_UNKNOWN ? key : (event.getScanCode() > 0 ? -event.getScanCode() : 0);
+    }
+
     boolean down(KeyEvent event, boolean hardware, boolean layoutText, boolean windowsHost,
                  IntPredicate forwardNewPress) {
         int device = event.getDeviceId(), key = event.getKeyCode();
-        long id = identity(device, key);
+        int keyToken = keyToken(event);
+        long id = identity(device, keyToken);
         if (!layoutText) accents.remove(device);
         if (event.getRepeatCount() != 0) {
             Press existing = presses.get(id);
-            if (existing == null) return false;
-            if (existing.code == 0) {
-                if (layoutText) typeCharacter(event);
-            } else if (existing.repeatable) sender.key(existing.code, true);
-            return true;
+            if (existing != null) {
+                if (existing.code == 0) {
+                    if (layoutText) typeCharacter(event);
+                } else if (existing.repeatable) sender.key(existing.code, true);
+                return true;
+            }
+            // [custom] Recover repeats as a fresh press if transient focus/config changes cleared prior press state.
         }
         // Android can deliver a new first down after dropping the previous up.
-        up(device, key);
+        up(device, keyToken);
 
         boolean capsAsTab = hardware && altCapsAsAltTab && key == KeyEvent.KEYCODE_CAPS_LOCK
                 && (isPhysicalAlt(device, KeyEvent.KEYCODE_ALT_LEFT) || isPhysicalAlt(device, KeyEvent.KEYCODE_ALT_RIGHT));
-        int code = KeyMap.windowsCode(key);
+        int code = KeyMap.windowsCode(event);
         if (capsAsTab) code = TAB;
-        else if (hardware && rightCtrlAsWin && key == KeyEvent.KEYCODE_CTRL_RIGHT) code = WIN;
+        else if (hardware && rightCtrlAsWin && (key == KeyEvent.KEYCODE_CTRL_RIGHT || event.getScanCode() == 97)) code = WIN;
         else if (isEscBack(event)) code = 0x1B;
         if (!forwardNewPress.test(code)) {
             accents.remove(device);
@@ -87,6 +112,31 @@ final class RemotePhysicalKeyboard {
         // Android repeats Caps (including after Alt goes up before Caps).
         presses.put(id, new Press(code, hardware, !capsAsTab && !modifier(code)));
         if (held.add(code)) sender.key(code, true);
+        return true;
+    }
+
+    // [custom] Support legacy/OEM ACTION_MULTIPLE batch character commits and repeated hardware key events.
+    @SuppressWarnings("deprecation")
+    boolean multiple(KeyEvent event, boolean hardware, boolean layoutText, boolean windowsHost,
+                     IntPredicate forwardNewPress) {
+        if (event == null) return false;
+        int key = event.getKeyCode();
+        if (key == KeyEvent.KEYCODE_UNKNOWN) {
+            String chars = event.getCharacters();
+            if (chars != null && !chars.isEmpty() && forwardNewPress.test(0)) {
+                accents.remove(event.getDeviceId());
+                commit.accept(chars);
+                return true;
+            }
+            return false;
+        }
+        int code = KeyMap.windowsCode(event);
+        if (code == 0 || !forwardNewPress.test(code)) return false;
+        int count = Math.max(1, Math.min(64, event.getRepeatCount()));
+        for (int i = 0; i < count; i++) {
+            sender.key(code, true);
+            sender.key(code, false);
+        }
         return true;
     }
 
@@ -135,6 +185,10 @@ final class RemotePhysicalKeyboard {
         return true;
     }
 
+    boolean up(KeyEvent event) {
+        return event != null && up(event.getDeviceId(), keyToken(event));
+    }
+
     boolean up(int device, int key) {
         Press press = presses.remove(identity(device, key));
         if (press == null) return false;
@@ -176,9 +230,13 @@ final class RemotePhysicalKeyboard {
                 || (event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) != 0) return false;
         // A compatibility layer can preserve KEY_ESC even if it loses the device ID.
         if (event.getScanCode() == SCAN_ESC) return true;
+        /* [upstream default]
         // The Honor GT2 Pro smart keyboard reports Esc as Linux KEY_BACK on this tablet.
         if (event.getScanCode() != SCAN_BACK || !"CHG-W60".equals(Build.MODEL)
                 || (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) return false;
+        */
+        // [custom] Generalize Esc-as-KEY_BACK handling to all physical alphabetic keyboards, not only CHG-W60.
+        if (event.getScanCode() != SCAN_BACK || (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) return false;
         InputDevice device = event.getDevice();
         return device != null && !device.isVirtual()
                 && device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;

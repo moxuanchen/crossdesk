@@ -1,9 +1,9 @@
 name: Check component versions
 
 on:
-  # [custom] Disabled automatic push trigger; keep manual dispatch.
+  # [custom] Disabled automatic push and pull_request triggers; keep manual dispatch.
   # push:
-  pull_request:
+  # pull_request:
   workflow_dispatch:
 
 permissions:

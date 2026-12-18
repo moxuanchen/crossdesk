@@ -19,7 +19,7 @@
     1. `prepare-version` → `build-android-arm64` → `sign-android-arm64`：读取 `.github/custom-versions.json` 中 `android` 配置（可由输入参数临时覆盖），注入 `CROSSDESK_UPDATE_PUBLIC_KEY` 与按公式自动递增的 `versionCode`（`major*1000000 + minor*10000 + rev*100 + patch`），编译并签名 `arm64-v8a` APK，校验 16 KB ELF/ZIP 对齐与内置隐私文档。
     2. `publish-android-release`（默认开启）：拉取当前最新 Release 的 `version.json`，以 `--tag android-<version>` 调用 `.github/scripts/update_version_manifest.py` 仅更新 `android-arm64` 条目并保留已有 Windows 端元数据与 `windows-x64` 信息，签名后上传 `.apk` 与合并后的 `version.json` 至独立的 `android-v<base>-<patch>` Release。
   - **并发发布保护**：两个发布任务共享 `concurrency.group: crossdesk-custom-release-publish`（`cancel-in-progress: false`），编译阶段完全并行，发布阶段自动串行合并，避免同时触发双端时 `version.json` 互相覆盖。
-- **关闭上游自动触发**：已注释掉 `build.yml`、`build-cli.yml`、`build-mcp.yml`、`check-versions.yml` 的 `push` 触发器，保留 `workflow_dispatch` / `pull_request`。
+- **关闭上游自动触发**：已注释掉 `build.yml`、`build-cli.yml`、`build-mcp.yml`、`check-versions.yml`、`build-android.yml`、`build-ios.yml`、`build-harmony.yml`、`build-linux-image.yml`、`release-mobile.yml`、`release-cli.yml`、`release-mcp.yml`、`update-version-json.yml` 与 `close-issue.yml` 的 `push` / `pull_request` / `release` / `schedule` 自动触发器，仅保留手动 `workflow_dispatch`（及必要的 `workflow_call`）。
 
 ---
 
@@ -132,6 +132,7 @@ powershell -ExecutionPolicy Bypass -File .\apps\desktop\scripts\windows\trust_cu
 
 导入后，后续所有使用同一 `.pfx` 签名的自定义安装包都会被本机直接信任。
 
+<!-- [custom] Local build instructions hidden; use GitHub Actions custom workflows instead.
 ---
 
 ## 五、本地构建参考（可选）
@@ -154,3 +155,4 @@ xmake b -vy crossdesk
 ### Android arm64 控制端
 
 需在 **Linux 或 macOS** 环境下安装 JDK 17+、Android SDK Platform 36.1、Build Tools 36.0.0、NDK `28.2.13676358`、Xmake ≥ 3.1.1、CMake、Python 3.9+，具体命令参见 [apps/android/README.md](../apps/android/README.md#构建)。
+-->
