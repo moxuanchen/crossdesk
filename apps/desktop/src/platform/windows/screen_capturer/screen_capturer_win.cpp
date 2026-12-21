@@ -641,7 +641,7 @@ int ScreenCapturerWin::Init(const int fps, cb_desktop_data cb) {
     if (fresh_frame && privacy_ && privacy_virtual_capture_.load() &&
         !mapped_stream_id.empty()) privacy_->NoteDisplayOffFrame();
     if (privacy_ && privacy_->Engaged() && !IsWindowsPrivacyDesktopAvailable()) {
-      privacy_->Fail("Secure or unavailable desktop; privacy screen will turn off");
+      privacy_->SuspendForDesktop();
     }
     if (mapped_stream_id.empty()) {
       if (!invalid_stream_id_logged_.exchange(true,
@@ -1072,6 +1072,7 @@ int ScreenCapturerWin::Start(bool show_cursor) {
     LOG_INFO("Windows capturer: deferring normal capture until the user "
              "desktop is available");
   }
+  if (privacy_) privacy_->SecureCaptureChanged(!user_desktop);
   NotifyPrivacyCapture(user_desktop);
   capture_task_ = std::async(std::launch::async,
       &ScreenCapturerWin::SecureDesktopCaptureLoop, this, !user_desktop);
@@ -1079,7 +1080,10 @@ int ScreenCapturerWin::Start(bool show_cursor) {
 }
 
 void ScreenCapturerWin::RequestStop() {
-  if (running_.exchange(false)) NotifyPrivacyCapture(false);
+  if (running_.exchange(false)) {
+    if (privacy_) privacy_->SecureCaptureChanged(false);
+    NotifyPrivacyCapture(false);
+  }
   virtual_display_.RequestCancel();
 }
 
@@ -1100,6 +1104,7 @@ int ScreenCapturerWin::FinishStop() {
   // Management and backend teardown share the capture thread and its WinRT
   // apartment. Publish completion only after the final callback has drained.
   last_capture_progress_tick_.store(0, std::memory_order_relaxed);
+  if (privacy_) privacy_->SecureCaptureChanged(false);
   NotifyPrivacyCapture(false);
   JoinVirtualDisplayThread();
   ResetPostSecureDesktopState();
@@ -1455,9 +1460,29 @@ void ScreenCapturerWin::RebuildAliasesFromImpl(bool preserve_backend_slots) {
 }
 
 bool ScreenCapturerWin::RestartCaptureBackendAfterSecureDesktop() {
-  NotifyPrivacyCapture(false);
+  if (privacy_) {
+    if (privacy_->SupportsCrossDesktop()) {
+      privacy_->CaptureDisplayLost();
+    } else {
+      privacy_->CaptureChanged(false);
+    }
+  }
   if (!impl_ || !running_.load(std::memory_order_relaxed)) return false;
   const int monitor = monitor_index_.load(std::memory_order_relaxed);
+  if (GetWindowsPrivacyOutputState() == PrivacyOutputState::isolated) {
+    const auto usbmmidd_name = GetDisplayLabel(FindUsbmmiddDisplayDeviceName());
+    if (!usbmmidd_name.empty()) {
+      std::lock_guard lock(alias_mutex_);
+      if (pre_privacy_monitor_ < 0) {
+        pre_privacy_displays_ = canonical_displays_;
+        pre_privacy_replacement_ = replacement_display_name_;
+        pre_privacy_replacement_slot_ = replacement_display_slot_;
+        pre_privacy_monitor_ = monitor;
+      }
+      replacement_display_name_ = usbmmidd_name;
+      replacement_display_slot_ = monitor;
+    }
+  }
   LOG_INFO("Windows capturer: restarting DXGI/WGC/GDI after secure desktop");
   impl_->Stop();
   if (StartPreferredBackend(monitor)) {
@@ -1486,10 +1511,16 @@ void ScreenCapturerWin::CheckDisplayPresence(ULONGLONG now) {
   // Topology events accelerate the next probe, but driver rebuild callbacks
   // must not flood QueryDisplayConfig. Polling also covers WGC/GDI and unplug
   // events that NVIDIA does not expose as a changed DXGI output.
+  const auto isolation = GetWindowsPrivacyOutputState();
   const auto elapsed = now - last_display_probe_tick_;
+  const bool fast_privacy_probe =
+      isolation != PrivacyOutputState::inactive &&
+      !privacy_virtual_capture_.load(std::memory_order_relaxed);
+  const ULONGLONG min_interval = fast_privacy_probe ? 50 : 250;
   if (last_display_probe_tick_ != 0 &&
-      (elapsed < 250 || (elapsed < 1000 &&
-       !display_probe_requested_.load(std::memory_order_relaxed)))) return;
+      (elapsed < min_interval ||
+       (!fast_privacy_probe && elapsed < 1000 &&
+        !display_probe_requested_.load(std::memory_order_relaxed)))) return;
   last_display_probe_tick_ = now;
   const bool topology_changed =
       display_probe_requested_.exchange(false, std::memory_order_relaxed);
@@ -1502,7 +1533,6 @@ void ScreenCapturerWin::CheckDisplayPresence(ULONGLONG now) {
       last_capture_progress_tick_.load(std::memory_order_relaxed);
   const bool stalled = last_progress != 0 && now >= last_progress &&
                        now - last_progress >= kCaptureStallTimeoutMs;
-  const auto isolation = GetWindowsPrivacyOutputState();
   if (isolation != PrivacyOutputState::inactive) {
     headless_recovery_.ShouldProvision(now, false, false, false);
     display_return_recovery_.Reset();
@@ -1518,7 +1548,11 @@ void ScreenCapturerWin::CheckDisplayPresence(ULONGLONG now) {
       pre_privacy_monitor_ = monitor_index_.load();
     }
     privacy_virtual_capture_.store(capturing_target && replacement_display_name_ == name);
-    virtual_display_ready_.store(!name.empty() && !privacy_virtual_capture_.load());
+    const bool want_ready = !name.empty() && !privacy_virtual_capture_.load();
+    const bool was_ready = virtual_display_ready_.exchange(want_ready);
+    if (want_ready && !was_ready && isolation == PrivacyOutputState::isolated) {
+      last_virtual_adoption_tick_ = 0;
+    }
     return;
   }
   privacy_virtual_capture_.store(false);
@@ -1769,6 +1803,27 @@ bool ScreenCapturerWin::GetCurrentCaptureRegion(int* left, int* top, int* width,
   if (current_monitor < 0 ||
       current_monitor >= static_cast<int>(canonical_displays_.size())) {
     current_monitor = 0;
+  }
+
+  if (GetWindowsPrivacyOutputState() == PrivacyOutputState::isolated) {
+    const std::wstring usbmmidd_device = FindUsbmmiddDisplayDeviceName();
+    if (!usbmmidd_device.empty()) {
+      DEVMODEW mode{};
+      mode.dmSize = sizeof(mode);
+      if (EnumDisplaySettingsExW(usbmmidd_device.c_str(), ENUM_CURRENT_SETTINGS,
+                                 &mode, 0)) {
+        const int usb_width = static_cast<int>(mode.dmPelsWidth) & ~1;
+        const int usb_height = static_cast<int>(mode.dmPelsHeight) & ~1;
+        if (usb_width > 0 && usb_height > 0) {
+          *left = mode.dmPosition.x;
+          *top = mode.dmPosition.y;
+          *width = usb_width;
+          *height = usb_height;
+          *display_name = MakeDisplayStreamId(static_cast<size_t>(current_monitor));
+          return true;
+        }
+      }
+    }
   }
 
   const auto& display = canonical_displays_[current_monitor];
@@ -2102,6 +2157,9 @@ int ScreenCapturerWin::SecureDesktopCaptureLoop(bool normal_backend_suspended) {
     }
     const bool privacy_available =
         desktop_available && IsWindowsPrivacyDesktopAvailable();
+    if (privacy_) {
+      privacy_->SecureCaptureChanged(!desktop_available || status.capture_active);
+    }
     if (!desktop_available) desktop_was_unavailable = true;
     // Remember automatic privacy even if the connection started while locked
     // and its first enable attempt has already failed.
@@ -2346,6 +2404,10 @@ int ScreenCapturerWin::SecureDesktopCaptureLoop(bool normal_backend_suspended) {
     }
 
     if (frame_delivered && !secure_frame.empty()) {
+      if (privacy_ &&
+          GetWindowsPrivacyOutputState() == PrivacyOutputState::isolated) {
+        privacy_->NoteDisplayOffFrame();
+      }
       EmitCapturedFrame(secure_frame.data(),
                         static_cast<int>(secure_frame.size()), captured_width,
                         captured_height, display_name.c_str(), nullptr, true);

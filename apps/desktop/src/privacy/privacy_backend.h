@@ -42,11 +42,13 @@ class PrivacyBackend {
   virtual ~PrivacyBackend() = default;
   virtual PrivacyCapabilities Query() = 0;
   virtual PrivacyCapabilities QueryForMode(bool display_off) { return Query(); }
+  virtual bool SupportsCrossDesktopDisplayOff() const { return false; }
   virtual bool Enable(bool block_input, const PrivacyScreenText& text,
                       std::string& error) = 0;
   // Update a live cover and its local shortcut policy without exposing the desktop.
   virtual void UpdateText(const PrivacyScreenText& text) {}
   virtual void Recover() = 0;
+  virtual void Recover(bool /*turn_off_monitor*/) { Recover(); }
   virtual bool IsRecovered() const = 0;
   virtual bool RecoveryPending() const { return false; }
   virtual PrivacyHealth Poll() = 0;

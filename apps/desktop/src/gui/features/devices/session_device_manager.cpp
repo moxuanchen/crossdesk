@@ -1001,8 +1001,19 @@ void SessionDeviceManager::UpdateInteractions(bool window_shortcut_in_progress,
   bool capture_needed = !controllers.empty();
   // The persistent Windows host owns the idle policy. Its frontend still
   // handles the display and system requests for locally captured LAN sessions.
+  bool wake_display = true;
+#ifdef _WIN32
+  if (owner_.config_center_->GetPrivacyScreenMode() ==
+          PrivacyScreenMode::display_off &&
+      (owner_.privacy_.Requested() ||
+       (owner_.config_center_->IsEnablePrivacyScreen() &&
+        !owner_.screen_capturer_is_started_))) {
+    wake_display = false;
+  }
+#endif
   screen_sharing_power_.Update(capture_needed, owner_.managed_host_frontend_
-      ? KeepAwakeMode::off : owner_.config_center_->GetKeepAwakeMode());
+      ? KeepAwakeMode::off : owner_.config_center_->GetKeepAwakeMode(),
+      wake_display);
 
   // Restore the previous session's modes and apply the new controller's saved
   // selections before starting capture or allowing an early input return.

@@ -55,6 +55,15 @@ bool PrivacyController::PreparingDisplayOff() const {
   return status_.state == PrivacyState::starting &&
          (enable_pending_ ? text_.display_off : preparing_display_off_);
 }
+bool PrivacyController::CrossDesktopDisplayOffLocked() const {
+  return backend_ && backend_->SupportsCrossDesktopDisplayOff() &&
+         (text_.display_off || preparing_display_off_ ||
+          status_.physical_displays_off);
+}
+bool PrivacyController::SupportsCrossDesktop() const {
+  std::lock_guard lock(mutex_);
+  return CrossDesktopDisplayOffLocked();
+}
 void PrivacyController::SetText(const PrivacyScreenText& text) {
   std::lock_guard lock(mutex_);
   if (text_.unlock_hint == text.unlock_hint && text_.locked_hint == text.locked_hint &&
@@ -128,26 +137,32 @@ void PrivacyController::EnableOnConnectionLocked() {
   SetState(PrivacyState::starting, "Enabling privacy on connection");
   WakeLocked();
 }
-void PrivacyController::Disable() {
+void PrivacyController::Disable(bool turn_off_monitor) {
   std::lock_guard lock(mutex_);
-  DisableLocked();
+  DisableLocked(turn_off_monitor);
 }
-void PrivacyController::DisableLocked() {
+void PrivacyController::DisableLocked(bool turn_off_monitor) {
   // A suspended session is no longer engaged, but still has automatic intent.
   automatic_enable_ = false;
   resume_after_unlock_ = false;
+  if (turn_off_monitor) turn_off_monitor_on_recover_ = true;
   // Nothing to restore when privacy is already off and no cleanup is retrying.
-  if (quit_ || (!engaged_.load() && !disable_pending_)) return;
+  if (quit_ || (!engaged_.load() && !disable_pending_)) {
+    turn_off_monitor_on_recover_ = false;
+    return;
+  }
   enable_pending_ = false;
   failure_.clear();
   disable_pending_ = true;
   SetState(PrivacyState::stopping, "Restoring local desktop and input");
   WakeLocked();
 }
-void PrivacyController::Disconnected() { Disable(); }
+void PrivacyController::Disconnected(bool turn_off_monitor) {
+  Disable(turn_off_monitor);
+}
 void PrivacyController::SuspendForDesktop() {
   std::lock_guard lock(mutex_);
-  if (quit_) return;
+  if (quit_ || CrossDesktopDisplayOffLocked()) return;
   if (automatic_enable_) resume_after_unlock_ = true;
   FailLocked(automatic_enable_
                  ? "Secure desktop or lock screen; automatic privacy will resume after desktop recovery"
@@ -198,8 +213,14 @@ void PrivacyController::CaptureChanged(bool running) {
       automatic_enable_ && enable_pending_ && !capture_running_;
   capture_running_ = running;
   if (!running && !waiting_for_initial_capture &&
+      !(CrossDesktopDisplayOffLocked() && secure_capture_running_) &&
       !(preparing_display_off_ && status_.state == PrivacyState::starting))
     FailLocked(kCaptureChanged);
+  WakeLocked();
+}
+void PrivacyController::SecureCaptureChanged(bool running) {
+  std::lock_guard lock(mutex_);
+  secure_capture_running_ = running;
   WakeLocked();
 }
 void PrivacyController::IdleCaptureStopped() {
@@ -254,9 +275,10 @@ void PrivacyController::Run(Factory factory) {
         }
       }
       if (disable_pending_) {
+        const bool turn_off_monitor = turn_off_monitor_on_recover_;
         if (backend_) {
           lock.unlock();
-          backend_->Recover();
+          backend_->Recover(turn_off_monitor);
           lock.lock();
         }
         if (backend_ && backend_->RecoveryPending()) {
@@ -275,6 +297,7 @@ void PrivacyController::Run(Factory factory) {
           if (status_.state != PrivacyState::failed)
             SetState(PrivacyState::failed, "Could not release every privacy resource");
         } else {
+          turn_off_monitor_on_recover_ = false;
           status_.overlay_active = status_.input_blocked = false;
           if (!enable_pending_) {
             engaged_.store(false);
@@ -289,9 +312,14 @@ void PrivacyController::Run(Factory factory) {
         if (!enable_pending_ || disable_pending_) continue;
         status_.supported = caps.overlay;
         status_.input_block_supported = caps.block_input;
+        const bool capture_ready =
+            capture_running_ ||
+            (text_.display_off && backend_ &&
+             backend_->SupportsCrossDesktopDisplayOff() &&
+             secure_capture_running_);
         if (!caps.overlay || (block_requested_ && !caps.block_input)) {
           FailLocked("Privacy screen unavailable: " + caps.reason);
-        } else if (!capture_running_) {
+        } else if (!capture_ready) {
           if (!automatic_enable_ || Now() - started_ > 10000)
             FailLocked("No desktop capture available for privacy screen");
         } else {

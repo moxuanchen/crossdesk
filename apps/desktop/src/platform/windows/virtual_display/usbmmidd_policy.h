@@ -44,6 +44,13 @@ inline constexpr char kCrossDeskPrivacyDisplayPlugCommand[] = "virtual-display-p
 inline constexpr char kCrossDeskVirtualDisplayUnplugCommand[] =
     "virtual-display-unplug";
 inline constexpr char kCrossDeskPrivacyDisplayUnplugCommand[] = "virtual-display-unplug:privacy";
+inline constexpr char kCrossDeskPrivacyDisplayStartCommand[] = "privacy-display-start";
+inline constexpr char kCrossDeskPrivacyDisplayStartPrefix[] = "privacy-display-start:";
+inline constexpr char kCrossDeskPrivacyDisplayStatusCommand[] = "privacy-display-status";
+inline constexpr char kCrossDeskPrivacyDisplayStopCommand[] = "privacy-display-stop";
+inline constexpr char kCrossDeskPrivacyDisplayStopDpmsCommand[] = "privacy-display-stop:dpms";
+inline constexpr wchar_t kCrossDeskPrivacyIsolationEventName[] =
+    L"Local\\CrossDesk.PrivacyIsolatedOutput";
 
 struct VirtualDisplayMode {
   int width = 0;

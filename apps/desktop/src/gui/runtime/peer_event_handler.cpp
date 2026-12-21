@@ -707,10 +707,20 @@ void PeerEventHandler::ProcessConnectionStatus(MiniRtcConnectionStatus status,
           handler->RecordIncomingConnection(remote_id, connected_at);
         }
         runtime->disconnect_lock_.Connected(remote_id);
+#ifdef _WIN32
+        runtime->pending_privacy_dpms_disconnect_ = false;
+        const bool skip_unattended_auto_privacy =
+            runtime->unattended_host_ && runtime->local_gui_ready_.load() &&
+            !handler->IsDirect();
+#else
+        const bool skip_unattended_auto_privacy = false;
+#endif
         // Local privacy requires explicit desktop capability. Host info may
         // arrive before Connected; consume that saved capability here.
         const bool automatic_enable = runtime->privacy_sessions_.Connected(
-            remote_id, runtime->config_center_->IsEnablePrivacyScreen());
+            remote_id,
+            !skip_unattended_auto_privacy &&
+                runtime->config_center_->IsEnablePrivacyScreen());
         runtime->ApplyPrivacyAdmission(automatic_enable);
       }
       if (status != MiniRtcConnectionConnected &&

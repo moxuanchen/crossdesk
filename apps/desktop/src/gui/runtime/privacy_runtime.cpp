@@ -46,7 +46,14 @@ void GuiRuntime::SetControllerPrivacySupport(const std::string& remote_id,
 
   const bool automatic_enable =
       privacy_sessions_.SetSupported(remote_id, supported);
-  ApplyPrivacyAdmission(automatic_enable &&
+#ifdef _WIN32
+  const bool skip_unattended_auto_privacy =
+      unattended_host_ && local_gui_ready_.load() &&
+      remote_id.rfind("lan/", 0) != 0;
+#else
+  const bool skip_unattended_auto_privacy = false;
+#endif
+  ApplyPrivacyAdmission(automatic_enable && !skip_unattended_auto_privacy &&
                         config_center_->IsEnablePrivacyScreen());
 }
 

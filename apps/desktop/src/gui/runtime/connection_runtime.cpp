@@ -17,6 +17,7 @@
 #include "runtime/device_presence_request.h"
 #include "runtime/gui_runtime.h"
 #ifdef _WIN32
+#include "privacy_display_off.h"
 #include "service_host.h"
 #include "platform/windows/gui/application/device_registration.h"
 #endif
@@ -401,9 +402,27 @@ void GuiRuntime::HandleServerControllerDisconnected(
 #endif
     if (!has_connected_controller) {
       ++display_resolution_epoch_;
+#ifdef _WIN32
+      const bool defer_privacy_for_lock_dpms =
+          lock_on_disconnect && !HasOtherLockControllers() &&
+          config_center_->GetPrivacyScreenMode() ==
+              PrivacyScreenMode::display_off &&
+          (privacy_.Requested() || privacy_.Engaged() ||
+           config_center_->IsEnablePrivacyScreen());
+      if (defer_privacy_for_lock_dpms) {
+        // Hold display_off until HandleScreenLock locks the workstation so the
+        // desktop never flashes on the physical monitor during disconnect.
+        pending_privacy_dpms_disconnect_ = true;
+      } else {
+        pending_privacy_dpms_disconnect_ = false;
+        privacy_.Disconnected(false);
+        if (managed_host_frontend_) privacy_.CaptureChanged(false);
+      }
+#else
       // Serialize recovery with privacy admission on a concurrent reconnect.
       privacy_.Disconnected();
       if (managed_host_frontend_) privacy_.CaptureChanged(false);
+#endif
     }
   }
   clipboard_.ForgetWeb(remote_id);
@@ -481,8 +500,50 @@ void GuiRuntime::HandleScreenLock() {
   // Serialize request consumption with incoming admission so a reconnect
   // cancels a pending lock before it can interrupt the new controller.
   std::unique_lock lock(connection_status_mutex_);
-  if (!disconnect_lock_.TakeRequest(config_center_->IsLockOnDisconnect() && !HasOtherLockControllers()))
+#ifdef _WIN32
+  const bool lock_with_dpms =
+      std::exchange(pending_privacy_dpms_disconnect_, false);
+#endif
+  if (!disconnect_lock_.TakeRequest(config_center_->IsLockOnDisconnect() && !HasOtherLockControllers())) {
+#ifdef _WIN32
+    if (lock_with_dpms && connection_status_.empty()) {
+      privacy_.Disconnected(false);
+      if (managed_host_frontend_) privacy_.CaptureChanged(false);
+    }
+#endif
     return;
+  }
+#ifdef _WIN32
+  if (lock_with_dpms) {
+    // Release display wake assertions before locking so monitors do not stay on.
+    devices_.ReleaseDisplayPower();
+    // Restore while the interactive desktop is still available. This forced
+    // path does not reacquire connection_status_mutex_.
+    RestoreHostDisplayResolutions(true);
+    if (LockScreen()) {
+      LOG_INFO("Requested screen lock after last controller disconnected (privacy DPMS)");
+    }
+    lock.unlock();
+    const auto wait_deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    while (std::chrono::steady_clock::now() < wait_deadline) {
+      if (QueryScreenLock() == ScreenLockState::locked) break;
+      if (!ConnectedControllers().empty()) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+    lock.lock();
+    if (connection_status_.empty()) {
+      const bool was_engaged = privacy_.Engaged() || privacy_.Requested();
+      privacy_.Disconnected(/*turn_off_monitor=*/true);
+      if (managed_host_frontend_) privacy_.CaptureChanged(false);
+      lock.unlock();
+      if (!was_engaged) {
+        WindowsPrivacyDisplayOff::RequestMonitorPowerOff();
+      }
+    }
+    return;
+  }
+#endif
   // Restore while the interactive desktop is still available. This forced
   // path does not reacquire connection_status_mutex_.
   RestoreHostDisplayResolutions(true);

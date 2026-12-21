@@ -9,9 +9,14 @@
 #include <algorithm>
 #include <charconv>
 #include <cstring>
+#include <mutex>
+#include <nlohmann/json.hpp>
 #include <thread>
 #include <vector>
 
+#include "../service/named_pipe_deadline.h"
+#include "../service/service_host.h"
+#include "../virtual_display/usbmmidd_policy.h"
 #include "../virtual_display/usbmmidd_virtual_display.h"
 #include "../virtual_display/virtual_display_provisioner.h"
 #include "../windows_thread_dpi.h"
@@ -20,8 +25,35 @@
 
 namespace crossdesk {
 namespace {
-constexpr wchar_t kIsolationEvent[] = L"Local\\CrossDesk.PrivacyIsolatedOutput";
+using Json = nlohmann::json;
 constexpr UINT32 kApplyPaths = SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_VIRTUAL_MODE_AWARE;
+
+bool QueryPrivacyService(const std::string& command, DWORD timeout_ms,
+                         Json* json, std::string* error) {
+  std::vector<uint8_t> response;
+  DWORD code = 0;
+  std::string local_err;
+  if (!QueryNamedPipeWithDeadline(kCrossDeskServicePipeName, command,
+                                  timeout_ms, &response, &local_err, &code)) {
+    if (error) *error = local_err + ":" + std::to_string(code);
+    return false;
+  }
+  const auto parsed = Json::parse(response.begin(), response.end(), nullptr, false);
+  if (parsed.is_discarded() || !parsed.is_object()) {
+    if (error) *error = "invalid_service_json";
+    return false;
+  }
+  if (json) *json = parsed;
+  if (!parsed.value("ok", false)) {
+    if (error) *error = parsed.value("error", std::string("service_error"));
+    return false;
+  }
+  return true;
+}
+
+std::mutex g_service_available_mutex;
+ULONGLONG g_service_available_checked_tick = 0;
+bool g_service_available_cached = false;
 
 bool SameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO& a, const DISPLAYCONFIG_PATH_TARGET_INFO& b) {
   return a.id == b.id && a.adapterId.LowPart == b.adapterId.LowPart &&
@@ -365,7 +397,7 @@ DWORD IsolateDisplay(HANDLE (&watched)[2], HANDLE state, HANDLE ready,
 }  // namespace
 
 PrivacyOutputState GetWindowsPrivacyOutputState() {
-  Handle state{OpenEventW(SYNCHRONIZE, FALSE, kIsolationEvent)};
+  Handle state{OpenEventW(SYNCHRONIZE, FALSE, kCrossDeskPrivacyIsolationEventName)};
   if (!state.value) return PrivacyOutputState::inactive;
   return WaitForSingleObject(state.value, 0) == WAIT_OBJECT_0
       ? PrivacyOutputState::isolated : PrivacyOutputState::transitioning;
@@ -381,7 +413,7 @@ int RunWindowsPrivacyDisplayGuard(int argc, char** argv) {
   if (!owner.value || GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
   Layout original;
   if (!original.Read()) return ERROR_BAD_CONFIGURATION;
-  Handle state{CreateEventW(nullptr, TRUE, FALSE, kIsolationEvent)};
+  Handle state{CreateEventW(nullptr, TRUE, FALSE, kCrossDeskPrivacyIsolationEventName)};
   if (!state.value || GetLastError() == ERROR_ALREADY_EXISTS) return ERROR_BUSY;
   ScopedWindowsPhysicalCoordinates coordinates;
   std::vector<MaximizedWindow> maximized;
@@ -438,6 +470,36 @@ int RunWindowsPrivacyDisplayGuard(int argc, char** argv) {
   return result;
 }
 
+bool WindowsPrivacyDisplayOff::IsServiceAvailable() {
+  std::lock_guard lock(g_service_available_mutex);
+  const ULONGLONG now = GetTickCount64();
+  if (g_service_available_checked_tick != 0 &&
+      now - g_service_available_checked_tick < 1500) {
+    return g_service_available_cached;
+  }
+  Json json;
+  std::string error;
+  bool ok = QueryPrivacyService(kCrossDeskPrivacyDisplayStatusCommand, 500,
+                                &json, &error);
+  if (!ok && error == "secure_input_helper_not_ready") {
+    ok = true;
+  }
+  g_service_available_cached = ok;
+  g_service_available_checked_tick = now;
+  return ok;
+}
+
+bool WindowsPrivacyDisplayOff::RequestMonitorPowerOff() {
+  Json json;
+  std::string error;
+  const bool ok = QueryPrivacyService(kCrossDeskPrivacyDisplayStopDpmsCommand,
+                                      1500, &json, &error);
+  if (!ok) {
+    LOG_WARN("Privacy display: monitor power-off request failed: {}", error);
+  }
+  return ok;
+}
+
 WindowsPrivacyDisplayOff::~WindowsPrivacyDisplayOff() {
   Stop();
   if (process_) {
@@ -448,6 +510,45 @@ WindowsPrivacyDisplayOff::~WindowsPrivacyDisplayOff() {
 }
 
 bool WindowsPrivacyDisplayOff::Start(std::string& error) {
+  Json json;
+  std::string service_error;
+  bool service_ok = QueryPrivacyService(kCrossDeskPrivacyDisplayStartCommand,
+                                        2000, &json, &service_error);
+  if (!service_ok && service_error == "secure_input_helper_not_ready") {
+    Sleep(250);
+    service_error.clear();
+    service_ok = QueryPrivacyService(kCrossDeskPrivacyDisplayStartCommand,
+                                     2000, &json, &service_error);
+  }
+  if (service_ok) {
+    using_service_ = true;
+    service_active_ = true;
+    service_isolated_ = json.value("isolated", false);
+    stop_sent_ = false;
+    dpms_sent_ = false;
+    last_poll_tick_ = 0;
+    last_ok_tick_ = GetTickCount64();
+    last_service_health_ = {{}, false, service_isolated_};
+    {
+      std::lock_guard lock(g_service_available_mutex);
+      g_service_available_cached = true;
+      g_service_available_checked_tick = last_ok_tick_;
+    }
+    LOG_INFO("Privacy display: started via SYSTEM service helper");
+    return true;
+  }
+  if (!IsWindowsPrivacyDesktopAvailable()) {
+    error = "Cannot start cross-desktop display privacy (" + service_error + ")";
+    return false;
+  }
+  LOG_WARN("Privacy display: SYSTEM service unavailable ({}), falling back to "
+           "local guard process",
+           service_error);
+  using_service_ = false;
+  service_active_ = false;
+  service_isolated_ = false;
+  stop_sent_ = false;
+  dpms_sent_ = false;
   Handle parent, stop, ready;
   SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};
   stop.value = CreateEventW(&security, TRUE, FALSE, nullptr);
@@ -489,6 +590,41 @@ bool WindowsPrivacyDisplayOff::Start(std::string& error) {
 }
 
 PrivacyHealth WindowsPrivacyDisplayOff::Poll() const {
+  if (using_service_) {
+    const ULONGLONG now = GetTickCount64();
+    if (last_poll_tick_ != 0 && now - last_poll_tick_ < 150) {
+      return last_service_health_;
+    }
+    last_poll_tick_ = now;
+    Json json;
+    std::string error;
+    if (!QueryPrivacyService(kCrossDeskPrivacyDisplayStatusCommand, 500,
+                             &json, &error)) {
+      if (now - last_ok_tick_ < 2000) {
+        return last_service_health_;
+      }
+      last_service_health_ = {
+          "Lost contact with Windows privacy display service (" + error + ")",
+          false, false};
+      return last_service_health_;
+    }
+    last_ok_tick_ = now;
+    service_active_ = json.value("active", false);
+    service_isolated_ = json.value("isolated", false);
+    const std::string guard_error = json.value("error", std::string());
+    if (!guard_error.empty()) {
+      last_service_health_ = {
+          "Cannot maintain virtual display isolation (" + guard_error + ")",
+          false, false};
+      return last_service_health_;
+    }
+    if (!service_active_) {
+      last_service_health_ = {"Windows display isolation interrupted", false, false};
+      return last_service_health_;
+    }
+    last_service_health_ = {{}, false, service_isolated_};
+    return last_service_health_;
+  }
   DWORD code = 0;
   if (!GetExitCodeProcess(process_, &code) || code != STILL_ACTIVE)
     return {"Cannot maintain virtual display isolation (Windows error " + std::to_string(code) + ")", false};
@@ -497,7 +633,52 @@ PrivacyHealth WindowsPrivacyDisplayOff::Poll() const {
   return {{}, false, WaitForSingleObject(ready_, 0) == WAIT_OBJECT_0};
 }
 
-void WindowsPrivacyDisplayOff::Stop() {
+void WindowsPrivacyDisplayOff::Stop(bool turn_off_monitor_after_restore) {
+  if (using_service_) {
+    if (!service_active_) {
+      using_service_ = false;
+      stop_sent_ = false;
+      dpms_sent_ = false;
+      return;
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (!stop_sent_ || (turn_off_monitor_after_restore && !dpms_sent_)) {
+      Json json;
+      std::string error;
+      const char* command = turn_off_monitor_after_restore
+                                ? kCrossDeskPrivacyDisplayStopDpmsCommand
+                                : kCrossDeskPrivacyDisplayStopCommand;
+      if (QueryPrivacyService(command, 1500, &json, &error)) {
+        stop_sent_ = true;
+        if (turn_off_monitor_after_restore) dpms_sent_ = true;
+        last_ok_tick_ = now;
+      } else {
+        LOG_WARN("Privacy display: service stop failed: {}", error);
+      }
+    }
+    if (last_poll_tick_ != 0 && now - last_poll_tick_ < 150) return;
+    last_poll_tick_ = now;
+    Json status;
+    std::string error;
+    if (QueryPrivacyService(kCrossDeskPrivacyDisplayStatusCommand, 500,
+                            &status, &error)) {
+      last_ok_tick_ = now;
+      if (!status.value("active", false)) {
+        service_active_ = false;
+        service_isolated_ = false;
+        using_service_ = false;
+        stop_sent_ = false;
+        dpms_sent_ = false;
+      }
+    } else if (now - last_ok_tick_ >= 3000) {
+      service_active_ = false;
+      service_isolated_ = false;
+      using_service_ = false;
+      stop_sent_ = false;
+      dpms_sent_ = false;
+    }
+    return;
+  }
   if (!process_) return;
   SetEvent(stop_);
   if (WaitForSingleObject(process_, 100) != WAIT_OBJECT_0) return;

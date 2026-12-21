@@ -30,15 +30,17 @@ class PrivacyController {
   void SuspendForDesktop();
   void ResumeAfterDesktopRecovery();
   void CancelAutomaticResume();
-  void Disable();
-  void Disconnected();
+  void Disable(bool turn_off_monitor = false);
+  void Disconnected(bool turn_off_monitor = false);
   void Shutdown();
   void Fail(const std::string& reason);
   bool Engaged() const { return engaged_.load(); }
   // Includes automatic privacy suspended until the user desktop recovers.
   bool Requested() const;
   bool PreparingDisplayOff() const;
+  bool SupportsCrossDesktop() const;
   void CaptureChanged(bool running);
+  void SecureCaptureChanged(bool running);
   void NoteDisplayOffFrame() { display_off_frame_.store(Now(), std::memory_order_relaxed); }
   uint64_t DisplayOffFrameTime() const { return display_off_frame_.load(std::memory_order_relaxed); }
   void NoteHostDisplayOffFrame(uint64_t tick);
@@ -52,7 +54,8 @@ class PrivacyController {
   void SetState(PrivacyState state, const std::string& reason);
   void FailLocked(const std::string& reason);
   void EnableOnConnectionLocked();
-  void DisableLocked();
+  void DisableLocked(bool turn_off_monitor = false);
+  bool CrossDesktopDisplayOffLocked() const;
   static uint64_t Now();
   mutable std::mutex mutex_;
   std::condition_variable wake_;
@@ -69,6 +72,8 @@ class PrivacyController {
   bool automatic_enable_ = false;
   bool resume_after_unlock_ = false;
   bool capture_running_ = false;
+  bool secure_capture_running_ = false;
+  bool turn_off_monitor_on_recover_ = false;
   bool preparing_display_off_ = false;
   std::atomic<uint64_t> display_off_frame_{0};
   std::string failure_;

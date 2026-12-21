@@ -340,6 +340,8 @@ int ConfigCenter::Load(LoadMode mode) {
   enable_daemon_ = ini_->GetBoolValue(section_, "enable_daemon", enable_daemon_);
   enable_privacy_screen_.store(
       ini_->GetBoolValue(section_, "enable_privacy_screen", true));
+  unattended_display_off_.store(
+      ini_->GetBoolValue(section_, "unattended_display_off", true));
   privacy_local_unlock_allowed_.store(
       ini_->GetBoolValue(section_, "privacy_local_unlock_allowed", true));
 #ifdef __APPLE__
@@ -607,6 +609,9 @@ std::string ConfigCenter::ExportSharedHostConfig(std::optional<bool> ip_only,
   host.SetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
   host.SetValue(section_, "keep_awake", KeepAwakeName(GetKeepAwakeMode()));
   host.SetBoolValue(section_, "enable_privacy_screen", false);
+  host.SetBoolValue(section_, "unattended_display_off",
+                    enable_privacy_screen_.load() &&
+                        GetPrivacyScreenMode() == PrivacyScreenMode::display_off);
   host.SetBoolValue(section_, "save_remote_previews", false);
   host.SetBoolValue(section_, "enable_ip_direct", enable_ip.value_or(enable_ip_direct_));
   host.SetBoolValue(section_, "shared_lan_policy", true);
@@ -652,6 +657,8 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
       section_, "disable_receiver_padding_probing",
       kDefaultDisableReceiverPaddingProbing);
   const bool trusted = host.GetBoolValue(section_, "trusted_devices_only", false);
+  const bool unattended_display_off = host.GetBoolValue(
+      section_, "unattended_display_off", unattended_display_off_.load());
   const bool lock = host.GetBoolValue(section_, "lock_on_disconnect", lock_on_disconnect_.load());
   const auto keep_awake = ParseKeepAwakeMode(
       host.GetValue(section_, "keep_awake", KeepAwakeName(GetKeepAwakeMode())));
@@ -679,6 +686,7 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
                    {"disable_receiver_padding_probing",
                     disable_receiver_padding_probing ? "true" : "false"},
                    {"trusted_devices_only", trusted ? "true" : "false"},
+                   {"unattended_display_off", unattended_display_off ? "true" : "false"},
                    {"keep_awake", KeepAwakeName(*keep_awake)},
                    {"lock_on_disconnect", lock ? "true" : "false"}}) != 0) {
 #ifdef _WIN32
@@ -703,6 +711,7 @@ int ConfigCenter::ApplySharedHostConfig(const std::string& contents, bool* save_
   desktop_realtime_rate_control_.store(realtime_rc);
   video_encode_format_ = *format;
   trusted_devices_only_.store(trusted);
+  unattended_display_off_.store(unattended_display_off);
   lock_on_disconnect_.store(lock);
   keep_awake_ = *keep_awake;
   return 0;

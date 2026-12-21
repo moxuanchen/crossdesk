@@ -585,6 +585,8 @@ void GuiApplication::TickLocalHost() {
             ok = false;
           }
           if (ok) {
+            config_center_->SetPrivacyScreen(config_center_->IsUnattendedDisplayOff());
+            config_center_->SetPrivacyScreenMode(PrivacyScreenMode::display_off);
             frontend_auto_display_off_ = message.value("privacy_display_off", false) &&
                                          message.value("privacy_on_connect", false);
             devices_.SetNativeCursorPolicy(message.value("privacy_on_connect", true),

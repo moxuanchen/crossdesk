@@ -168,7 +168,7 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
         });
   }
   if (pending_windows_service_sas_.exchange(false, std::memory_order_relaxed)) {
-    if (privacy_.Engaged()) {
+    if (privacy_.Engaged() && !privacy_.SupportsCrossDesktop()) {
       privacy_.Fail("Security shortcut requested; privacy screen will turn off");
     }
     windows_service_worker_->RequestSas();

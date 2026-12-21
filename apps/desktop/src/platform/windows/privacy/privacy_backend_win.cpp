@@ -94,11 +94,18 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     if (GetSystemMetrics(SM_REMOTESESSION)) {
       return {false, false, "Privacy screen requires a local console session"};
     }
+    if (display_off) {
+      if (IsWindowsPrivacyDesktopAvailable() ||
+          WindowsPrivacyDisplayOff::IsServiceAvailable()) {
+        return {true, true, "Virtual display privacy available"};
+      }
+      return {false, false,
+              "Privacy screen requires the unlocked Default desktop or CrossDesk service"};
+    }
     if (!IsWindowsPrivacyDesktopAvailable()) {
       return {false, false,
               "Privacy screen requires the unlocked Default desktop"};
     }
-    if (display_off) return {true, true, "Virtual display privacy available"};
     QUERY_USER_NOTIFICATION_STATE shell_state{};
     if (FAILED(SHQueryUserNotificationState(&shell_state)) ||
         shell_state == QUNS_RUNNING_D3D_FULL_SCREEN) {
@@ -113,6 +120,12 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
             "High-band privacy screen available"};
   }
 
+  bool SupportsCrossDesktopDisplayOff() const override {
+    return display_off_.active()
+               ? display_off_.UsingService()
+               : WindowsPrivacyDisplayOff::IsServiceAvailable();
+  }
+
   bool Enable(bool block_input, const PrivacyScreenText& text,
               std::string& error) override {
     const auto caps = QueryForMode(text.display_off);
@@ -124,6 +137,27 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     emergency_ = false;
     allow_local_unlock_ = text.allow_local_unlock;
     health_error_.clear();
+    block_input_ = block_input;
+    next_desktop_guard_retry_ = 0;
+    if (text.display_off) {
+      if (IsWindowsPrivacyDesktopAvailable()) {
+        if (RegisterHotKey(sink_, kHotkeyId,
+                           MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+                           VK_F12)) {
+          hotkey_ = true;
+        } else {
+          LOG_WARN("Privacy: deferring hotkey registration until desktop is ready");
+        }
+        if (block_input) {
+          std::string input_error;
+          if (!input_guard_.Start(sink_, kEmergency, input_error)) {
+            LOG_WARN("Privacy: deferring input guard until desktop is ready: {}",
+                     input_error);
+          }
+        }
+      }
+      return display_off_.Start(error);
+    }
     if (!RegisterHotKey(sink_, kHotkeyId,
                         MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
                         VK_F12)) {
@@ -131,11 +165,9 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
       return false;
     }
     hotkey_ = true;
-    if (!text.display_off && !cursor_guard_.Start(error)) return false;
-    block_input_ = block_input;
+    if (!cursor_guard_.Start(error)) return false;
     if (block_input && !input_guard_.Start(sink_, kEmergency, error))
       return false;
-    if (text.display_off) return display_off_.Start(error);
     if (!band_guard_.Start(text, error)) return false;
     return ReconcileMonitors(error);
   }
@@ -144,8 +176,9 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     allow_local_unlock_ = text.allow_local_unlock;
     band_guard_.UpdateCoverStyle(text);
   }
-  void Recover() override {
-    display_off_.Stop();
+  void Recover() override { Recover(false); }
+  void Recover(bool turn_off_monitor) override {
+    display_off_.Stop(turn_off_monitor);
     std::string band_error;
     band_guard_.Stop(band_error);
     if (band_guard_.stopped()) windows_.clear();
@@ -213,17 +246,57 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
       emergency_ = false;
       return {{}, true};
     }
-    if (block_input_) {
+    if (block_input_ && !input_guard_.stopped()) {
       std::string error;
-      if (!input_guard_.Healthy(error)) return {error, false};
+      if (!input_guard_.Healthy(error)) {
+        if (display_off_.active() && display_off_.UsingService() &&
+            !IsWindowsPrivacyDesktopAvailable()) {
+          input_guard_.Stop();
+        } else {
+          return {error, false};
+        }
+      }
     }
     if (display_off_.active()) {
       if (!health_error_.empty()) return {health_error_, false};
       const auto now = GetTickCount64();
       if (!last_check_ || now - last_check_ >= 100) {
         last_check_ = now;
-        if (!IsWindowsPrivacyDesktopAvailable())
+        if (display_off_.UsingService()) {
+          DWORD session = 0;
+          if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) ||
+              session != WTSGetActiveConsoleSessionId()) {
+            return {"The local console session is no longer active", false};
+          }
+          if (IsWindowsPrivacyDesktopAvailable()) {
+            if (now >= next_desktop_guard_retry_) {
+              next_desktop_guard_retry_ = now + 1000;
+              if (!hotkey_ && sink_ &&
+                  RegisterHotKey(sink_, kHotkeyId,
+                                 MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
+                                 VK_F12)) {
+                hotkey_ = true;
+              }
+              if (block_input_ && input_guard_.stopped()) {
+                std::string input_error;
+                if (!input_guard_.Start(sink_, kEmergency, input_error)) {
+                  LOG_WARN("Privacy: input guard attach deferred: {}", input_error);
+                }
+              }
+            }
+          } else {
+            if (!input_guard_.stopped()) input_guard_.Stop();
+            if (hotkey_ && sink_) {
+              if (UnregisterHotKey(sink_, kHotkeyId) ||
+                  GetLastError() == ERROR_HOTKEY_NOT_REGISTERED) {
+                hotkey_ = false;
+              }
+            }
+            next_desktop_guard_retry_ = 0;
+          }
+        } else if (!IsWindowsPrivacyDesktopAvailable()) {
           return {"The local Windows desktop is no longer available", false};
+        }
       }
       return display_off_.Poll();
     }
@@ -449,6 +522,7 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
   bool topology_pending_ = false;
   uint64_t topology_pending_since_ = 0;
   uint64_t last_check_ = 0;
+  uint64_t next_desktop_guard_retry_ = 0;
   PrivacyHealth last_health_;
   std::string health_error_;
 };

@@ -786,7 +786,7 @@ InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
     privacy_.SuspendForDesktop();
 #endif
   if (remote_action.type == ControlType::service_command) {
-    if (privacy_.Engaged()) {
+    if (privacy_.Engaged() && !privacy_.SupportsCrossDesktop()) {
       privacy_.Fail(
           "Security shortcut requested; privacy screen will turn off");
     }

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <functional>
@@ -500,6 +501,764 @@ std::string BuildVirtualDisplayStatusResponse(VirtualDisplayJobState* job) {
   return json.dump();
 }
 
+// Serializes usbmmidd driver plug/unplug between VirtualDisplayJobState and
+// PrivacyDisplayGuardState so two threads never run deviceinstaller64.exe at once.
+std::mutex g_usbmmidd_op_mutex;
+
+void BindActiveInputDesktop(ScopedInteractiveDesktop& desktop) {
+  if (!desktop.IsInputDesktop()) {
+    desktop.Bind(L"Default");
+  }
+}
+
+void TurnOffMonitorsOnActiveDesktopOnce() {
+  // Windows forbids SetThreadDesktop on any thread that has ever created a
+  // window, so execute the SC_MONITORPOWER broadcast inside a short-lived thread
+  // and destroy the window before ScopedInteractiveDesktop restores desktop.
+  std::thread([]() {
+    ScopedInteractiveDesktop desktop;
+    if (!desktop.Bind(L"Default")) {
+      LOG_WARN("Privacy DPMS: failed to bind active input desktop, error={}",
+               GetLastError());
+      return;
+    }
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0,
+                                nullptr, nullptr, nullptr, nullptr);
+    if (!hwnd) {
+      LOG_WARN("Privacy DPMS: failed to create helper window, error={}",
+               GetLastError());
+      return;
+    }
+    DefWindowProcW(hwnd, WM_SYSCOMMAND, SC_MONITORPOWER, 2);
+    DestroyWindow(hwnd);
+  }).join();
+}
+
+namespace privacy_ccd {
+constexpr UINT32 kApplyPaths =
+    SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_VIRTUAL_MODE_AWARE;
+
+bool SameTarget(const DISPLAYCONFIG_PATH_TARGET_INFO& a,
+                const DISPLAYCONFIG_PATH_TARGET_INFO& b) {
+  return a.id == b.id && a.adapterId.LowPart == b.adapterId.LowPart &&
+         a.adapterId.HighPart == b.adapterId.HighPart;
+}
+
+bool SameRegion(const RECTL& a, const RECTL& b) {
+  return a.left == b.left && a.top == b.top && a.right == b.right &&
+         a.bottom == b.bottom;
+}
+
+struct Layout {
+  std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+  std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+
+  const DISPLAYCONFIG_MODE_INFO* Mode(UINT32 index,
+                                      DISPLAYCONFIG_MODE_INFO_TYPE type) const {
+    return index < modes.size() && modes[index].infoType == type ? &modes[index]
+                                                                 : nullptr;
+  }
+
+  const DISPLAYCONFIG_MODE_INFO* SourceMode(
+      const DISPLAYCONFIG_PATH_INFO& path) const {
+    const UINT32 index = path.flags & DISPLAYCONFIG_PATH_SUPPORT_VIRTUAL_MODE
+                             ? path.sourceInfo.sourceModeInfoIdx
+                             : path.sourceInfo.modeInfoIdx;
+    return Mode(index, DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE);
+  }
+
+  const DISPLAYCONFIG_MODE_INFO* TargetMode(
+      const DISPLAYCONFIG_PATH_INFO& path) const {
+    const UINT32 index = path.flags & DISPLAYCONFIG_PATH_SUPPORT_VIRTUAL_MODE
+                             ? path.targetInfo.targetModeInfoIdx
+                             : path.targetInfo.modeInfoIdx;
+    return Mode(index, DISPLAYCONFIG_MODE_INFO_TYPE_TARGET);
+  }
+
+  const DISPLAYCONFIG_DESKTOP_IMAGE_INFO* DesktopImage(
+      const DISPLAYCONFIG_PATH_INFO& path) const {
+    if (!(path.flags & DISPLAYCONFIG_PATH_SUPPORT_VIRTUAL_MODE)) return nullptr;
+    const auto* mode = Mode(path.targetInfo.desktopModeInfoIdx,
+                            DISPLAYCONFIG_MODE_INFO_TYPE_DESKTOP_IMAGE);
+    return mode ? &mode->desktopImageInfo : nullptr;
+  }
+
+  bool Read(UINT32 flags = QDC_ONLY_ACTIVE_PATHS) {
+    return crossdesk::ReadWindowsDisplayConfig(flags | QDC_VIRTUAL_MODE_AWARE,
+                                               paths, modes) &&
+           !paths.empty();
+  }
+
+  const DISPLAYCONFIG_PATH_INFO* ConnectedPathTo(
+      const DISPLAYCONFIG_PATH_TARGET_INFO& target) const {
+    const auto it = std::find_if(paths.begin(), paths.end(),
+                                 [&](const auto& path) {
+                                   return path.targetInfo.targetAvailable &&
+                                          SameTarget(path.targetInfo, target);
+                                 });
+    return it == paths.end() ? nullptr : &*it;
+  }
+
+  const DISPLAYCONFIG_PATH_INFO* UsbmmiddPath(
+      const Layout* previous = nullptr) const {
+    const auto it = std::find_if(paths.begin(), paths.end(),
+                                 [&](const auto& path) {
+                                   return path.targetInfo.targetAvailable &&
+                                          (!previous ||
+                                           !previous->ConnectedPathTo(
+                                               path.targetInfo)) &&
+                                          crossdesk::IsUsbmmiddDisplayTarget(
+                                              path.targetInfo);
+                                 });
+    return it == paths.end() ? nullptr : &*it;
+  }
+
+  bool Matches(const Layout& actual) const {
+    if (paths.size() != actual.paths.size()) return false;
+    for (const auto& path : paths) {
+      const auto* found = actual.ConnectedPathTo(path.targetInfo);
+      if (!found || path.targetInfo.rotation != found->targetInfo.rotation ||
+          path.targetInfo.scaling != found->targetInfo.scaling) {
+        return false;
+      }
+      const auto* source = SourceMode(path);
+      const auto* current = actual.SourceMode(*found);
+      if (!source || !current ||
+          source->sourceMode.width != current->sourceMode.width ||
+          source->sourceMode.height != current->sourceMode.height ||
+          source->sourceMode.position.x != current->sourceMode.position.x ||
+          source->sourceMode.position.y != current->sourceMode.position.y) {
+        return false;
+      }
+      const auto* target = TargetMode(path);
+      const auto* output = actual.TargetMode(*found);
+      if (!target || !output) return false;
+      const auto& size = target->targetMode.targetVideoSignalInfo.activeSize;
+      const auto& applied = output->targetMode.targetVideoSignalInfo.activeSize;
+      if (size.cx != applied.cx || size.cy != applied.cy) return false;
+      const auto* image = DesktopImage(path);
+      const auto* displayed = actual.DesktopImage(*found);
+      if (!image && !displayed) continue;
+      if (!image || !displayed ||
+          image->PathSourceSize.x != displayed->PathSourceSize.x ||
+          image->PathSourceSize.y != displayed->PathSourceSize.y ||
+          !SameRegion(image->DesktopImageRegion,
+                      displayed->DesktopImageRegion) ||
+          !SameRegion(image->DesktopImageClip, displayed->DesktopImageClip)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool Apply(ScopedInteractiveDesktop& desktop) {
+    BindActiveInputDesktop(desktop);
+    if (SetDisplayConfig(static_cast<UINT32>(paths.size()), paths.data(),
+                         static_cast<UINT32>(modes.size()), modes.data(),
+                         kApplyPaths | SDC_ALLOW_CHANGES) != ERROR_SUCCESS) {
+      return false;
+    }
+    Layout actual;
+    return actual.Read() && Matches(actual);
+  }
+};
+
+LONG ApplySinglePath(ScopedInteractiveDesktop& desktop,
+                     DISPLAYCONFIG_PATH_INFO path,
+                     DISPLAYCONFIG_MODE_INFO* source, UINT32 options) {
+  BindActiveInputDesktop(desktop);
+  path.flags |= DISPLAYCONFIG_PATH_ACTIVE;
+  if (path.flags & DISPLAYCONFIG_PATH_SUPPORT_VIRTUAL_MODE) {
+    path.sourceInfo.cloneGroupId =
+        source ? DISPLAYCONFIG_PATH_CLONE_GROUP_INVALID : 0;
+    path.sourceInfo.sourceModeInfoIdx =
+        source ? 0 : DISPLAYCONFIG_PATH_SOURCE_MODE_IDX_INVALID;
+    path.targetInfo.desktopModeInfoIdx =
+        DISPLAYCONFIG_PATH_DESKTOP_IMAGE_IDX_INVALID;
+    path.targetInfo.targetModeInfoIdx =
+        DISPLAYCONFIG_PATH_TARGET_MODE_IDX_INVALID;
+  } else {
+    path.sourceInfo.modeInfoIdx =
+        source ? 0 : DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+    path.targetInfo.modeInfoIdx = DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+  }
+  return SetDisplayConfig(1, &path, source ? 1 : 0, source,
+                          kApplyPaths | options);
+}
+
+bool IsolateAtExactMode(ScopedInteractiveDesktop& desktop,
+                        const Layout& layout,
+                        const DISPLAYCONFIG_PATH_TARGET_INFO& target,
+                        crossdesk::VirtualDisplayMode size,
+                        const std::vector<HANDLE>& watched) {
+  for (const auto& path : layout.paths) {
+    if (!path.targetInfo.targetAvailable ||
+        !SameTarget(path.targetInfo, target)) {
+      continue;
+    }
+    if (!watched.empty() &&
+        WaitForMultipleObjects(static_cast<DWORD>(watched.size()),
+                               watched.data(), FALSE, 0) != WAIT_TIMEOUT) {
+      return false;
+    }
+    DISPLAYCONFIG_MODE_INFO mode{};
+    mode.infoType = DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE;
+    mode.id = path.sourceInfo.id;
+    mode.adapterId = path.sourceInfo.adapterId;
+    mode.sourceMode.width = size.width;
+    mode.sourceMode.height = size.height;
+    mode.sourceMode.pixelFormat = DISPLAYCONFIG_PIXELFORMAT_32BPP;
+    if (ApplySinglePath(desktop, path, &mode, 0) == ERROR_SUCCESS) return true;
+  }
+  return false;
+}
+}  // namespace privacy_ccd
+
+struct PrivacyDisplayGuardState {
+  std::mutex mutex;
+  DWORD session_id = 0xFFFFFFFF;
+  HANDLE service_stop_event = nullptr;
+  HANDLE stop_event = nullptr;
+  HANDLE dpms_cancel_event = nullptr;
+  std::thread worker;
+  std::thread dpms_thread;
+  bool active = false;
+  bool isolated = false;
+  bool stopping = false;
+  bool dpms_after_restore = false;
+  std::string last_error;
+
+  PrivacyDisplayGuardState(DWORD sid, HANDLE svc_stop)
+      : session_id(sid), service_stop_event(svc_stop) {
+    stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    dpms_cancel_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  }
+
+  ~PrivacyDisplayGuardState() {
+    Shutdown();
+    if (stop_event) CloseHandle(stop_event);
+    if (dpms_cancel_event) CloseHandle(dpms_cancel_event);
+  }
+
+  void CancelDpmsLocked() {
+    if (dpms_cancel_event) SetEvent(dpms_cancel_event);
+  }
+
+  void JoinDpms() {
+    std::thread pending;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      CancelDpmsLocked();
+      if (dpms_thread.joinable()) pending = std::move(dpms_thread);
+    }
+    if (pending.joinable()) pending.join();
+  }
+
+  void ScheduleGuardedDpmsFollowup(DWORD baseline_input_time) {
+    std::thread finished;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (dpms_thread.joinable()) finished = std::move(dpms_thread);
+    }
+    if (finished.joinable()) {
+      CancelDpmsLocked();
+      finished.join();
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    if (dpms_cancel_event) ResetEvent(dpms_cancel_event);
+    const DWORD sid = session_id;
+    HANDLE cancel = dpms_cancel_event;
+    HANDLE svc_stop = service_stop_event;
+    dpms_thread = std::thread([sid, cancel, svc_stop, baseline_input_time]() {
+      auto wait_cancelled = [&](DWORD ms) {
+        std::vector<HANDLE> handles;
+        if (cancel) handles.push_back(cancel);
+        if (svc_stop) handles.push_back(svc_stop);
+        if (handles.empty()) {
+          Sleep(ms);
+          return false;
+        }
+        return WaitForMultipleObjects(static_cast<DWORD>(handles.size()),
+                                      handles.data(), FALSE, ms) !=
+               WAIT_TIMEOUT;
+      };
+      for (DWORD delay_ms : {350u, 550u}) {
+        if (wait_cancelled(delay_ms)) return;
+        bool locked = false;
+        if (!QuerySessionLockState(sid, &locked) || !locked) return;
+        LASTINPUTINFO info{sizeof(info)};
+        if (!GetLastInputInfo(&info) || info.dwTime != baseline_input_time) {
+          return;
+        }
+        TurnOffMonitorsOnActiveDesktopOnce();
+      }
+    });
+  }
+
+  void RunWorker(HANDLE owner_process) {
+    ScopedInteractiveDesktop desktop;
+    HANDLE isolation_event = nullptr;
+    IpcSecurityAttributes event_sec;
+    if (event_sec.Initialize(
+            L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x00100000;;;AU)")) {
+      isolation_event = CreateEventW(
+          event_sec.get(), TRUE, FALSE,
+          crossdesk::kCrossDeskPrivacyIsolationEventName);
+    } else {
+      isolation_event = CreateEventW(
+          nullptr, TRUE, FALSE, crossdesk::kCrossDeskPrivacyIsolationEventName);
+    }
+    if (isolation_event) ResetEvent(isolation_event);
+
+    std::vector<HANDLE> watched;
+    if (owner_process) watched.push_back(owner_process);
+    if (stop_event) watched.push_back(stop_event);
+    if (service_stop_event) watched.push_back(service_stop_event);
+    auto cancelled = [&]() {
+      return !watched.empty() &&
+             WaitForMultipleObjects(static_cast<DWORD>(watched.size()),
+                                    watched.data(), FALSE, 0) != WAIT_TIMEOUT;
+    };
+
+    privacy_ccd::Layout original;
+    bool have_original = false;
+    for (int i = 0; i < 10 && !cancelled(); ++i) {
+      BindActiveInputDesktop(desktop);
+      if (original.Read()) {
+        have_original = true;
+        break;
+      }
+      Sleep(100);
+    }
+
+    int plugged = 0;
+    crossdesk::UsbmmiddPlug plug_owner;
+    bool layout_changed = false;
+    std::string run_error;
+
+    if (!have_original) {
+      run_error = "cannot_read_display_topology";
+    } else {
+      BindActiveInputDesktop(desktop);
+      privacy_ccd::Layout active_layout;
+      if (!active_layout.Read(QDC_ALL_PATHS)) {
+        run_error = "cannot_read_all_display_paths";
+      } else {
+        auto requested = crossdesk::QueryAttachedPhysicalDisplayMode();
+        const bool have_physical = requested.width > 0;
+        const auto* target = active_layout.UsbmmiddPath();
+        const bool choose_resolution =
+            have_physical || !target ||
+            !(target->flags & DISPLAYCONFIG_PATH_ACTIVE);
+        if (choose_resolution && !have_physical) {
+          requested = crossdesk::ResolveVirtualDisplayMode();
+        }
+
+        DISPLAYCONFIG_PATH_TARGET_INFO isolated_target{};
+        crossdesk::VirtualDisplayMode expected = requested;
+        bool isolated_now = false;
+
+        if (target && have_physical &&
+            privacy_ccd::IsolateAtExactMode(desktop, active_layout,
+                                            target->targetInfo, requested,
+                                            watched)) {
+          layout_changed = true;
+          isolated_target = target->targetInfo;
+          expected = requested;
+          isolated_now = true;
+        }
+
+        if (!isolated_now && (!target || have_physical)) {
+          if (cancelled()) {
+            run_error = "cancelled";
+          } else {
+            privacy_ccd::Layout before = active_layout;
+            const auto* borrowed = before.UsbmmiddPath();
+            std::string prov_err;
+            bool acquired = false;
+            {
+              std::lock_guard<std::mutex> lock(g_usbmmidd_op_mutex);
+              acquired = crossdesk::ProvisionUsbmmiddDisplay(
+                  requested, &plugged, &prov_err, &plug_owner,
+                  /*for_privacy=*/true);
+            }
+            if (!acquired && !borrowed) {
+              run_error = prov_err.empty() ? "usbmmidd_provision_failed" : prov_err;
+              LOG_ERROR("Privacy display guard: {}", run_error);
+            } else {
+              if (!acquired) {
+                LOG_WARN("Privacy display guard: reusing connected target after "
+                         "provisioning failed: {}",
+                         prov_err);
+              }
+              const ULONGLONG deadline = GetTickCount64() + 5000;
+              target = nullptr;
+              do {
+                if (cancelled()) {
+                  run_error = "cancelled";
+                  break;
+                }
+                BindActiveInputDesktop(desktop);
+                if (active_layout.Read(QDC_ALL_PATHS)) {
+                  if (acquired) target = active_layout.UsbmmiddPath(&before);
+                  if (!target && borrowed) {
+                    target = active_layout.ConnectedPathTo(borrowed->targetInfo);
+                  }
+                }
+                if (target) break;
+                Sleep(100);
+              } while (GetTickCount64() < deadline);
+              if (!target && run_error.empty()) {
+                run_error = "usbmmidd_target_not_found";
+              }
+            }
+          }
+        }
+
+        if (!isolated_now && run_error.empty() && target) {
+          DISPLAYCONFIG_PATH_INFO selected = *target;
+          if (!(selected.flags & DISPLAYCONFIG_PATH_ACTIVE)) {
+            LOG_INFO("Privacy display guard: activating usbmmidd target {}",
+                     selected.targetInfo.id);
+            LONG act_err = ERROR_BAD_CONFIGURATION;
+            for (const auto& path : active_layout.paths) {
+              if (!path.targetInfo.targetAvailable ||
+                  !privacy_ccd::SameTarget(path.targetInfo,
+                                           selected.targetInfo)) {
+                continue;
+              }
+              if (cancelled()) {
+                run_error = "cancelled";
+                break;
+              }
+              act_err = privacy_ccd::ApplySinglePath(desktop, path, nullptr,
+                                                     SDC_ALLOW_CHANGES);
+              if (act_err == ERROR_SUCCESS) break;
+            }
+            if (run_error.empty() && act_err != ERROR_SUCCESS) {
+              run_error = "activate_usbmmidd_failed:" + std::to_string(act_err);
+            } else if (run_error.empty()) {
+              layout_changed = true;
+              BindActiveInputDesktop(desktop);
+              if (!active_layout.Read() || active_layout.paths.size() != 1 ||
+                  !active_layout.paths.front().targetInfo.targetAvailable ||
+                  !privacy_ccd::SameTarget(
+                      active_layout.paths.front().targetInfo,
+                      selected.targetInfo)) {
+                run_error = "activate_usbmmidd_verify_failed";
+              } else {
+                selected = active_layout.paths.front();
+              }
+            }
+          }
+
+          if (run_error.empty()) {
+            const auto* current_mode = active_layout.SourceMode(selected);
+            if (!current_mode) {
+              run_error = "usbmmidd_source_mode_missing";
+            } else {
+              auto mode = *current_mode;
+              auto& source = mode.sourceMode;
+              if (choose_resolution &&
+                  (source.width != static_cast<UINT32>(requested.width) ||
+                   source.height != static_cast<UINT32>(requested.height))) {
+                DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};
+                name.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                               sizeof(name), selected.sourceInfo.adapterId,
+                               selected.sourceInfo.id};
+                crossdesk::VirtualDisplayMode chosen{};
+                if (DisplayConfigGetDeviceInfo(&name.header) == ERROR_SUCCESS &&
+                    crossdesk::ChooseUsbmmiddDisplayMode(name.viewGdiDeviceName,
+                                                         requested, &chosen)) {
+                  source.width = chosen.width;
+                  source.height = chosen.height;
+                }
+              }
+              source.position = {0, 0};
+              if (cancelled()) {
+                run_error = "cancelled";
+              } else if (privacy_ccd::ApplySinglePath(desktop, selected, &mode,
+                                                      SDC_ALLOW_CHANGES) !=
+                         ERROR_SUCCESS) {
+                run_error = "isolate_usbmmidd_failed";
+              } else {
+                layout_changed = true;
+                isolated_target = selected.targetInfo;
+                expected = {static_cast<int>(source.width),
+                            static_cast<int>(source.height)};
+                isolated_now = true;
+              }
+            }
+          }
+        }
+
+        if (isolated_now && run_error.empty()) {
+          BindActiveInputDesktop(desktop);
+          privacy_ccd::Layout verify;
+          if (!verify.Read() || verify.paths.size() != 1 ||
+              !privacy_ccd::SameTarget(verify.paths.front().targetInfo,
+                                       isolated_target)) {
+            run_error = "isolate_verify_failed";
+          } else {
+            LOG_INFO("Privacy display guard: isolated target {} at {}x{}",
+                     isolated_target.id, expected.width, expected.height);
+            if (isolation_event) SetEvent(isolation_event);
+            {
+              std::lock_guard<std::mutex> lock(mutex);
+              isolated = true;
+              last_error.clear();
+            }
+
+            int transient_failures = 0;
+            int reisolate_attempts = 0;
+            while (watched.empty() ||
+                   WaitForMultipleObjects(static_cast<DWORD>(watched.size()),
+                                          watched.data(), FALSE,
+                                          100) == WAIT_TIMEOUT) {
+              BindActiveInputDesktop(desktop);
+              privacy_ccd::Layout current;
+              if (!current.Read()) {
+                if (++transient_failures >= 20) {
+                  run_error = "display_topology_read_failed";
+                  break;
+                }
+                continue;
+              }
+              transient_failures = 0;
+              if (current.paths.size() == 1 &&
+                  current.paths.front().targetInfo.targetAvailable &&
+                  privacy_ccd::SameTarget(current.paths.front().targetInfo,
+                                          isolated_target)) {
+                continue;
+              }
+              // Driver/unlock transitions can briefly reset the topology; try
+              // to re-isolate the connected virtual display up to 3 times.
+              privacy_ccd::Layout all;
+              if (reisolate_attempts < 3 && all.Read(QDC_ALL_PATHS) &&
+                  all.ConnectedPathTo(isolated_target) != nullptr) {
+                ++reisolate_attempts;
+                LOG_WARN("Privacy display guard: topology reset detected; "
+                         "re-isolating (attempt {})",
+                         reisolate_attempts);
+                privacy_ccd::IsolateAtExactMode(desktop, all, isolated_target,
+                                                expected, watched);
+                continue;
+              }
+              run_error = "display_isolation_lost";
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (isolation_event) {
+      ResetEvent(isolation_event);
+      CloseHandle(isolation_event);
+      isolation_event = nullptr;
+    }
+
+    bool do_dpms = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      stopping = true;
+      isolated = false;
+      if (!run_error.empty() && run_error != "cancelled") {
+        last_error = run_error;
+      }
+      do_dpms = dpms_after_restore &&
+                (service_stop_event == nullptr ||
+                 WaitForSingleObject(service_stop_event, 0) != WAIT_OBJECT_0);
+    }
+
+    if (plugged > 0 || plug_owner.previous) {
+      std::string release_err;
+      std::lock_guard<std::mutex> lock(g_usbmmidd_op_mutex);
+      if (!crossdesk::ReleaseUsbmmiddDisplays(plugged, &release_err,
+                                              &plug_owner)) {
+        LOG_WARN("Privacy display guard: usbmmidd release failed: {}",
+                 release_err);
+      }
+    }
+
+    if (layout_changed && have_original) {
+      const ULONGLONG restore_deadline = GetTickCount64() + 15000;
+      bool restored = original.Apply(desktop);
+      for (int attempt = 0; !restored && attempt < 10; ++attempt) {
+        Sleep(100);
+        restored = original.Apply(desktop);
+      }
+      while (!restored && GetTickCount64() < restore_deadline) {
+        BindActiveInputDesktop(desktop);
+        if (SetDisplayConfig(0, nullptr, 0, nullptr,
+                             SDC_APPLY | SDC_USE_DATABASE_CURRENT) ==
+            ERROR_SUCCESS) {
+          LOG_WARN("Privacy display guard: applied Windows saved topology");
+          restored = true;
+          break;
+        }
+        Sleep(500);
+        restored = original.Apply(desktop);
+      }
+      if (restored) {
+        LOG_INFO("Privacy display guard: restored display topology ({} paths)",
+                 original.paths.size());
+      } else {
+        LOG_WARN("Privacy display guard: failed to verify restored topology");
+      }
+    }
+
+    if (owner_process) CloseHandle(owner_process);
+
+    if (do_dpms) {
+      const bool svc_stopping =
+          service_stop_event != nullptr &&
+          WaitForSingleObject(service_stop_event, 150) == WAIT_OBJECT_0;
+      if (!svc_stopping) {
+        LASTINPUTINFO before{sizeof(before)};
+        const bool have_input = GetLastInputInfo(&before) != FALSE;
+        TurnOffMonitorsOnActiveDesktopOnce();
+        if (have_input) {
+          ScheduleGuardedDpmsFollowup(before.dwTime);
+        }
+      }
+    }
+
+    std::lock_guard<std::mutex> lock(mutex);
+    active = false;
+    stopping = false;
+    dpms_after_restore = false;
+  }
+
+  std::string Start(DWORD owner_pid) {
+    JoinDpms();
+    std::thread old_worker;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (active) {
+        if (stopping) return BuildErrorJson("privacy_display_stopping");
+        Json json{{"ok", true}, {"active", true}, {"isolated", isolated}};
+        return json.dump();
+      }
+      if (worker.joinable()) old_worker = std::move(worker);
+    }
+    if (old_worker.joinable()) old_worker.join();
+
+    HANDLE owner_process = OpenProcess(SYNCHRONIZE, FALSE, owner_pid);
+    if (!owner_process) {
+      return BuildErrorJson("open_owner_process_failed", GetLastError());
+    }
+
+    std::lock_guard<std::mutex> lock(mutex);
+    if (stop_event) ResetEvent(stop_event);
+    active = true;
+    isolated = false;
+    stopping = false;
+    dpms_after_restore = false;
+    last_error.clear();
+    worker = std::thread([this, owner_process]() { RunWorker(owner_process); });
+    Json json{{"ok", true}, {"active", true}, {"isolated", false}};
+    return json.dump();
+  }
+
+  std::string Stop(bool dpms) {
+    bool trigger_immediate_dpms = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (active) {
+        dpms_after_restore = dpms_after_restore || dpms;
+        stopping = true;
+        if (stop_event) SetEvent(stop_event);
+        Json json{{"ok", true}, {"stopping", true}};
+        return json.dump();
+      }
+      trigger_immediate_dpms = dpms;
+    }
+    if (trigger_immediate_dpms) {
+      const bool svc_stopping =
+          service_stop_event != nullptr &&
+          WaitForSingleObject(service_stop_event, 150) == WAIT_OBJECT_0;
+      if (!svc_stopping) {
+        LASTINPUTINFO before{sizeof(before)};
+        const bool have_input = GetLastInputInfo(&before) != FALSE;
+        TurnOffMonitorsOnActiveDesktopOnce();
+        if (have_input) {
+          ScheduleGuardedDpmsFollowup(before.dwTime);
+        }
+      }
+    }
+    Json json{{"ok", true}, {"stopping", false}};
+    return json.dump();
+  }
+
+  std::string Status() {
+    std::lock_guard<std::mutex> lock(mutex);
+    Json json{{"ok", true},
+              {"active", active},
+              {"isolated", isolated},
+              {"stopping", stopping},
+              {"error", last_error}};
+    return json.dump();
+  }
+
+  void Shutdown() {
+    std::thread pending_worker;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      CancelDpmsLocked();
+      if (stop_event) SetEvent(stop_event);
+      if (worker.joinable()) pending_worker = std::move(worker);
+    }
+    if (pending_worker.joinable()) pending_worker.join();
+    JoinDpms();
+  }
+};
+
+std::string HandlePrivacyDisplayCommand(const std::string& command, HANDLE pipe,
+                                        PrivacyDisplayGuardState* guard,
+                                        bool* handled) {
+  *handled = false;
+  if (!guard) return {};
+  if (command == crossdesk::kCrossDeskPrivacyDisplayStatusCommand) {
+    *handled = true;
+    return guard->Status();
+  }
+  const bool is_start =
+      command.rfind(crossdesk::kCrossDeskPrivacyDisplayStartPrefix, 0) == 0 ||
+      command == crossdesk::kCrossDeskPrivacyDisplayStartCommand;
+  const bool is_stop =
+      command == crossdesk::kCrossDeskPrivacyDisplayStopCommand ||
+      command == crossdesk::kCrossDeskPrivacyDisplayStopDpmsCommand;
+  if (!is_start && !is_stop) return {};
+  *handled = true;
+  if (!IsTrustedVirtualDisplayClient(pipe)) {
+    LOG_WARN("Session helper rejected privacy display command '{}' from an "
+             "untrusted client",
+             command);
+    return BuildErrorJson("virtual_display_client_not_allowed",
+                          ERROR_ACCESS_DENIED);
+  }
+  if (is_start) {
+    ULONG owner_pid = 0;
+    const std::string prefix = crossdesk::kCrossDeskPrivacyDisplayStartPrefix;
+    if (command.rfind(prefix, 0) == 0) {
+      const std::string pid_text = command.substr(prefix.size());
+      char* end = nullptr;
+      const unsigned long parsed = std::strtoul(pid_text.c_str(), &end, 10);
+      if (end != pid_text.c_str() && end && *end == '\0' && parsed > 0) {
+        owner_pid = static_cast<ULONG>(parsed);
+      }
+    }
+    if (owner_pid == 0 && !GetNamedPipeClientProcessId(pipe, &owner_pid)) {
+      return BuildErrorJson("invalid_owner_pid", ERROR_INVALID_PARAMETER);
+    }
+    return guard->Start(owner_pid);
+  }
+  const bool dpms =
+      command == crossdesk::kCrossDeskPrivacyDisplayStopDpmsCommand;
+  return guard->Stop(dpms);
+}
+
 std::string StartVirtualDisplayJob(
     VirtualDisplayJobState* job, const char* action, bool for_privacy,
     std::function<bool(std::string*)> work) {
@@ -523,8 +1282,12 @@ std::string StartVirtualDisplayJob(
       const int count = owned;
       lock.unlock();
       std::string release_error;
-      const bool released = crossdesk::ReleaseUsbmmiddDisplays(
-          count, &release_error, for_privacy ? &job->privacy_plug : nullptr);
+      bool released = false;
+      {
+        std::lock_guard<std::mutex> op_lock(g_usbmmidd_op_mutex);
+        released = crossdesk::ReleaseUsbmmiddDisplays(
+            count, &release_error, for_privacy ? &job->privacy_plug : nullptr);
+      }
       lock.lock();
       if (released) owned = 0;
       else {
@@ -587,6 +1350,7 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
         std::lock_guard<std::mutex> lock(job->mutex);
         count = job->OwnedMonitors(privacy_unplug);
       }
+      std::lock_guard<std::mutex> op_lock(g_usbmmidd_op_mutex);
       if (!crossdesk::ReleaseUsbmmiddDisplays(count, error, privacy_unplug ? &job->privacy_plug : nullptr))
         return false;
       std::lock_guard<std::mutex> lock(job->mutex);
@@ -601,8 +1365,12 @@ std::string HandleVirtualDisplayCommand(const std::string& command,
     const char* action = for_privacy ? "privacy-plug" : "plug";
     return StartVirtualDisplayJob(job, action, for_privacy, [job, mode, for_privacy](std::string* error) {
       int plugged = 0;
-      const bool ok = crossdesk::ProvisionUsbmmiddDisplay(
-          mode, &plugged, error, for_privacy ? &job->privacy_plug : nullptr, for_privacy);
+      bool ok = false;
+      {
+        std::lock_guard<std::mutex> op_lock(g_usbmmidd_op_mutex);
+        ok = crossdesk::ProvisionUsbmmiddDisplay(
+            mode, &plugged, error, for_privacy ? &job->privacy_plug : nullptr, for_privacy);
+      }
       std::lock_guard<std::mutex> lock(job->mutex);
       job->OwnedMonitors(for_privacy) += plugged;
       return ok;
@@ -1876,8 +2644,15 @@ std::vector<uint8_t> StartSecureDesktopSharedCapture(
 std::vector<uint8_t> HandleSecureInputHelperCommand(
     const std::string& command, HANDLE pipe,
     VirtualDisplayJobState* virtual_display_job,
+    PrivacyDisplayGuardState* privacy_display,
     SecureSharedCaptureState* capture_state,
     const std::shared_ptr<void>& owner_process, DWORD owner_pid) {
+  if (privacy_display != nullptr) {
+    bool privacy_handled = false;
+    std::string privacy_response = HandlePrivacyDisplayCommand(
+        command, pipe, privacy_display, &privacy_handled);
+    if (privacy_handled) return BuildTextResponseBytes(privacy_response);
+  }
   // [custom] Run virtual display provisioning/teardown inside the Session-1
   // SYSTEM helper so asInvoker CrossDesk.exe can toggle display_off privacy.
   if (virtual_display_job != nullptr) {
@@ -1994,7 +2769,8 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
 void HandleSecureInputHelperPipeClient(
     HANDLE pipe, HANDLE event_handle,
     std::shared_ptr<SecureSharedCaptureState> capture_state,
-    std::shared_ptr<VirtualDisplayJobState> virtual_display_job) {
+    std::shared_ptr<VirtualDisplayJobState> virtual_display_job,
+    std::shared_ptr<PrivacyDisplayGuardState> privacy_display) {
   char buffer[crossdesk::kSecureInputCommandBufferBytes] = {0};
   DWORD bytes_read = 0;
   DWORD error = ERROR_SUCCESS;
@@ -2014,7 +2790,7 @@ void HandleSecureInputHelperPipeClient(
     }
     std::vector<uint8_t> response = HandleSecureInputHelperCommand(
         std::string(buffer, buffer + bytes_read), pipe,
-        virtual_display_job.get(), capture_state.get(),
+        virtual_display_job.get(), privacy_display.get(), capture_state.get(),
         owner_process, owner_pid);
     DWORD bytes_written = 0;
     if (!response.empty()) {
@@ -2038,6 +2814,8 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
   auto capture_state = std::make_shared<SecureSharedCaptureState>();
   capture_state->session_id = session_id;
   auto virtual_display_job = std::make_shared<VirtualDisplayJobState>();
+  auto privacy_display =
+      std::make_shared<PrivacyDisplayGuardState>(session_id, stop_event);
 
   IpcSecurityAttributes security_attributes;
   SECURITY_ATTRIBUTES* pipe_attributes = nullptr;
@@ -2107,10 +2885,11 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
     }
 
     std::thread(HandleSecureInputHelperPipeClient, pipe, overlapped.hEvent,
-                capture_state, virtual_display_job)
+                capture_state, virtual_display_job, privacy_display)
         .detach();
   }
 
+  privacy_display->Shutdown();
   capture_state->lifecycle.Shutdown();
 }
 

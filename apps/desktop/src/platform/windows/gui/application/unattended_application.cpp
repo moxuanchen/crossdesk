@@ -43,7 +43,8 @@ int GuiApplication::RunUnattended(void* stop_event, UnattendedPower& power) {
   if (!apartment.ready()) return 1;
   config_center_ = std::make_unique<ConfigCenter>(shared_identity_->CachePath() / "config.ini");
   InitializeTrustedDevices(shared_identity_->TrustedDevicesPath());
-  if (config_center_->SetPrivacyScreen(false) != 0 ||
+  if (config_center_->SetPrivacyScreen(config_center_->IsUnattendedDisplayOff()) != 0 ||
+      config_center_->SetPrivacyScreenMode(PrivacyScreenMode::display_off) != 0 ||
       config_center_->SetSaveRemotePreviews(false) != 0)
     return 1;
   if (!InitializeSettings()) return 1;
@@ -105,6 +106,7 @@ int GuiApplication::RunUnattended(void* stop_event, UnattendedPower& power) {
     // Publishing an empty headless subscription would replace its device list.
     HandleScreenLock();
     HandleWindowsServiceIntegration();
+    HandlePrivacy();
     devices_.UpdateInteractions();
     ShareLocalCursorState();
     if (now >= next_heartbeat) {
