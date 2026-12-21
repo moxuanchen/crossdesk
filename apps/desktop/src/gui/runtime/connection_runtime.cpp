@@ -17,7 +17,7 @@
 #include "runtime/device_presence_request.h"
 #include "runtime/gui_runtime.h"
 #ifdef _WIN32
-#include "privacy_display_off.h"
+#include "platform/windows/privacy/privacy_display_off.h"
 #include "service_host.h"
 #include "platform/windows/gui/application/device_registration.h"
 #endif
