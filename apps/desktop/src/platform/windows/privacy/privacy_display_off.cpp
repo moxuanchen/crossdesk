@@ -489,17 +489,6 @@ bool WindowsPrivacyDisplayOff::IsServiceAvailable() {
   return ok;
 }
 
-bool WindowsPrivacyDisplayOff::RequestMonitorPowerOff() {
-  Json json;
-  std::string error;
-  const bool ok = QueryPrivacyService(kCrossDeskPrivacyDisplayStopDpmsCommand,
-                                      1500, &json, &error);
-  if (!ok) {
-    LOG_WARN("Privacy display: monitor power-off request failed: {}", error);
-  }
-  return ok;
-}
-
 WindowsPrivacyDisplayOff::~WindowsPrivacyDisplayOff() {
   Stop();
   if (process_) {
@@ -514,7 +503,10 @@ bool WindowsPrivacyDisplayOff::Start(std::string& error) {
   std::string service_error;
   bool service_ok = QueryPrivacyService(kCrossDeskPrivacyDisplayStartCommand,
                                         2000, &json, &service_error);
-  if (!service_ok && service_error == "secure_input_helper_not_ready") {
+  const ULONGLONG retry_deadline = GetTickCount64() + 2000;
+  while (!service_ok && GetTickCount64() < retry_deadline &&
+         (service_error == "secure_input_helper_not_ready" ||
+          service_error == "privacy_display_stopping")) {
     Sleep(250);
     service_error.clear();
     service_ok = QueryPrivacyService(kCrossDeskPrivacyDisplayStartCommand,
@@ -537,7 +529,7 @@ bool WindowsPrivacyDisplayOff::Start(std::string& error) {
     LOG_INFO("Privacy display: started via SYSTEM service helper");
     return true;
   }
-  if (!IsWindowsPrivacyDesktopAvailable()) {
+  if (service_error == "privacy_display_stopping" || !IsWindowsPrivacyDesktopAvailable()) {
     error = "Cannot start cross-desktop display privacy (" + service_error + ")";
     return false;
   }
@@ -634,13 +626,14 @@ PrivacyHealth WindowsPrivacyDisplayOff::Poll() const {
 }
 
 void WindowsPrivacyDisplayOff::Stop(bool turn_off_monitor_after_restore) {
-  if (using_service_) {
-    if (!service_active_) {
-      using_service_ = false;
-      stop_sent_ = false;
-      dpms_sent_ = false;
-      return;
-    }
+  const auto reset_service_state = [this] {
+    using_service_ = false;
+    service_active_ = false;
+    service_isolated_ = false;
+    stop_sent_ = false;
+    dpms_sent_ = false;
+  };
+  if (using_service_ && service_active_) {
     const ULONGLONG now = GetTickCount64();
     if (!stop_sent_ || (turn_off_monitor_after_restore && !dpms_sent_)) {
       Json json;
@@ -649,6 +642,10 @@ void WindowsPrivacyDisplayOff::Stop(bool turn_off_monitor_after_restore) {
                                 ? kCrossDeskPrivacyDisplayStopDpmsCommand
                                 : kCrossDeskPrivacyDisplayStopCommand;
       if (QueryPrivacyService(command, 1500, &json, &error)) {
+        if (json.value("parked", false)) {
+          reset_service_state();
+          return;
+        }
         stop_sent_ = true;
         if (turn_off_monitor_after_restore) dpms_sent_ = true;
         last_ok_tick_ = now;
@@ -663,27 +660,25 @@ void WindowsPrivacyDisplayOff::Stop(bool turn_off_monitor_after_restore) {
     if (QueryPrivacyService(kCrossDeskPrivacyDisplayStatusCommand, 500,
                             &status, &error)) {
       last_ok_tick_ = now;
-      if (!status.value("active", false)) {
-        service_active_ = false;
-        service_isolated_ = false;
-        using_service_ = false;
-        stop_sent_ = false;
-        dpms_sent_ = false;
-      }
+      if (!status.value("active", false)) reset_service_state();
     } else if (now - last_ok_tick_ >= 3000) {
-      service_active_ = false;
-      service_isolated_ = false;
-      using_service_ = false;
-      stop_sent_ = false;
-      dpms_sent_ = false;
+      reset_service_state();
     }
     return;
   }
-  if (!process_) return;
-  SetEvent(stop_);
-  if (WaitForSingleObject(process_, 100) != WAIT_OBJECT_0) return;
-  CloseHandle(process_); process_ = nullptr;
-  CloseHandle(stop_); stop_ = nullptr;
-  CloseHandle(ready_); ready_ = nullptr;
+  reset_service_state();
+  if (process_) {
+    SetEvent(stop_);
+    if (WaitForSingleObject(process_, 100) != WAIT_OBJECT_0) return;
+    CloseHandle(process_); process_ = nullptr;
+    CloseHandle(stop_); stop_ = nullptr;
+    CloseHandle(ready_); ready_ = nullptr;
+  }
+  if (turn_off_monitor_after_restore) {
+    std::string error;
+    if (!QueryPrivacyService(kCrossDeskPrivacyDisplayStopDpmsCommand, 1500, nullptr, &error)) {
+      LOG_WARN("Privacy display: disconnect hold or power-off request failed: {}", error);
+    }
+  }
 }
 }  // namespace crossdesk

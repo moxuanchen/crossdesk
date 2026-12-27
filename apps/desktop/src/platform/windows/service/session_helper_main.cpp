@@ -22,6 +22,7 @@
 
 #include "absolute_mouse_coordinates.h"
 #include "interactive_desktop.h"
+#include "privacy_disconnect_hold.h"
 #include "named_pipe_deadline.h"
 #include "path_manager.h"
 #include "platform/path_backend.h"
@@ -715,6 +716,7 @@ bool IsolateAtExactMode(ScopedInteractiveDesktop& desktop,
 }  // namespace privacy_ccd
 
 struct PrivacyDisplayGuardState {
+  std::mutex command_mutex;
   std::mutex mutex;
   DWORD session_id = 0xFFFFFFFF;
   HANDLE service_stop_event = nullptr;
@@ -722,8 +724,11 @@ struct PrivacyDisplayGuardState {
   HANDLE dpms_cancel_event = nullptr;
   std::thread worker;
   std::thread dpms_thread;
+  std::shared_ptr<void> owner_process;
+  std::optional<crossdesk::PrivacyDisconnectHold> disconnect_hold;
   bool active = false;
   bool isolated = false;
+  bool isolated_once = false;
   bool stopping = false;
   bool dpms_after_restore = false;
   std::string last_error;
@@ -754,22 +759,22 @@ struct PrivacyDisplayGuardState {
     if (pending.joinable()) pending.join();
   }
 
-  void ScheduleGuardedDpmsFollowup(DWORD baseline_input_time) {
+  void ScheduleLockedDpms() {
+    LASTINPUTINFO initial{sizeof(initial)};
+    if (!GetLastInputInfo(&initial)) return;
     std::thread finished;
     {
       std::lock_guard<std::mutex> lock(mutex);
+      CancelDpmsLocked();
       if (dpms_thread.joinable()) finished = std::move(dpms_thread);
     }
-    if (finished.joinable()) {
-      CancelDpmsLocked();
-      finished.join();
-    }
+    if (finished.joinable()) finished.join();
     std::lock_guard<std::mutex> lock(mutex);
     if (dpms_cancel_event) ResetEvent(dpms_cancel_event);
     const DWORD sid = session_id;
     HANDLE cancel = dpms_cancel_event;
     HANDLE svc_stop = service_stop_event;
-    dpms_thread = std::thread([sid, cancel, svc_stop, baseline_input_time]() {
+    dpms_thread = std::thread([sid, cancel, svc_stop, initial]() {
       auto wait_cancelled = [&](DWORD ms) {
         std::vector<HANDLE> handles;
         if (cancel) handles.push_back(cancel);
@@ -782,20 +787,19 @@ struct PrivacyDisplayGuardState {
                                       handles.data(), FALSE, ms) !=
                WAIT_TIMEOUT;
       };
-      for (DWORD delay_ms : {350u, 550u}) {
-        if (wait_cancelled(delay_ms)) return;
+      const ULONGLONG deadline = GetTickCount64() + 3000;
+      while (!wait_cancelled(50) && GetTickCount64() < deadline) {
         bool locked = false;
-        if (!QuerySessionLockState(sid, &locked) || !locked) return;
         LASTINPUTINFO info{sizeof(info)};
-        if (!GetLastInputInfo(&info) || info.dwTime != baseline_input_time) {
-          return;
-        }
+        if (!GetLastInputInfo(&info) || info.dwTime != initial.dwTime) return;
+        if (!QuerySessionLockState(sid, &locked) || !locked) continue;
         TurnOffMonitorsOnActiveDesktopOnce();
+        return;
       }
     });
   }
 
-  void RunWorker(HANDLE owner_process) {
+  void RunWorker(std::shared_ptr<void> initial_owner) {
     ScopedInteractiveDesktop desktop;
     HANDLE isolation_event = nullptr;
     IpcSecurityAttributes event_sec;
@@ -811,7 +815,7 @@ struct PrivacyDisplayGuardState {
     if (isolation_event) ResetEvent(isolation_event);
 
     std::vector<HANDLE> watched;
-    if (owner_process) watched.push_back(owner_process);
+    watched.push_back(initial_owner.get());
     if (stop_event) watched.push_back(stop_event);
     if (service_stop_event) watched.push_back(service_stop_event);
     auto cancelled = [&]() {
@@ -1006,8 +1010,11 @@ struct PrivacyDisplayGuardState {
             {
               std::lock_guard<std::mutex> lock(mutex);
               isolated = true;
+              isolated_once = true;
               last_error.clear();
             }
+            watched.erase(watched.begin());
+            initial_owner.reset();
 
             int transient_failures = 0;
             int reisolate_attempts = 0;
@@ -1015,6 +1022,26 @@ struct PrivacyDisplayGuardState {
                    WaitForMultipleObjects(static_cast<DWORD>(watched.size()),
                                           watched.data(), FALSE,
                                           100) == WAIT_TIMEOUT) {
+              {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (!owner_process || WaitForSingleObject(owner_process.get(), 0) != WAIT_TIMEOUT) {
+                  stopping = true;
+                  break;
+                }
+                if (disconnect_hold) {
+                  bool locked = false;
+                  const bool known = QuerySessionLockState(session_id, &locked);
+                  LASTINPUTINFO input{sizeof(input)};
+                  const bool input_known = GetLastInputInfo(&input) != FALSE;
+                  if (disconnect_hold->ShouldRestore(
+                          GetTickCount64(), known ? std::optional(locked) : std::nullopt,
+                          input_known ? std::optional(input.dwTime) : std::nullopt)) {
+                    LOG_INFO("Privacy display guard: releasing disconnect hold");
+                    stopping = true;
+                    break;
+                  }
+                }
+              }
               BindActiveInputDesktop(desktop);
               privacy_ccd::Layout current;
               if (!current.Read()) {
@@ -1029,7 +1056,17 @@ struct PrivacyDisplayGuardState {
                   current.paths.front().targetInfo.targetAvailable &&
                   privacy_ccd::SameTarget(current.paths.front().targetInfo,
                                           isolated_target)) {
+                std::lock_guard<std::mutex> lock(mutex);
+                if (!isolated) {
+                  isolated = true;
+                  if (isolation_event) SetEvent(isolation_event);
+                }
                 continue;
+              }
+              if (isolation_event) ResetEvent(isolation_event);
+              {
+                std::lock_guard<std::mutex> lock(mutex);
+                isolated = false;
               }
               // Driver/unlock transitions can briefly reset the topology; try
               // to re-isolate the connected virtual display up to 3 times.
@@ -1058,7 +1095,6 @@ struct PrivacyDisplayGuardState {
       isolation_event = nullptr;
     }
 
-    bool do_dpms = false;
     {
       std::lock_guard<std::mutex> lock(mutex);
       stopping = true;
@@ -1066,11 +1102,11 @@ struct PrivacyDisplayGuardState {
       if (!run_error.empty() && run_error != "cancelled") {
         last_error = run_error;
       }
-      do_dpms = dpms_after_restore &&
-                (service_stop_event == nullptr ||
-                 WaitForSingleObject(service_stop_event, 0) != WAIT_OBJECT_0);
     }
 
+    const bool restore_layout = layout_changed && have_original;
+    // Restore a usable desktop before waiting for the driver to unplug.
+    const bool restored_before_unplug = restore_layout && original.Apply(desktop);
     if (plugged > 0 || plug_owner.previous) {
       std::string release_err;
       std::lock_guard<std::mutex> lock(g_usbmmidd_op_mutex);
@@ -1081,9 +1117,11 @@ struct PrivacyDisplayGuardState {
       }
     }
 
-    if (layout_changed && have_original) {
+    if (restore_layout) {
       const ULONGLONG restore_deadline = GetTickCount64() + 15000;
-      bool restored = original.Apply(desktop);
+      privacy_ccd::Layout actual;
+      bool restored = (restored_before_unplug && actual.Read() && original.Matches(actual)) ||
+                      original.Apply(desktop);
       for (int attempt = 0; !restored && attempt < 10; ++attempt) {
         Sleep(100);
         restored = original.Apply(desktop);
@@ -1108,84 +1146,82 @@ struct PrivacyDisplayGuardState {
       }
     }
 
-    if (owner_process) CloseHandle(owner_process);
-
-    if (do_dpms) {
-      const bool svc_stopping =
-          service_stop_event != nullptr &&
-          WaitForSingleObject(service_stop_event, 150) == WAIT_OBJECT_0;
-      if (!svc_stopping) {
-        LASTINPUTINFO before{sizeof(before)};
-        const bool have_input = GetLastInputInfo(&before) != FALSE;
-        TurnOffMonitorsOnActiveDesktopOnce();
-        if (have_input) {
-          ScheduleGuardedDpmsFollowup(before.dwTime);
-        }
-      }
+    bool do_dpms = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      do_dpms = dpms_after_restore;
+      active = false;
+      stopping = false;
+      dpms_after_restore = false;
+      owner_process.reset();
+      disconnect_hold.reset();
     }
-
-    std::lock_guard<std::mutex> lock(mutex);
-    active = false;
-    stopping = false;
-    dpms_after_restore = false;
+    if (do_dpms) ScheduleLockedDpms();
   }
 
   std::string Start(DWORD owner_pid) {
-    JoinDpms();
+    std::lock_guard<std::mutex> command_lock(command_mutex);
+    if (service_stop_event && WaitForSingleObject(service_stop_event, 0) == WAIT_OBJECT_0)
+      return BuildErrorJson("service_stopping", ERROR_SHUTDOWN_IN_PROGRESS);
+    HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, owner_pid);
+    if (!handle) return BuildErrorJson("open_owner_process_failed", GetLastError());
+    auto owner = std::shared_ptr<void>(handle, [](void* process) { CloseHandle(process); });
     std::thread old_worker;
     {
       std::lock_guard<std::mutex> lock(mutex);
       if (active) {
         if (stopping) return BuildErrorJson("privacy_display_stopping");
+        if (disconnect_hold) {
+          owner_process = owner;
+          disconnect_hold.reset();
+          LOG_INFO("Privacy display guard: continuing isolation for reconnect");
+        }
         Json json{{"ok", true}, {"active", true}, {"isolated", isolated}};
         return json.dump();
       }
       if (worker.joinable()) old_worker = std::move(worker);
     }
     if (old_worker.joinable()) old_worker.join();
-
-    HANDLE owner_process = OpenProcess(SYNCHRONIZE, FALSE, owner_pid);
-    if (!owner_process) {
-      return BuildErrorJson("open_owner_process_failed", GetLastError());
-    }
+    JoinDpms();
 
     std::lock_guard<std::mutex> lock(mutex);
     if (stop_event) ResetEvent(stop_event);
     active = true;
     isolated = false;
+    isolated_once = false;
     stopping = false;
     dpms_after_restore = false;
     last_error.clear();
-    worker = std::thread([this, owner_process]() { RunWorker(owner_process); });
+    owner_process = owner;
+    worker = std::thread([this, owner = std::move(owner)]() mutable {
+      RunWorker(std::move(owner));
+    });
     Json json{{"ok", true}, {"active", true}, {"isolated", false}};
     return json.dump();
   }
 
   std::string Stop(bool dpms) {
-    bool trigger_immediate_dpms = false;
+    std::lock_guard<std::mutex> command_lock(command_mutex);
     {
       std::lock_guard<std::mutex> lock(mutex);
       if (active) {
+        if (dpms && !stopping && isolated_once) {
+          if (!disconnect_hold) {
+            disconnect_hold.emplace(GetTickCount64());
+            LOG_INFO("Privacy display guard: holding physical displays off after disconnect");
+          }
+          return Json{{"ok", true}, {"parked", true}}.dump();
+        }
         dpms_after_restore = dpms_after_restore || dpms;
         stopping = true;
         if (stop_event) SetEvent(stop_event);
         Json json{{"ok", true}, {"stopping", true}};
         return json.dump();
       }
-      trigger_immediate_dpms = dpms;
     }
-    if (trigger_immediate_dpms) {
-      const bool svc_stopping =
-          service_stop_event != nullptr &&
-          WaitForSingleObject(service_stop_event, 150) == WAIT_OBJECT_0;
-      if (!svc_stopping) {
-        LASTINPUTINFO before{sizeof(before)};
-        const bool have_input = GetLastInputInfo(&before) != FALSE;
-        TurnOffMonitorsOnActiveDesktopOnce();
-        if (have_input) {
-          ScheduleGuardedDpmsFollowup(before.dwTime);
-        }
-      }
+    if (dpms) {
+      if (worker.joinable()) worker.join();
+      ScheduleLockedDpms();
     }
     Json json{{"ok", true}, {"stopping", false}};
     return json.dump();
@@ -1196,12 +1232,14 @@ struct PrivacyDisplayGuardState {
     Json json{{"ok", true},
               {"active", active},
               {"isolated", isolated},
+              {"parked", disconnect_hold.has_value()},
               {"stopping", stopping},
               {"error", last_error}};
     return json.dump();
   }
 
   void Shutdown() {
+    std::lock_guard<std::mutex> command_lock(command_mutex);
     std::thread pending_worker;
     {
       std::lock_guard<std::mutex> lock(mutex);

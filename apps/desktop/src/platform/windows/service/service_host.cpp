@@ -1097,6 +1097,7 @@ int CrossDeskServiceHost::InitializeRuntime() {
   virtual_display_keepalive_until_tick_ = 0;
   virtual_display_active_ = false;
   privacy_display_active_ = false;
+  privacy_display_parked_ = false;
   session_helper_process_handle_ = nullptr;
   session_helper_stop_event_ = nullptr;
   secure_input_helper_process_handle_ = nullptr;
@@ -1678,7 +1679,8 @@ bool CrossDeskServiceHost::ShouldKeepSecureInputHelperLocked(
   }
 
   return HasSecureInputUiLocked() || GetEffectiveSessionLockedLocked() ||
-         virtual_display_active_ || privacy_display_active_ ||
+         virtual_display_active_ ||
+         (privacy_display_active_ && !privacy_display_parked_) ||
          GetTickCount64() < user_desktop_input_until_tick_ ||
          GetTickCount64() < virtual_display_keepalive_until_tick_;
 }
@@ -1885,6 +1887,8 @@ void CrossDeskServiceHost::StopSecureInputHelper() {
     stop_event_handle = secure_input_helper_stop_event_;
     wait_for_display_restore =
         privacy_display_active_ || virtual_display_active_;
+    privacy_display_active_ = false;
+    privacy_display_parked_ = false;
     secure_input_helper_process_handle_ = nullptr;
     secure_input_helper_stop_event_ = nullptr;
     secure_input_helper_running_ = false;
@@ -1899,7 +1903,7 @@ void CrossDeskServiceHost::StopSecureInputHelper() {
   }
 
   if (process_handle != nullptr) {
-    const DWORD wait_ms = wait_for_display_restore ? 8000 : 3000;
+    const DWORD wait_ms = wait_for_display_restore ? 20000 : 3000;
     if (WaitForSingleObject(process_handle, wait_ms) == WAIT_TIMEOUT) {
       TerminateProcess(process_handle, ERROR_PROCESS_ABORTED);
       WaitForSingleObject(process_handle, 1000);
@@ -2862,16 +2866,19 @@ std::string CrossDeskServiceHost::ForwardVirtualDisplayCommand(
       virtual_display_keepalive_until_tick_ = GetTickCount64() + 120000ull;
     } else if (is_privacy_start) {
       privacy_display_active_ = true;
+      privacy_display_parked_ = false;
       virtual_display_keepalive_until_tick_ = GetTickCount64() + 120000ull;
     } else if (is_privacy_status) {
       privacy_display_active_ = json.value("active", false);
-      if (privacy_display_active_) {
+      privacy_display_parked_ = json.value("parked", false);
+      if (privacy_display_active_ && !privacy_display_parked_) {
         virtual_display_keepalive_until_tick_ = GetTickCount64() + 120000ull;
       }
     } else if (is_status) {
       virtual_display_active_ =
           json.value("busy", false) || json.value("owned_monitors", 0) > 0;
     } else if (is_unplug || is_privacy_stop) {
+      if (is_privacy_stop) privacy_display_parked_ = json.value("parked", false);
       virtual_display_keepalive_until_tick_ = GetTickCount64() + 30000ull;
     }
   }

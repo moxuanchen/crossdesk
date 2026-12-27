@@ -802,11 +802,8 @@ void ScreenCapturerWin::EmitCapturedFrame(
   if (from_secure_desktop) {
     SharedCapturedCursorState().Reset();
   }
-  // Secure-desktop capture takes priority; remove privacy without dropping
-  // the helper frame or delaying the remote session.
-  if (from_secure_desktop && privacy_ && privacy_->Engaged()) {
-    privacy_->Fail("Secure desktop helper frame arrived; privacy screen will turn off");
-  }
+  if (from_secure_desktop && privacy_ && privacy_->Engaged())
+    privacy_->SuspendForDesktop();
   if (!cb_orig_) {
     return;
   }
@@ -2339,6 +2336,8 @@ int ScreenCapturerWin::SecureDesktopCaptureLoop(bool normal_backend_suspended) {
     int width = 0;
     int height = 0;
     std::string display_name;
+    const bool capture_isolated =
+        GetWindowsPrivacyOutputState() == PrivacyOutputState::isolated;
     if (!GetCurrentCaptureRegion(&left, &top, &width, &height, &display_name)) {
       StopSecureDesktopSharedCapture(secure_shared_session_id_);
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -2404,7 +2403,7 @@ int ScreenCapturerWin::SecureDesktopCaptureLoop(bool normal_backend_suspended) {
     }
 
     if (frame_delivered && !secure_frame.empty()) {
-      if (privacy_ &&
+      if (privacy_ && capture_isolated &&
           GetWindowsPrivacyOutputState() == PrivacyOutputState::isolated) {
         privacy_->NoteDisplayOffFrame();
       }

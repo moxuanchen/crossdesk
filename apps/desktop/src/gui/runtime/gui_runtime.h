@@ -469,7 +469,7 @@ class GuiRuntime : protected gui_detail::GuiState {
   PrivacySessionPolicy privacy_sessions_;
   DisconnectLockPolicy disconnect_lock_;
 #ifdef _WIN32
-  bool pending_privacy_dpms_disconnect_ = false;  // Guarded by connection_status_mutex_.
+  bool pending_privacy_lock_ = false;  // Guarded by connection_status_mutex_.
 #endif
   struct PendingDisconnectLock {
     std::string id;

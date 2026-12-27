@@ -56,7 +56,7 @@ bool PrivacyController::PreparingDisplayOff() const {
          (enable_pending_ ? text_.display_off : preparing_display_off_);
 }
 bool PrivacyController::CrossDesktopDisplayOffLocked() const {
-  return backend_ && backend_->SupportsCrossDesktopDisplayOff() &&
+  return cross_desktop_display_off_ &&
          (text_.display_off || preparing_display_off_ ||
           status_.physical_displays_off);
 }
@@ -76,7 +76,8 @@ void PrivacyController::SetText(const PrivacyScreenText& text) {
 }
 void PrivacyController::SetState(PrivacyState state, const std::string& reason) {
   status_.state = state;
-  status_.physical_displays_off = state == PrivacyState::on && preparing_display_off_;
+  status_.physical_displays_off = state == PrivacyState::on && preparing_display_off_ &&
+                                  reason != kVerificationPending;
   status_.remote_paused = false; // Wire compatibility; privacy never pauses a session.
   ++status_.revision;
   std::strncpy(status_.reason, reason.c_str(), sizeof(status_.reason) - 1);
@@ -146,15 +147,17 @@ void PrivacyController::DisableLocked(bool turn_off_monitor) {
   automatic_enable_ = false;
   resume_after_unlock_ = false;
   if (turn_off_monitor) turn_off_monitor_on_recover_ = true;
-  // Nothing to restore when privacy is already off and no cleanup is retrying.
-  if (quit_ || (!engaged_.load() && !disable_pending_)) {
+  // A disconnect can still request best-effort power-off without an active guard.
+  if (quit_ || (!turn_off_monitor && !engaged_.load() && !disable_pending_)) {
     turn_off_monitor_on_recover_ = false;
     return;
   }
   enable_pending_ = false;
   failure_.clear();
   disable_pending_ = true;
-  SetState(PrivacyState::stopping, "Restoring local desktop and input");
+  SetState(PrivacyState::stopping, turn_off_monitor_on_recover_
+      ? "Keeping physical displays off after disconnect"
+      : "Restoring local desktop and input");
   WakeLocked();
 }
 void PrivacyController::Disconnected(bool turn_off_monitor) {
@@ -213,7 +216,7 @@ void PrivacyController::CaptureChanged(bool running) {
       automatic_enable_ && enable_pending_ && !capture_running_;
   capture_running_ = running;
   if (!running && !waiting_for_initial_capture &&
-      !(CrossDesktopDisplayOffLocked() && secure_capture_running_) &&
+      !CrossDesktopDisplayOffLocked() &&
       !(preparing_display_off_ && status_.state == PrivacyState::starting))
     FailLocked(kCaptureChanged);
   WakeLocked();
@@ -246,7 +249,10 @@ void PrivacyController::Run(Factory factory) {
       const bool display_off = text_.display_off;
       lock.unlock();
       auto caps = backend_ ? backend_->QueryForMode(display_off) : PrivacyCapabilities{};
+      const bool cross_desktop = display_off && caps.overlay && backend_ &&
+                                 backend_->SupportsCrossDesktopDisplayOff();
       lock.lock();
+      cross_desktop_display_off_ = cross_desktop;
       return caps;
     };
     bool display_off = false;
@@ -314,9 +320,7 @@ void PrivacyController::Run(Factory factory) {
         status_.input_block_supported = caps.block_input;
         const bool capture_ready =
             capture_running_ ||
-            (text_.display_off && backend_ &&
-             backend_->SupportsCrossDesktopDisplayOff() &&
-             secure_capture_running_);
+            (CrossDesktopDisplayOffLocked() && secure_capture_running_);
         if (!caps.overlay || (block_requested_ && !caps.block_input)) {
           FailLocked("Privacy screen unavailable: " + caps.reason);
         } else if (!capture_ready) {
@@ -334,7 +338,10 @@ void PrivacyController::Run(Factory factory) {
           std::string error;
           lock.unlock();
           const bool enabled = backend_->Enable(block_input, text, error);
+          const bool cross_desktop = enabled && display_off &&
+                                     backend_->SupportsCrossDesktopDisplayOff();
           lock.lock();
+          cross_desktop_display_off_ = cross_desktop;
           if (!enabled) {
             // No-op if a disable arrived meanwhile; that path recovers anyway.
             FailLocked(error);
@@ -366,6 +373,10 @@ void PrivacyController::Run(Factory factory) {
       lock.lock();
       if (quit_) break;
       if (monitoring && engaged_.load() && !disable_pending_) {
+        if (health.input_blocked && status_.input_blocked != *health.input_blocked) {
+          status_.input_blocked = *health.input_blocked;
+          ++status_.revision;
+        }
         if (health.emergency_exit && text_.allow_local_unlock) {
           ++status_.local_unlock_revision;
           automatic_enable_ = false;
@@ -377,10 +388,11 @@ void PrivacyController::Run(Factory factory) {
         } else if (!health.failure.empty()) {
           FailLocked(health.failure);
         } else if (status_.state == PrivacyState::on) {
-          const bool pending = std::strcmp(status_.reason, kVerificationPending) == 0;
-          if (health.verification_pending != pending)
+          const bool verification_pending = health.verification_pending ||
+                                            (display_off && !health.ready);
+          if (verification_pending != (std::strcmp(status_.reason, kVerificationPending) == 0))
             SetState(PrivacyState::on,
-                     health.verification_pending ? kVerificationPending : "Privacy screen is on");
+                     verification_pending ? kVerificationPending : "Privacy screen is on");
         } else if (!enable_pending_ && status_.state == PrivacyState::starting) {
           if (display_off && health.ready && !isolated_since) isolated_since = Now();
           if (health.ready && (!display_off || DisplayOffFrameTime() > activation_tick)) {

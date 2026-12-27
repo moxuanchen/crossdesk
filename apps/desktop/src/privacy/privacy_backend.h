@@ -8,6 +8,7 @@
 #define _PRIVACY_BACKEND_H_
 
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace crossdesk {
@@ -31,6 +32,7 @@ struct PrivacyHealth {
   bool emergency_exit = false;
   bool ready = true;
   bool verification_pending = false;  // Report uncertainty while keeping an active cover.
+  std::optional<bool> input_blocked = std::nullopt;
 };
 
 // Lifecycle, message pumping and native resource operations run on the

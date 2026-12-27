@@ -67,8 +67,7 @@ void GuiRuntime::ApplyPrivacyAdmission(bool automatic_enable) {
 
 #ifdef _WIN32
 bool GuiRuntime::WaitingForPrivacyDisplay() {
-  if (unattended_host_) {
-    if (!local_gui_ready_) return false;
+  if (unattended_host_ && local_gui_ready_) {
     // The frontend owns the guard. Allow its mirrored admission to catch up
     // within the existing hello deadline, even if the host got metadata early.
     if (frontend_auto_display_off_) {

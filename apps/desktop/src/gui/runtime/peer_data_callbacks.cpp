@@ -772,6 +772,9 @@ void PeerEventHandler::OnReceiveDataBuffer(
 InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
                                   const RemoteAction& remote_action) {
   if (!IsAuthorizedController(remote_id)) return InputOutcome::ignored;
+#ifdef _WIN32
+  if (WaitingForPrivacyDisplay()) return InputOutcome::ignored;
+#endif
   if (remote_action.type == ControlType::mouse && remote_action.m.relative &&
       !HostSupportsRelativeMouse())
     return InputOutcome::ignored;

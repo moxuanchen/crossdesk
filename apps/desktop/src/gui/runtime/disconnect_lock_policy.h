@@ -31,6 +31,7 @@ class DisconnectLockPolicy {
   }
 
   bool HasMultipleControllers() const { return controllers_.size() > 1; }
+  bool HasControllers() const { return !controllers_.empty(); }
   bool IsOnlyController(const std::string& id) const {
     return controllers_.size() == 1 && controllers_.contains(id);
   }

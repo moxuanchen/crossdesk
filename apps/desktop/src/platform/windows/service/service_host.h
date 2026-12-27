@@ -167,6 +167,7 @@ class CrossDeskServiceHost {
   ULONGLONG virtual_display_keepalive_until_tick_ = 0;
   bool virtual_display_active_ = false;
   bool privacy_display_active_ = false;
+  bool privacy_display_parked_ = false;
   bool session_locked_ = false;
   bool logon_ui_visible_ = false;
   bool consent_ui_visible_ = false;

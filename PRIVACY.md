@@ -1,12 +1,12 @@
 # CrossDesk Custom Edition Privacy Notice
 
-Last updated: December 15, 2026
+Last updated: December 27, 2026
 
 [中文](#中文) | [English](#english)
 
 ## 中文
 
-更新日期：2026 年 12 月 15 日
+更新日期：2026 年 12 月 27 日
 
 本说明适用于本仓库构建的 CrossDesk 定制版（Windows x64 被控端与 Android arm64 控制端，Fork 自 kunkundi/crossdesk）。
 
@@ -23,6 +23,8 @@ Last updated: December 15, 2026
 所有远控视频、音频、键鼠输入、剪贴板文本与文件传输均在您的 Android 控制端与 Windows 被控端之间直接加密传输。
 
 ### 二、本机保存的数据
+
+物理熄屏与断开自动锁屏同时开启时，Windows 助手会检查本地会话的锁定状态和最近输入时间，用于恢复显示。这些检查在本机完成，最近输入时间不保存或传输，也不记录按键内容。
 
 **Windows 被控端** 在本地保存配置文件、连接密码配置、可信设备名单与本地运行日志，默认位于 `%APPDATA%\CrossDesk\`、 `%LOCALAPPDATA%\CrossDesk\cache\`，以及无人值守服务目录 `%ProgramData%\CrossDeskUnattended\`。
 
@@ -50,7 +52,7 @@ Android 控制端仅接收远端画面与音频，不采集本机屏幕或摄像
 
 ## English
 
-Last updated: December 15, 2026
+Last updated: December 27, 2026
 
 This notice applies to the custom CrossDesk build from this repository (Windows x64 host and Android arm64 controller, forked from kunkundi/crossdesk).
 
@@ -67,6 +69,8 @@ Only when you **manually tap Check for Updates** in the About page does the clie
 All remote screen, audio, keyboard/mouse input, clipboard text, and file transfers travel directly and encrypted between your Android controller and Windows host.
 
 ### 2. Locally stored data
+
+When physical display privacy and lock on disconnect are both enabled, the Windows helper checks the local session lock state and last input time to restore the displays. These checks run locally. CrossDesk neither stores nor transmits the last input time and does not record keystrokes for this check.
 
 The **Windows host** stores local configuration, password settings, trusted device lists, and operational logs under `%APPDATA%\CrossDesk\`, `%LOCALAPPDATA%\CrossDesk\cache\`, and `%ProgramData%\CrossDeskUnattended\` (for unattended service mode).
 

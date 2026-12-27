@@ -17,7 +17,6 @@ class WindowsPrivacyDisplayOff {
  public:
   ~WindowsPrivacyDisplayOff();
   static bool IsServiceAvailable();
-  static bool RequestMonitorPowerOff();
   bool Start(std::string& error);
   PrivacyHealth Poll() const;
   void Stop(bool turn_off_monitor_after_restore = false);

@@ -325,7 +325,7 @@ int SessionDeviceManager::InitializeScreenCapturer() {
 #ifdef _WIN32
         // Backend progress, including the isolated-frame acknowledgement,
         // must continue while we withhold transitional desktop frames.
-        if (!from_secure_desktop && owner_.DeferDisplayPublication()) return;
+        if (owner_.DeferDisplayPublication()) return;
 #endif
 
         if (stream_id.empty()) {

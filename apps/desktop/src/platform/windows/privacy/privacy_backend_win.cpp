@@ -249,9 +249,10 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
     if (block_input_ && !input_guard_.stopped()) {
       std::string error;
       if (!input_guard_.Healthy(error)) {
-        if (display_off_.active() && display_off_.UsingService() &&
-            !IsWindowsPrivacyDesktopAvailable()) {
+        if (display_off_.UsingService()) {
           input_guard_.Stop();
+          next_desktop_guard_retry_ = GetTickCount64() + 1000;
+          LOG_WARN("Privacy display: input guard will retry without restoring displays: {}", error);
         } else {
           return {error, false};
         }
@@ -298,7 +299,9 @@ class WindowsPrivacyBackend final : public PrivacyBackend {
           return {"The local Windows desktop is no longer available", false};
         }
       }
-      return display_off_.Poll();
+      auto health = display_off_.Poll();
+      health.input_blocked = block_input_ && !input_guard_.stopped();
+      return health;
     }
     if (band_guard_.stopped()) return {health_error_, false};
     // Input messages wake the thread immediately; expensive health queries

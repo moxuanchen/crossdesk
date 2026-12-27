@@ -708,7 +708,7 @@ void PeerEventHandler::ProcessConnectionStatus(MiniRtcConnectionStatus status,
         }
         runtime->disconnect_lock_.Connected(remote_id);
 #ifdef _WIN32
-        runtime->pending_privacy_dpms_disconnect_ = false;
+        runtime->pending_privacy_lock_ = false;
         const bool skip_unattended_auto_privacy =
             runtime->unattended_host_ && runtime->local_gui_ready_.load() &&
             !handler->IsDirect();

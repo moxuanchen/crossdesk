@@ -1,7 +1,7 @@
 {
   "windows": {
     "base": "1.7.11",
-    "patch": 8
+    "patch": 9
   },
   "android": {
     "base": "1.7.11",

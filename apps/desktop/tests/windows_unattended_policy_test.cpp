@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include <iostream>
 
+#include "platform/windows/service/privacy_disconnect_hold.h"
 #include "platform/windows/service/unattended_policy.h"
 
 int main() {
@@ -33,5 +34,21 @@ int main() {
          "disabling unattended mode must stop its host");
   expect(UnattendedAction(true, 2, false, 2) == Action::start,
          "a crashed host must restart even if its session is unchanged");
+
+  crossdesk::PrivacyDisconnectHold hold(1000);
+  expect(!hold.ShouldRestore(1100, false, 5), "keep isolation while lock is pending");
+  expect(!hold.ShouldRestore(1300, true, 7), "sample input only after lock");
+  expect(!hold.ShouldRestore(2000, std::nullopt, std::nullopt),
+         "a missed status sample must not wake the displays");
+  expect(!hold.ShouldRestore(7000, true, 7), "idle lock keeps the displays isolated");
+  expect(hold.ShouldRestore(7100, true, 8), "local input restores physical displays");
+  expect(hold.ShouldRestore(7200, false, 7), "unlock restores physical displays");
+
+  crossdesk::PrivacyDisconnectHold failed_lock(1000);
+  expect(!failed_lock.ShouldRestore(3999, false, 5), "give Windows time to lock");
+  expect(failed_lock.ShouldRestore(4000, false, 5), "restore if Windows cannot lock");
+  crossdesk::PrivacyDisconnectHold unavailable_input(1000);
+  expect(unavailable_input.ShouldRestore(4000, true, std::nullopt),
+         "restore when local wake detection cannot be initialized");
   std::cout << "Unattended process lifecycle checks passed\n";
 }

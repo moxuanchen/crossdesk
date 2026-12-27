@@ -73,6 +73,7 @@ class PrivacyController {
   bool resume_after_unlock_ = false;
   bool capture_running_ = false;
   bool secure_capture_running_ = false;
+  bool cross_desktop_display_off_ = false;
   bool turn_off_monitor_on_recover_ = false;
   bool preparing_display_off_ = false;
   std::atomic<uint64_t> display_off_frame_{0};
