@@ -41,6 +41,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         void pointer(float x, float y, int flag, int wheel);
         default void pointerRelative(int flag, float dx, float dy, int wheel) {}
         void surface(Surface surface);
+        default void clearSurface(Surface previous) { surface(null); }
         void touch(float[] points);
         // dev 分支的查看模式由真实会话提供；测试替身未实现时按可控制处理。
         default boolean isViewOnly() { return false; }
@@ -357,6 +358,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
                 session.pointerRelative(flag, dx, dy, wheel);
             }
             @Override public void surface(Surface surface) { session.surface(surface); }
+            @Override public void clearSurface(Surface previous) { session.clearSurface(previous); }
             @Override public void touch(float[] points) { session.touch(points, false); }
             @Override public boolean isViewOnly() { return session.isViewOnly(); }
         }, HuaweiHonorInputCompat.isSupportedDevice());
@@ -1318,7 +1320,10 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         session.surface(surface);
     }
     @Override public void surfaceChanged(SurfaceHolder holder,int format,int width,int height) { }
-    @Override public void surfaceDestroyed(SurfaceHolder holder) { releaseMouse(); session.clearSurface(holder.getSurface()); }
+    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        releaseMouse();
+        session.clearSurface(holder.getSurface());
+    }
     @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
         if (!hasWindowFocus) {
