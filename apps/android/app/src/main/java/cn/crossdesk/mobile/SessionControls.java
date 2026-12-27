@@ -15,6 +15,8 @@ import java.util.function.IntConsumer;
 final class SessionControls extends FrameLayout {
     interface Actions {
         void disconnect(); void display(); void clipboard(); void key(int code);
+        default void cancelConnection() { disconnect(); }
+        default void retryVideo() { }
         void chord(int code,int[] modifiers); void shortcut(int code); void text(String value); void mute();
         /** Toggles the virtual mouse bar and saves the choice for later sessions. */
         void virtualMouse();
@@ -38,6 +40,8 @@ final class SessionControls extends FrameLayout {
     private final Actions actions;
     private final FrameLayout orb, orbFace;
     private final LinearLayout waiting;
+    private final TextView waitingTitle, waitingMessage, waitingRetry, waitingExit;
+    private final FlSpinnerView waitingSpinner;
     private View shield;
     private LinearLayout menu;
     private final RemoteKeyboard keyboard;
@@ -66,10 +70,11 @@ final class SessionControls extends FrameLayout {
     private MobileUi.Icon privacyIcon;
     private TextView privacyFeedback,privacyCaption;
     private final LinearLayout unlockPill;
+    private final LinearLayout unlockPrimary;
     private final MobileUi.Icon unlockPillIcon;
     private final TextView unlockPillLabel;
     private final FrameLayout unlockPillEdit, unlockPillKeyboard;
-    private boolean lastUnlockPillVisible, lastUnlockPillSaved;
+    private String unlockProgress = "";
     private TextView sendLabel, receiveLabel, transferButton;
     private SessionFileList fileList;
     private RemoteFileList remoteList;
@@ -101,8 +106,34 @@ final class SessionControls extends FrameLayout {
         keyboard=new RemoteKeyboard(context,ui,actions,()->{requestLayout();positionMouse();});
         addView(keyboard,new LayoutParams(-1,ui.dp(44),Gravity.BOTTOM));
         // This container must remain transparent to remote touch outside its controls.
-        waiting=ui.column();waiting.setMinimumWidth(ui.dp(208));waiting.setGravity(Gravity.CENTER);waiting.setPadding(ui.dp(22),ui.dp(20),ui.dp(22),ui.dp(20));waiting.setBackground(sessionStatusBackground());
-        FlSpinnerView progress=new FlSpinnerView(context,Color.WHITE);waiting.addView(progress,ui.size(30,30));ui.gap(waiting,12);TextView message=ui.text(L10n.tr("等待远端画面…"),14,false);message.setTextColor(Color.WHITE);message.setGravity(Gravity.CENTER);waiting.addView(message);addView(waiting,new LayoutParams(-2,-2,Gravity.CENTER));
+        waiting = ui.column();
+        waiting.setGravity(Gravity.CENTER);
+        waiting.setPadding(ui.dp(22), ui.dp(22), ui.dp(22), ui.dp(14));
+        waiting.setBackground(sessionStatusBackground());
+        waiting.setClickable(true);
+        waitingSpinner = new FlSpinnerView(context, Color.WHITE);
+        waiting.addView(waitingSpinner, ui.size(30, 30));
+        ui.gap(waiting, 12);
+        waitingTitle = ui.text("", 18, true);
+        waitingTitle.setTextColor(Color.WHITE);
+        waitingTitle.setGravity(Gravity.CENTER);
+        if (android.os.Build.VERSION.SDK_INT >= 28) waitingTitle.setAccessibilityHeading(true);
+        waiting.addView(waitingTitle);
+        ui.gap(waiting, 6);
+        waitingMessage = ui.text("", 14, false);
+        waitingMessage.setTextColor(0xFFD4D6DA);
+        waitingMessage.setGravity(Gravity.CENTER);
+        waitingMessage.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        waitingMessage.setMaxWidth(ui.dp(280));
+        waiting.addView(waitingMessage);
+        ui.gap(waiting, 8);
+        waitingRetry = ui.action(L10n.tr("重试画面"), Color.WHITE, actions::retryVideo);
+        waiting.addView(waitingRetry, ui.size(-1, 48));
+        waitingExit = ui.action(L10n.tr("取消连接"), 0xFFD4D6DA, actions::cancelConnection);
+        waiting.addView(waitingExit, ui.size(-1, 48));
+        LayoutParams waitingLayout = new LayoutParams(-2, -2, Gravity.CENTER);
+        waitingLayout.setMargins(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12));
+        addView(waiting, waitingLayout);
         privacyNotice = ui.row();
         privacyNotice.setBackground(ui.background(0xF224262A, 20));
         privacyNotice.setPadding(ui.dp(16), 0, 0, 0);
@@ -135,7 +166,7 @@ final class SessionControls extends FrameLayout {
         unlockPill.setPadding(ui.dp(14), ui.dp(6), ui.dp(8), ui.dp(6));
         unlockPill.setClickable(true);
         unlockPill.setFocusable(false);
-        LinearLayout unlockPrimary = ui.row();
+        unlockPrimary = ui.row();
         unlockPrimary.setGravity(Gravity.CENTER_VERTICAL);
         unlockPrimary.setPadding(0, ui.dp(2), ui.dp(4), ui.dp(2));
         unlockPrimary.setClickable(true);
@@ -176,6 +207,7 @@ final class SessionControls extends FrameLayout {
         orb = new FrameLayout(context);
         orb.setContentDescription(L10n.tr("展开远程控制菜单"));
         orb.setFocusable(true);
+        orb.setVisibility(GONE);
         orb.setClipChildren(false);
         addView(orb, new LayoutParams(ui.dp(54), ui.dp(54)));
         // [custom] True circular floating orb with crisp solid platter, cropped brand emblem,
@@ -315,12 +347,31 @@ final class SessionControls extends FrameLayout {
         return acceptsTouchpadScroll() && !keyboard.isOpen();
     }
     boolean menuOpen() { return menu != null; }
-    void dismissPanelOnBack() {
+    boolean dismissPanelOnBack() {
         if (remoteList != null) openMenu("files");
         else if (menuOpen()) closeMenu();
-        else closeKeyboard();
+        else if (keyboard.isOpen()) closeKeyboard();
+        else return false;
+        return true;
     }
-    void videoSize(int width,int height){waiting.setVisibility(GONE);positionMouse();refreshUnlockPill();}
+    void connectionProgress(boolean visible, boolean connecting, String message, boolean retry) {
+        boolean wasVisible = waiting.getVisibility() == VISIBLE;
+        waiting.setVisibility(visible ? VISIBLE : GONE);
+        orb.setVisibility(visible ? GONE : VISIBLE);
+        if (visible) {
+            if (!wasVisible) { closeMenu(); closeKeyboard(); }
+            String title = L10n.tr(connecting ? "正在连接" : "等待远端画面");
+            if (!android.text.TextUtils.equals(waitingTitle.getText(), title)) waitingTitle.setText(title);
+            if (!android.text.TextUtils.equals(waitingMessage.getText(), message)) waitingMessage.setText(message);
+            waitingSpinner.setVisibility(retry ? INVISIBLE : VISIBLE);
+            waitingRetry.setVisibility(retry ? VISIBLE : GONE);
+            String exit = L10n.tr(connecting ? "取消连接" : "断开连接");
+            if (!android.text.TextUtils.equals(waitingExit.getText(), exit)) waitingExit.setText(exit);
+        }
+        positionMouse();
+        updateOrbIdleTimer();
+        refreshUnlockPill();
+    }
     void resetVideoStatistics(){statistics(new RemoteNetworkStatistics.Snapshot(network.report,0,0,0,Double.NaN,network.rtt,network.remoteEncoder,network.localDecoder,network.host,network.captureMethod));}
     void statistics(RemoteNetworkStatistics.Snapshot value){network=value;renderNetwork();}
     void videoSettings(RemoteVideoSettings value){
@@ -499,7 +550,8 @@ final class SessionControls extends FrameLayout {
             if (!viewOnly) {
                 visibleControls.add(new ControlTile(L10n.tr("键盘"), "keyboard", false, false, () -> { closeMenu(); toggleKeyboard(); }));
                 visibleControls.add(new ControlTile(mouseVisible ? L10n.tr("收起鼠标") : L10n.tr("虚拟鼠标"), "mouse", false, false, this::toggleMouse));
-                visibleControls.add(new ControlTile(L10n.tr("填入密码"), "key", false, false, () -> { closeMenu(); actions.editFillUnlock(); }));
+                if (gameSession != null && gameSession.supportsCredentialFill() && gameSession.isRemoteLocked())
+                    visibleControls.add(new ControlTile(L10n.tr("填入密码"), "key", false, false, () -> { closeMenu(); actions.editFillUnlock(); }));
                 if (gameVideo != null) {
                     visibleControls.add(new ControlTile(L10n.tr("翻转滚轮方向"), "invert_wheel", inverted, false, () -> {
                         gameVideo.setInvertWheel(!inverted);
@@ -614,19 +666,20 @@ final class SessionControls extends FrameLayout {
                 && waiting.getVisibility() == GONE
                 && ("windows".equals(hostPlatform) || hostPlatform.isEmpty())
                 && gameSession.isRemoteLocked();
-        boolean hasSaved = visible && actions.hasSavedFillUnlock();
-        if (visible == lastUnlockPillVisible && (!visible || hasSaved == lastUnlockPillSaved)
-                && (unlockPill.getVisibility() == VISIBLE) == visible) {
-            return;
-        }
-        lastUnlockPillVisible = visible;
-        lastUnlockPillSaved = hasSaved;
         unlockPill.setVisibility(visible ? VISIBLE : GONE);
         if (!visible) return;
-        unlockPillIcon.setName(hasSaved ? "unlock" : "key");
-        unlockPillLabel.setText(hasSaved ? L10n.tr("一键解锁") : L10n.tr("填入解锁"));
-        unlockPillEdit.setVisibility(hasSaved ? VISIBLE : GONE);
+        boolean supported = gameSession.supportsCredentialFill();
+        boolean hasSaved = supported && actions.hasSavedFillUnlock();
+        unlockPillIcon.setName(!supported ? "keyboard" : hasSaved ? "unlock" : "key");
+        String label = unlockProgress.isEmpty() ? L10n.tr(!supported ? "打开键盘" :
+                hasSaved ? "一键解锁" : "填入解锁") : unlockProgress;
+        if (!android.text.TextUtils.equals(unlockPillLabel.getText(), label)) unlockPillLabel.setText(label);
+        unlockPrimary.setEnabled(unlockProgress.isEmpty());
+        unlockPillKeyboard.setVisibility(supported ? VISIBLE : GONE);
+        unlockPillEdit.setVisibility(hasSaved && unlockProgress.isEmpty() ? VISIBLE : GONE);
     }
+    void unlockProgress(String message) { unlockProgress = message; refreshUnlockPill(); }
+    void openRemoteKeyboard() { if (!keyboard.isOpen()) toggleKeyboard(); }
     private void renderPrivacy(){
         refreshUnlockPill();
         boolean showPrivacy = privacy.desktopAvailable && (gameSession == null || !gameSession.isViewOnly());

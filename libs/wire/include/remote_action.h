@@ -46,6 +46,8 @@ enum ControlType {
   display_windows = 21,
   disconnect_lock_request = 22,
   disconnect_lock_result = 23,
+  credential_fill = 24,
+  credential_fill_result = 25,
 };
 
 enum class MicrophoneState { off, ready, busy, unavailable };
@@ -227,6 +229,7 @@ struct HostInfo {
   bool supports_high_frame_rate;
   bool supports_video_codec_status;
   bool supports_text_input;
+  bool supports_credential_fill;
   bool supports_relative_mouse;
   bool supports_precise_wheel;
   bool supports_side_buttons;
@@ -334,6 +337,9 @@ struct RemoteAction {
   bool other_controllers_connected = false;
   uint32_t lock_request_id = 0;
   bool lock_accepted = false;
+  uint32_t credential_request_id = 0;
+  bool credential_submit = false;
+  bool credential_applied = false;
 
   // Optional order of pointer events across the motion and reliable streams.
   uint64_t pointer_sequence = 0;

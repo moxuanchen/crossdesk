@@ -24,6 +24,7 @@ bool RemoteInputDispatcher::Accepts(const RemoteAction& action) {
          action.type == ControlType::keyboard ||
          action.type == ControlType::keyboard_state ||
          action.type == ControlType::text_input ||
+         action.type == ControlType::credential_fill ||
          action.type == ControlType::display_id ||
          action.type == ControlType::service_command;
 }
@@ -323,7 +324,12 @@ void RemoteInputDispatcher::Run() {
     InputOutcome outcome = InputOutcome::failed;
     bool threw = false;
     try {
-      outcome = Execute(item);
+      if (item.IsInput() && item.action->type == ControlType::credential_fill &&
+          started - item.queued_at >= std::chrono::seconds(2)) {
+        outcome = InputOutcome::ignored;
+      } else {
+        outcome = Execute(item);
+      }
     } catch (...) {
       threw = true;
     }

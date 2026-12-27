@@ -122,6 +122,11 @@ final class RecentConnections {
         return bytes.length <= 1024;
     }
     // [custom] Read/write encrypted lock-screen fill password/PIN per device.
+    static boolean validFillPassword(String password) {
+        return validUnlockPassword(password, false) && password.indexOf('\r') < 0 &&
+                password.indexOf('\n') < 0 && password.indexOf('\t') < 0;
+    }
+    boolean hasFillPassword(String server, String id) { return secrets.contains(unlockKey(server, id)); }
     String savedFillPassword(String server, String id) {
         try {
             String raw = secrets.get(unlockKey(server, id));
@@ -144,7 +149,7 @@ final class RecentConnections {
                 secrets.remove(unlockKey(server, id));
                 return "";
             }
-            if (!validUnlockPassword(password, false)) return L10n.tr("无法提交 Windows 密码。");
+            if (!validFillPassword(password)) return L10n.tr("无法提交 Windows 密码。");
             secrets.put(unlockKey(server, id), FILL_UNLOCK + password);
             return "";
         } catch (Exception error) {
@@ -225,6 +230,7 @@ final class RecentConnections {
         JSONObject item = find(old, id);
         if (item == null) item = new JSONObject().put("id", id).put("name", id);
         String oldRef=item.optString("credentialRef");
+        String oldPin=item.optString("spki");
         String newRef = "";
         if (domain && remember) {
             newRef = java.util.UUID.randomUUID().toString();
@@ -245,7 +251,8 @@ final class RecentConnections {
             if (!newRef.isEmpty()) secrets.remove(boundCredential(server, id, newRef));
             throw new IllegalStateException("Cannot save recent connection");
         }
-        if (!remember) secrets.remove(unlockKey(server, id));
+        if (domain && !oldPin.isEmpty() && !pin.isEmpty() && !oldPin.equals(pin))
+            secrets.remove(unlockKey(server, id));
         if (!oldRef.isEmpty()) secrets.remove(boundCredential(server, id, oldRef));
         for (int i = 0; i < old.length(); i++) {
             JSONObject dropped = old.optJSONObject(i);

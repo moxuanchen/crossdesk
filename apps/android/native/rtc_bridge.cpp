@@ -203,7 +203,8 @@ struct Session {
     if (controller && !stopping && !data.empty())
       MiniRtcSendReliableDataFrame(controller, data.data(), data.size(), stream);
   }
-  void Surface(JNIEnv* env, jobject surface) {
+  uint64_t surface_epoch = 0;  // Protected by render_mutex.
+  void Surface(JNIEnv* env, jobject surface, uint64_t epoch = 0) {
     std::lock_guard<std::mutex> lock(render_mutex);
     ++video_generation;
     renderer.Clear();
@@ -211,6 +212,7 @@ struct Session {
     if (window) ANativeWindow_release(window);
     window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
     surface_ready = window != nullptr;
+    surface_epoch = epoch;
     width = height = 0;
   }
   ~Session() {
@@ -238,10 +240,13 @@ struct Session {
       }
     }
     stopping = true;
-    renderer.Stop();
     if (controller) {
       if (remote.find(':') != std::string::npos) direct.Stop();
       else MiniRtcLeaveConnection(controller, remote.c_str());
+    }
+    // Frames already being rendered still hold the peer for clock sampling.
+    renderer.Stop();
+    if (controller) {
       MiniRtcDestroyPeer(&controller);
     }
     if (identity) MiniRtcDestroyPeer(&identity);
@@ -444,7 +449,8 @@ void RenderVideo(Session* s, VideoPicture picture) {
   thread_local Environment scope;
   if (size_changed) {
     s->width = w; s->height = h;
-    s->Event(5, {{"width", w}, {"height", h}, {"display", s->display.load()}});
+    s->Event(5, {{"width", w}, {"height", h}, {"display", s->display.load()},
+                 {"surface_epoch", s->surface_epoch}});
   }
   // Measure through display submission, using MiniRTC's calibrated capture clock.
   const auto now = MiniRtcGetSystemTimeMicros(s->controller);
@@ -788,6 +794,25 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nText)(JNIEnv* env, jclass, jlong h
   // Java supplies standard UTF-8, including supplementary Unicode characters.
   s->Send(kKeyboardStream, action.to_json());
 }
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nCredentialFill)(
+    JNIEnv* env, jclass, jlong handle, jlong request, jbyteArray bytes, jboolean submit) {
+  auto* s = From(handle);
+  if (!s || !s->controller || s->stopping || !bytes || request <= 0 || request > UINT32_MAX) return false;
+  const jsize size = env->GetArrayLength(bytes);
+  if (size <= 0 || size > 1024) return false;
+  RemoteAction action{};
+  action.type = ControlType::credential_fill;
+  action.credential_request_id = static_cast<uint32_t>(request);
+  action.credential_submit = submit;
+  action.text.resize(size);
+  env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte*>(action.text.data()));
+  std::string message = env->ExceptionCheck() ? std::string{} : action.to_json();
+  mobile_controller::DeviceTrustIdentity::ClearSecret(action.text);
+  const bool sent = !message.empty() && MiniRtcSendReliableDataFrame(
+      s->controller, message.data(), message.size(), kKeyboardStream) == 0;
+  mobile_controller::DeviceTrustIdentity::ClearSecret(message);
+  return sent;
+}
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nControl)(
     JNIEnv*, jclass, jlong handle, jint type, jint value) {
   auto* s = From(handle); if (!s) return;
@@ -930,8 +955,9 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nClipboard)(
   return !id.empty() && MiniRtcSendReliableDataFrameToPeer(
       s->controller, bytes.data(), bytes.size(), kClipboardStream, id.data(), id.size()) == 0;
 }
-extern "C" JNIEXPORT void JNICALL JNI_METHOD(nSurface)(JNIEnv* env, jclass, jlong handle, jobject surface) {
-  if (auto* s = From(handle)) s->Surface(env, surface);
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nSurface)(
+    JNIEnv* env, jclass, jlong handle, jobject surface, jlong surface_epoch) {
+  if (auto* s = From(handle)) s->Surface(env, surface, static_cast<uint64_t>(surface_epoch));
 }
 
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nRefreshWaitingVideo)(JNIEnv*, jclass, jlong handle) {

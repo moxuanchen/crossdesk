@@ -7,6 +7,7 @@ final class RemotePrivacyScreen {
     boolean desktopAvailable = true;
     boolean received, supported, inputBlockSupported, overlay, inputBlocked, remotePaused, pending;
     boolean unlockNotice;
+    private boolean physicalDisplaysOff, hadPhysicalDisplaysOff;
     long localUnlockRevision;
     int state;
     long revision, requestRevision, requestId, receivedAt, requestedAt;
@@ -47,6 +48,9 @@ final class RemotePrivacyScreen {
             }
             localUnlockRevision = unlock;
             state = next; revision = rev; supported = support; overlay = cover; remotePaused = paused;
+            physicalDisplaysOff = next == 3 && value.optBoolean("physical_displays_off", false);
+            if (next == 1 && !cover) hadPhysicalDisplaysOff = false;
+            hadPhysicalDisplaysOff |= physicalDisplaysOff;
             inputBlockSupported = blockSupport; inputBlocked = blocked; reason = detail;
             received = true; receivedAt = now; failure = "";
             if (pending && (int)(revision - requestRevision) > 0 && state != 2 && state != 4) pending = false;
@@ -55,8 +59,9 @@ final class RemotePrivacyScreen {
     boolean active() { return overlay || remotePaused || state == 2 || state == 3 || state == 4; }
     boolean fresh(long now) { return received && now - receivedAt <= 5000; }
     boolean enabled(long now) { return fresh(now) && state == 3 && overlay && !remotePaused; }
+    boolean preparing(long now) { return fresh(now) && state == 2; }
     String buttonTitle(long now) {
-        if (enabled(now)) return L10n.tr("隐私屏已开启");
+        if (enabled(now)) return L10n.tr(physicalDisplaysOff ? "物理屏已熄灭" : "隐私屏已开启");
         if (fresh(now) && supported && state == 1 && !active()) return L10n.tr("隐私屏已关闭");
         return L10n.tr("隐私屏");
     }
@@ -64,7 +69,8 @@ final class RemotePrivacyScreen {
         if (lastHostFailure != null && fresh(now) && state == 1 && !active()) {
             return L10n.tr("当前屏幕未受保护，被控电脑前的人可能看到你的操作。");
         }
-        boolean awaitingConfirmation = (state == 2 || state == 3) && (!fresh(now) || !desktopAvailable);
+        boolean awaitingConfirmation = (state == 2 || state == 3) && !fresh(now) ||
+                state == 3 && hadPhysicalDisplaysOff && !physicalDisplaysOff;
         if (lastHostFailure != null || awaitingConfirmation) {
             return L10n.tr("暂时无法确认隐私保护，被控电脑前的人可能看到你的操作。");
         }
@@ -74,7 +80,7 @@ final class RemotePrivacyScreen {
         if (!desktopAvailable) return "";
         if (failure.isEmpty() && (pending || fresh(now) && (state == 2 || state == 4))) return "";
         if (failure.isEmpty() && fresh(now) && supported) {
-            if (enabled(now)) return "";
+            if (enabled(now)) return physicalDisplaysOff ? "" : L10n.tr("物理熄屏未确认");
             if (state == 1 && !active()) {
                 return lastHostFailure == null ? "" : withDetail(L10n.tr("隐私屏异常"), lastHostFailure);
             }
@@ -116,7 +122,7 @@ final class RemotePrivacyScreen {
         if (state == 5) return L10n.tr("隐私屏异常");
         if (!supported || state == 0) return L10n.tr("隐私屏暂不可用");
         if (state == 3 && overlay && !remotePaused)
-            return L10n.tr("隐私屏已开启");
+            return L10n.tr(physicalDisplaysOff ? "物理屏已熄灭" : "隐私屏已开启");
         return state == 1 && !active() ? L10n.tr("隐私屏已关闭") : L10n.tr("隐私屏状态待确认");
     }
     String detail(long now) {

@@ -535,4 +535,22 @@
     <string name="text_9dc7fb11a35fac2d" formatted="false">"Sensibilidad del puntero"</string>
     <string name="text_ba2e93e73037c71e" formatted="false">"Restaurar valor predeterminado"</string>
     <string name="text_225d7fdaaaf74325" formatted="false">"El puntero se mueve en proporción a la distancia del deslizamiento. Amplía la imagen para posicionarlo con precisión."</string>
+    <string name="text_8c99dfe480a38979" formatted="false">"Windows is unlocked"</string>
+    <string name="text_895739e1861f12b1" formatted="false">"Unlock has not been confirmed. Check the remote screen."</string>
+    <string name="text_1e560d0e21d7c14b" formatted="false">"Filled in. Press Enter or wait for Windows to verify it."</string>
+    <string name="text_9043aa9edef5dc83" formatted="false">"The Windows sign-in screen could not be verified. Use the remote keyboard."</string>
+    <string name="text_35e6fca716cd098b" formatted="false">"Could not open the sign-in prompt. Use the remote keyboard."</string>
+    <string name="text_a65bdfffd595a17c" formatted="false">"Filling in…"</string>
+    <string name="text_11ca8da9c280ab31" formatted="false">"Turning on the remote privacy screen…"</string>
+    <string name="text_b52e1049749f94fa" formatted="false">"Waiting for the sign-in prompt…"</string>
+    <string name="text_c2b6a9fc675ea514" formatted="false">"Loading the saved password…"</string>
+    <string name="text_a59619e539c8fbfa" formatted="false">"The PC did not confirm the input. Check the sign-in prompt or use the remote keyboard."</string>
+    <string name="text_8457227562da61a0" formatted="false">"Waiting for Windows to unlock…"</string>
+    <string name="text_f3ac97ab482bbd12" formatted="false">"Connected, but no frame is ready to display yet."</string>
+    <string name="text_0d18bb396160f7b5" formatted="false">"Connected. Waiting for the first frame…"</string>
+    <string name="text_7f85dba3415d4f3a" formatted="false">"Physical displays are off"</string>
+    <string name="text_6cfe95a3be5185a5" formatted="false">"Physical display power-off is unconfirmed"</string>
+    <string name="text_f9c5684aec5ff913" formatted="false">"Open keyboard"</string>
+    <string name="text_72af90c337cd5c04" formatted="false">"Waiting for remote video"</string>
+    <string name="text_66d4280943136ab7" formatted="false">"Retry video"</string>
 </resources>

@@ -42,6 +42,8 @@ final class NativeSession implements AutoCloseable {
         default void microphoneChanged() { }
         default void windowsUnlockChanged() { }
         default void privacyChanged() { }
+        default void videoReadinessChanged() { }
+        default void credentialFillResult(long request, boolean applied) { }
         default void displayResolutionFailed(long requestId) { }
         default void signaling(int state, String deviceId) { }
         default void signalingEnded(String reason) { ended(reason); }
@@ -83,11 +85,20 @@ final class NativeSession implements AutoCloseable {
     private volatile boolean unlockForeground;
     // [custom] Live Windows interactive stage from service_status for UU-Remote-style fill unlock.
     private volatile String interactiveStage = "";
+    private long interactiveStageAt;
+    private boolean credentialFillSupported;
     boolean isRemoteLocked() {
         return "lock-screen".equals(interactiveStage) || "credential-ui".equals(interactiveStage);
     }
     boolean isRemoteLockWallpaper() { return "lock-screen".equals(interactiveStage); }
     boolean isRemoteDesktopUnlocked() { return "user-desktop".equals(interactiveStage); }
+    boolean hasCurrentCredentialPrompt() {
+        return "credential-ui".equals(interactiveStage) && hasCurrentDesktopStage();
+    }
+    boolean hasCurrentDesktopStage() {
+        return interactiveStageAt != 0 && android.os.SystemClock.elapsedRealtime() - interactiveStageAt < 2000;
+    }
+    boolean supportsCredentialFill() { return credentialFillSupported; }
 
     private final int port;
     private long handle;
@@ -288,6 +299,31 @@ final class NativeSession implements AutoCloseable {
         listener.cursorChanged(cursorShape, cursorBitmap, positionUpdate);
     };
     private Surface surface;
+    private Surface requestedSurface;
+    private long rtcSurfaceEpoch;
+    private long surfaceEpoch;
+    private boolean videoReady, firstFrameOverdue;
+    private long startedAt, transportReadyAt;
+    private final Runnable firstFrameDeadline = () -> {
+        if (!closed && connected && !videoReady) {
+            firstFrameOverdue = true;
+            listener.videoReadinessChanged();
+        }
+    };
+    boolean isVideoReady() { return videoReady; }
+    boolean isFirstFrameOverdue() { return firstFrameOverdue; }
+    boolean acceptsRemoteInput() { return connected && videoReady && !viewOnly && !closed; }
+    private void awaitFirstFrame() {
+        main.removeCallbacks(firstFrameDeadline);
+        firstFrameOverdue = false;
+        if (connected && !videoReady && !closed) main.postDelayed(firstFrameDeadline, 12000);
+    }
+    void retryVideo() {
+        if (closed || !connected || videoReady) return;
+        awaitFirstFrame();
+        listener.videoReadinessChanged();
+        execute(() -> { nRefreshWaitingVideo(handle); scheduleFirstFrameRetry(1); });
+    }
     // Owned by RTC along with the native peer and display selection.
     private ScheduledFuture<?> firstFrameRetry;
     private void scheduleFirstFrameRetry(int delaySeconds) {
@@ -357,6 +393,7 @@ final class NativeSession implements AutoCloseable {
     void start() {
         if (started || closed) return;
         started = true;
+        startedAt = android.os.SystemClock.elapsedRealtime();
         main.postDelayed(timeout, 40000);
         execute(() -> {
             try {
@@ -369,7 +406,7 @@ final class NativeSession implements AutoCloseable {
                 if (handle == 0) { fail(L10n.tr("原生连接初始化失败")); return; }
                 nFileDirectory(handle,new File(documents.directory,"received").getAbsolutePath());
                 if (direct) join("");
-                if (surface != null && surface.isValid()) nSurface(handle, surface);
+                if (surface != null && surface.isValid()) nSurface(handle, surface, rtcSurfaceEpoch);
             } catch (Exception error) { fail(L10n.tr("安全存储或证书初始化失败，请重试或清除应用数据")); }
         });
     }
@@ -505,7 +542,13 @@ final class NativeSession implements AutoCloseable {
                         audio = new AudioPlayer();
                         nControl(handle, 2, 1);
                         pumpFiles();
-                        ui(() -> { listener.connected(); if (!closed) statisticsTick.run(); });
+                        ui(() -> {
+                            transportReadyAt = android.os.SystemClock.elapsedRealtime();
+                            android.util.Log.d("CrossDesk", "Transport ready in " + (transportReadyAt - startedAt) + " ms");
+                            awaitFirstFrame();
+                            listener.connected();
+                            if (!closed) statisticsTick.run();
+                        });
                     } else if (status == 0 || status == 2) ui(() -> listener.status(L10n.tr("正在建立安全连接…")));
                     else if (status == 6) ui(() -> { listener.passwordRejected(); close(); });
                     else {
@@ -559,6 +602,7 @@ final class NativeSession implements AutoCloseable {
                     }
                     ui(() -> {
                         if (info != null) {
+                            credentialFillSupported = info.optBoolean("supports_credential_fill", false);
                             Object policy = info.opt("lock_on_disconnect");
                             lockOnDisconnect = policy instanceof Boolean ? (Boolean)policy : null;
                             otherControllersConnected = info.optBoolean("other_controllers_connected");
@@ -571,6 +615,10 @@ final class NativeSession implements AutoCloseable {
                             completeDisconnectLock(event.optLong("request_id"), event.optBoolean("accepted"));
                             return;
                         }
+                        if (event.optInt("type", -1) == 25) {
+                            listener.credentialFillResult(event.optLong("request_id"), event.optBoolean("applied"));
+                            return;
+                        }
                         if(event.optInt("type",-1)==10){
                             privacyScreen.receive(event,android.os.SystemClock.elapsedRealtime());
                             listener.privacyChanged();
@@ -578,6 +626,7 @@ final class NativeSession implements AutoCloseable {
                             JSONObject service=event.optJSONObject("service_status");
                             String stage = service==null?"":service.optString("interactive_stage","");
                             interactiveStage = stage;
+                            interactiveStageAt = stage.isEmpty() ? 0 : android.os.SystemClock.elapsedRealtime();
                             privacyScreen.setInteractiveStage(stage);
                             listener.privacyChanged();
                         }
@@ -587,8 +636,16 @@ final class NativeSession implements AutoCloseable {
                 else if (type == 5) {
                     int width = event.getInt("width"), height = event.getInt("height");
                     int display = event.getInt("display");
+                    long epoch = event.getLong("surface_epoch");
                     ui(() -> {
+                        if (epoch != surfaceEpoch) return;
                         frameDisplay = display;
+                        if (!videoReady && transportReadyAt != 0)
+                            android.util.Log.d("CrossDesk", "Frame submitted " +
+                                    (android.os.SystemClock.elapsedRealtime() - transportReadyAt) + " ms after transport ready");
+                        videoReady = true;
+                        firstFrameOverdue = false;
+                        main.removeCallbacks(firstFrameDeadline);
                         listener.videoSize(width, height);
                     });
                 } else if (type == 7) networkStatistics.receive(new RemoteNetworkStatistics.Report(event),RemoteNetworkStatistics.now());
@@ -668,18 +725,28 @@ final class NativeSession implements AutoCloseable {
         });
     }
     void surface(Surface value) {
+        if (closed) return;
+        requestedSurface = value;
+        long epoch = ++surfaceEpoch;
+        videoReady = false;
+        awaitFirstFrame();
+        listener.videoReadinessChanged();
         execute(() -> {
             surface = value;
-            if (handle != 0) nSurface(handle, value);
+            rtcSurfaceEpoch = epoch;
+            if (handle != 0) nSurface(handle, value, epoch);
             scheduleFirstFrameRetry(1);
         });
     }
+    void clearSurface(Surface previous) {
+        if (requestedSurface == previous) surface(null);
+    }
     void pointer(float x, float y, int flag, int wheel) {
-        if (viewOnly) return;
+        if (!acceptsRemoteInput()) return;
         execute(() -> { if (connected) nPointer(handle, x, y, flag, wheel); });
     }
     void pointerRelative(int flag, float dx, float dy, int wheel) {
-        if (viewOnly) return;
+        if (!acceptsRemoteInput()) return;
         execute(() -> {
             if (connected && supportsRelativeMouse) nPointerRelative(handle, flag, dx, dy, wheel);
         });
@@ -689,7 +756,7 @@ final class NativeSession implements AutoCloseable {
     boolean supportsNativeTouch() { return supportsNativeTouch; }
     boolean supportsNativePen() { return supportsNativePen; }
     void touch(float[] points, boolean pen) {
-        if (viewOnly) return;
+        if (!acceptsRemoteInput() && (viewOnly || points.length != 0)) return;
         execute(() -> {
             if (connected && (points.length == 0 || (pen ? supportsNativePen : supportsNativeTouch)))
                 nTouch(handle, touchDisplay, points, pen);
@@ -697,18 +764,18 @@ final class NativeSession implements AutoCloseable {
     }
     boolean supportsRelativeMouse() { return supportsRelativeMouse; }
     void gameInput(int control, float x, float y, int binding) {
-        if (viewOnly) return;
+        if (!acceptsRemoteInput()) return;
         execute(() -> {
             if (connected && (control != 2 || supportsRelativeMouse))
                 nGameInput(handle, control, x, y, binding, supportsRelativeMouse);
         });
     }
     void key(int code, boolean down) {
-        if (viewOnly) return;
+        if (viewOnly || (down && !acceptsRemoteInput())) return;
         execute(() -> { if (connected) nKey(handle, code, down); });
     }
     void chord(int code, int[] addedModifiers, boolean releaseKey) {
-        if (viewOnly || closed || !connected) return;
+        if (!acceptsRemoteInput()) return;
         execute(() -> {
             if (!connected) return;
             try {
@@ -723,7 +790,7 @@ final class NativeSession implements AutoCloseable {
     boolean textEdit(int deletions,String text) {
         byte[] bytes=text.getBytes(StandardCharsets.UTF_8);
         boolean unicode=supportsTextInput;
-        if(viewOnly||closed||!connected||deletions<0||deletions>4096||bytes.length>16*1024||text.indexOf('\0')>=0)return false;
+        if(!acceptsRemoteInput()||deletions<0||deletions>4096||bytes.length>16*1024||text.indexOf('\0')>=0)return false;
         if(!unicode)for(char ch:text.toCharArray())if(KeyMap.ascii(ch)==0)return false;
         // Validate the entire edit before deleting anything. One RTC task preserves order.
         execute(()->{
@@ -734,6 +801,21 @@ final class NativeSession implements AutoCloseable {
                 int code=KeyMap.ascii(ch);boolean shift=(code&0x100)!=0;
                 if(shift)nKey(handle,16,true);nKey(handle,code&255,true);nKey(handle,code&255,false);if(shift)nKey(handle,16,false);
             }
+        });
+        return true;
+    }
+    boolean credentialFill(long request, String secret, boolean submit) {
+        if (!acceptsRemoteInput() || !supportsCredentialFill() || !hasCurrentCredentialPrompt() ||
+                !RecentConnections.validFillPassword(secret)) return false;
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        RTC.execute(() -> {
+            boolean sent;
+            try {
+                sent = !closed && !viewOnly && connected && nCredentialFill(handle, request, bytes, submit);
+            } finally {
+                java.util.Arrays.fill(bytes, (byte) 0);
+            }
+            if (!sent) ui(() -> listener.credentialFillResult(request, false));
         });
         return true;
     }
@@ -812,13 +894,16 @@ final class NativeSession implements AutoCloseable {
         clipboardSync.setEnabled(false);
         cancelWindowsUnlock();
         closed = true; files.close(); main.removeCallbacks(lockTimeout); main.removeCallbacks(timeout);main.removeCallbacks(statisticsTick);
+        AudioPlayer player = audio;
+        if (player != null) player.setEnabled(false);
+        main.removeCallbacks(firstFrameDeadline);
         RTC.execute(() -> {
             main.removeCallbacks(timeout);
             if (fileTick != null) fileTick.cancel(false);
             if (firstFrameRetry != null) firstFrameRetry.cancel(false);
-            if (audio != null) { audio.close(); audio = null; }
             password = "";
             if (handle != 0) { nDestroy(handle); handle = 0; }
+            if (audio != null) { audio.close(); audio = null; }
             documents.close();
             surface = null;
         });
@@ -849,6 +934,7 @@ final class NativeSession implements AutoCloseable {
     private static native void nPointerRelative(long handle,int flag,float dx,float dy,int wheel);
     private static native void nKey(long handle, int code, boolean down);
     private static native void nText(long handle,byte[] text);
+    private static native boolean nCredentialFill(long handle, long request, byte[] text, boolean submit);
     private static native void nMicrophone(long handle, long request, boolean windows);
     private static native int nTickMicrophone(long handle);
     private static native void nControl(long handle, int type, int value);
@@ -865,7 +951,7 @@ final class NativeSession implements AutoCloseable {
     private static native void nFileBrowser(long handle, byte[] bytes, boolean incoming, boolean supported);
     private static native boolean nPumpFiles(long handle);
     private static native boolean nRefreshWaitingVideo(long handle);
-    private static native void nSurface(long handle, Surface surface);
+    private static native void nSurface(long handle, Surface surface, long epoch);
     private static native void nVerifySignaling(long handle, boolean afterBackground);
     private static native void nDestroy(long handle);
 }

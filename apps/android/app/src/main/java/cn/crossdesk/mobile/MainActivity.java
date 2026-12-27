@@ -58,7 +58,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private LinearLayout root;
     private EditText remote, remotePort;
     private boolean connectViewOnly;
-    private TextView status, signalBadge, identitySummary;
+    private TextView signalBadge, identitySummary;
+    private String dialStatus = "";
+    private boolean loadingAccessPassword;
+    private static final java.util.concurrent.ExecutorService CREDENTIAL_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "CrossDesk credentials"));
     private static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab";
@@ -149,20 +153,25 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private final RemoteOrientation remoteOrientation=new RemoteOrientation();
     private RemoteVideoView video;
     private SessionControls controls;
-    private Dialog passwordDialog, progressDialog, privacyDialog;
+    private Dialog passwordDialog, privacyDialog;
     private Dialog disconnectDialog;
     private TextView disconnectMessage, lockAction, disconnectAction, cancelDisconnect;
     private Dialog connectionDialog;
     private String pendingConnectionMessage="";
     private Dialog privacyUnlockDialog;
-    // Lock-screen fill unlock dialog and pending task.
     private Dialog fillUnlockDialog;
-    private Runnable pendingFillUnlockTask;
+    private enum FillPhase { IDLE, READING, WAITING_FOR_PROMPT, FILLING, WAITING_FOR_DESKTOP }
+    private FillPhase fillPhase = FillPhase.IDLE;
+    private long nextFillRequest, fillRequest;
+    private String fillSecret = "";
+    private boolean fillSubmit, fillRemember, hasSavedFillPassword;
+    private final Runnable fillDeadline = this::fillTimedOut;
     private TextView privacyUnlockMessage, privacyLockButton;
     private String host, connectedRemote="", hostPlatform="", remoteClipboard="", pendingPassword="", page="home";
     private int port,selectedDisplay;
     private JSONArray displays=new JSONArray();
     private boolean muted,ready,rememberPassword;
+    private boolean firstFrameSeen;
     private boolean remoteServiceAvailable;
     private NativeSession documentSession;
     private java.io.File documentToSave;
@@ -542,8 +551,22 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     LinearLayout formRootPage(String name, String title, int maxWidthDp) {
         installRoot(name, false);
         LinearLayout bar = row();
-        bar.setPadding(dp(16), dp(10), dp(16), dp(4));
-        bar.addView(ui.pageTitle(title), new LinearLayout.LayoutParams(0, -2, 1));
+        boolean settingsBar = "settings".equals(name);
+        bar.setPaddingRelative(dp(16), settingsBar ? 0 : dp(10), dp(16), settingsBar ? 0 : dp(4));
+        if (settingsBar) {
+            FrameLayout tile = new FrameLayout(this);
+            tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            tile.setBackground(ui.background(ui.dark ? 0xFF22324A : 0xFFE4EDFF, 14));
+            tile.addView(ui.icon("settings", ui.blue), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+            LinearLayout.LayoutParams tileParams = ui.size(42, 42);
+            tileParams.setMarginEnd(dp(12));
+            bar.addView(tile, tileParams);
+        }
+        TextView heading = settingsBar ? text(title, 26, true) : ui.pageTitle(title);
+        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+        heading.setSingleLine();
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
         backAction = () -> home("");
         ScrollView scroll = new ScrollView(this);
         scroll.setId(R.id.page_scroll);
@@ -555,7 +578,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         content.setClipToPadding(false);
         content.setPadding(dp(16), dp(8), dp(16), dp(104));
         scroll.addView(content);
-        attachTopBar(new FlTopBar(ui, bar, 52, maxWidthDp), scroll, content, dp(8));
+        attachTopBar(new FlTopBar(ui, bar, settingsBar ? 64 : 52, maxWidthDp), scroll, content, dp(8));
         return content;
     }
     LinearLayout formPage(String name, String title, Runnable back) {
@@ -1290,12 +1313,30 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!preferences.getBoolean("networkConsent",false)){consent(()->connectOrPrompt(target, viewOnly));return;}connectOrPrompt(target, viewOnly);
     }
     private void connectOrPrompt(String id, boolean viewOnly){
-        expectedHostKey=history.fingerprint(serverKey(),id);
-        String stored;
-        try{stored=history.password(serverKey(),id);}catch(Exception error){passwordSheet(id,L10n.tr("已保存密码无法读取，请重新输入"),true,viewOnly);return;}
-        if(!stored.isEmpty()){rememberPassword=true;begin(id,stored,true,viewOnly);return;}
-        boolean remember=history.remembersPassword(serverKey(),id);
-        passwordSheet(id,remember?L10n.tr("已保存的密码未能保留，请重新输入一次"):"",remember,viewOnly);
+        if (loadingAccessPassword || session != null) return;
+        loadingAccessPassword = true;
+        String server = serverKey(), sourcePage = page;
+        CREDENTIAL_IO.execute(() -> {
+            String fingerprint = history.fingerprint(server, id);
+            boolean remember = history.remembersPassword(server, id);
+            String stored = "";
+            String error = "";
+            try {
+                stored = history.password(server, id);
+                if (stored.isEmpty() && remember) error = L10n.tr("已保存的密码未能保留，请重新输入一次");
+            } catch (Exception failure) {
+                error = L10n.tr("已保存密码无法读取，请重新输入");
+            }
+            String password = stored, feedback = error;
+            mainHandler.post(() -> {
+                loadingAccessPassword = false;
+                if (session != null || !foreground || !resumed || isFinishing() || isDestroyed() ||
+                        !server.equals(serverKey()) || !sourcePage.equals(page)) return;
+                expectedHostKey = fingerprint;
+                if (password.isEmpty()) passwordSheet(id, feedback, remember, viewOnly);
+                else { rememberPassword = true; begin(id, password, true, viewOnly); }
+            });
+        });
     }
     private void consent(Runnable accepted){
         if(privacyDialog!=null&&privacyDialog.isShowing())return;
@@ -1352,6 +1393,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void begin(String id,String secret,boolean saved,boolean viewOnly){
         if (session != null) return;
         videoWidth=videoHeight=0;enteredPictureInPicture=false;
+        firstFrameSeen = false;
         pictureInPicture.disconnect();updatePictureInPicture();
         remoteServiceAvailable=false;
         sessionDefaults = defaultsForDevice(id);
@@ -1368,31 +1410,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         session.windowsUnlockEnabled = false;
         session.setUnlockForeground(foreground && resumed);
         session.expectedKey=expectedHostKey;session.savedCredential=saved;
-        showProgress();
+        dialStatus = L10n.tr(id.contains(":") ? "正在建立安全连接…" : "正在连接信令服务器…");
+        hasSavedFillPassword = false;
+        sessionScreen();
         session.start();
         if(signalState==1)session.connectAs(localIdentity);
-    }
-    private void showProgress(){
-        LinearLayout body = column();
-        body.setGravity(Gravity.CENTER);
-        FlSpinnerView spinner = new FlSpinnerView(this, ui.blue);
-        body.addView(spinner, ui.size(38, 38));
-        ui.gap(body, 16);
-        TextView title = text(L10n.tr("正在连接"), 20, true);
-        title.setGravity(Gravity.CENTER);
-        body.addView(title);
-        ui.gap(body, 8);
-        status = text(L10n.tr(connectedRemote.contains(":") ? "正在建立安全连接…" : "正在连接信令服务器…"), 14, false);
-        status.setGravity(Gravity.CENTER);
-        status.setTextColor(ui.secondary);
-        status.setMinHeight(dp(34));
-        body.addView(status);
-        progressDialog = new FlDialog(ui)
-                .view(body)
-                .cancelable(false)
-                .onCancel(() -> end(""))
-                .action(L10n.tr("取消连接"), FlDialog.ButtonTone.DESTRUCTIVE, () -> end(""))
-                .show();
     }
     private void applySessionOrientation() {
         // Allow manual session screen rotation on tablets as well (outside multi-window mode).
@@ -1418,6 +1440,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         safeArea.addView(video,0,new FrameLayout.LayoutParams(-1,-1));
         controls=new SessionControls(this,ui,video::setKeyboardInset,new SessionControls.Actions(){
             public void disconnect(){confirmDisconnect();}public void display(){selectDisplay();}public void clipboard(){MainActivity.this.clipboard();}
+            public void cancelConnection(){end("");}
+            public void retryVideo(){if(session!=null)session.retryVideo();}
             public void sendFile(){chooseFile();}public void saveFile(java.io.File file){saveReceivedFile(file);}public void secureAttention(){MainActivity.this.secureAttention();}
             public boolean layoutTextEnabled(){return useLayoutText() && !physicalKeyboard.hasShortcutModifier();}
             public void releasePhysicalKeys(){ releaseKeys(); }
@@ -1426,7 +1450,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             // [custom] UU-Remote-style lock-screen PIN/password fill actions.
             public void fillUnlock(){MainActivity.this.fillUnlock();}
             public void editFillUnlock(){MainActivity.this.openFillUnlockDialog();}
-            public boolean hasSavedFillUnlock(){return !connectedRemote.isEmpty() && !history.savedFillPassword(serverKey(), connectedRemote).isEmpty();}
+            public boolean hasSavedFillUnlock(){return hasSavedFillPassword;}
             public void key(int code){sendKeyChord(code);}
             public boolean textEdit(int count,String value){return sendTextEdit(count,value);}
             public void chord(int code,int[] modifiers){sendKeyChord(code,modifiers);}public void shortcut(int code){MainActivity.this.shortcut(code);}public void text(String value){sendText(value);}
@@ -1463,7 +1487,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         video.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
             if(!pictureInPictureUi&&!isInPictureInPictureMode())updatePictureInPicture();
         });
-        pictureInPicture.connected();updatePictureInPicture();
+        if (ready) pictureInPicture.connected();
+        videoReadinessChanged();
+        updatePictureInPicture();
         syncKeyboardCapture();
     }
     private void confirmDisconnect() {
@@ -1522,16 +1548,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         dismissWindowsUnlock();
         dismissPrivacyUnlockDialog();
         if (clipboardDialog != null) clipboardDialog.dismiss();
+        if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();
         if(backgroundSession!=null){BackgroundSession retained=backgroundSession;backgroundSession=null;retained.detach(this);retained.finish(reason);}
+        if(session!=null){session.close();session=null;}
         boolean closeWindow=isInPictureInPictureMode();
         pictureInPicture.disconnect();updatePictureInPicture();
-        if(controls!=null)controls.cancelMouseInput();if(video!=null)video.releaseMouse();
         mainHandler.removeCallbacks(documentTimeout);documentSession=null;documentToSave=null;remoteServiceAvailable=false;
         sessionDefaults = preferences;
         resetVideoSettings();
         previewCapture=null;previewCopying=false;
-        if(progressDialog!=null){progressDialog.dismiss();progressDialog=null;}
-        if(session!=null){session.close();session=null;}
         if(!foreground)stopSignaling();
         pendingPassword="";remoteClipboard="";hostPlatform="";displays=new JSONArray();ready=false;video=null;controls=null;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if(closeWindow){finish();return;}
@@ -2454,13 +2479,50 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         mainHandler.removeCallbacks(presenceTick);if(recentPresence.isConnected())mainHandler.postDelayed(presenceTick,1000);
     }
     @Override public void presence(JSONObject message){recentPresence.receive(message,android.os.SystemClock.elapsedRealtime());}
-    @Override public void status(String value){if(session!=null&&status!=null)status.setText(value);}
+    @Override public void status(String value) {
+        if (session == null || ready) return;
+        dialStatus = value;
+        videoReadinessChanged();
+    }
+    @Override public void videoReadinessChanged() {
+        if (session == null || controls == null) return;
+        boolean waiting = !ready || !session.isVideoReady();
+        if (waiting && fillPhase != FillPhase.IDLE) cancelPendingFillUnlock();
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean overdue = ready && session.isFirstFrameOverdue();
+        String message = !ready ? dialStatus
+                : session.privacyScreen.preparing(now) ? L10n.tr("正在开启被控端隐私屏…")
+                : overdue ? L10n.tr("连接已建立，但还没有收到可显示的画面。")
+                : L10n.tr("连接已建立，正在接收首帧…");
+        controls.connectionProgress(waiting, !ready, message, overdue);
+        syncKeyboardCapture();
+    }
     @Override public void connected(){
         // Transport readiness can be reported again after ICE changes its selected path.
         // The first success consumes pendingPassword; a duplicate must not save it again.
-        if(session==null||ready)return;ready=true;if(progressDialog!=null){progressDialog.dismiss();progressDialog=null;}
-        try{history.save(serverKey(),connectedRemote,connectedRemote,hostPlatform,rememberPassword,pendingPassword,session.verifiedKey);}catch(Exception error){toast(L10n.tr("密码保存失败，本次连接仍可使用"));}pendingPassword="";sessionScreen();
-        if (session.isViewOnly()) controls.showViewOnlyNotice();
+        if (session == null || ready) return;
+        ready = true;
+        NativeSession target = session;
+        String server = serverKey(), id = connectedRemote, platform = hostPlatform;
+        String password = pendingPassword, fingerprint = target.verifiedKey;
+        boolean remember = rememberPassword;
+        pendingPassword = "";
+        CREDENTIAL_IO.execute(() -> {
+            boolean saved = true;
+            try { history.save(server, id, id, platform, remember, password, fingerprint); }
+            catch (Exception error) { saved = false; }
+            boolean success = saved, hasPin = history.hasFillPassword(server, id);
+            mainHandler.post(() -> {
+                if (session != target) return;
+                hasSavedFillPassword = hasPin;
+                if (controls != null) controls.refreshUnlockPill();
+                if (!success) toast(L10n.tr("密码保存失败，本次连接仍可使用"));
+            });
+        });
+        pictureInPicture.connected();
+        videoReadinessChanged();
+        handleFirstFrame();
+        updatePictureInPicture();
         if(!canUsePictureInPicture())prepareBackgroundSession(true);
         if(videoSettings.supported&&videoSettings.requestId==0)updateVideoSettings(videoSettings.selection, 0);
     }
@@ -2566,7 +2628,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(message.optInt("type",-1)==12){if(!ready)return;videoSettings.receive(message);if(!videoSettings.pending)cancelVideoSettingsTimeout();if(controls!=null)controls.videoSettings(videoSettings);return;}
         JSONObject info=message.optJSONObject("host_info");
         if(info!=null){
-            hostPlatform=info.optString("platform","");JSONArray list=info.optJSONArray("displays");if(list!=null)displays=list;history.metadata(serverKey(),connectedRemote,info.optString("host_name"),hostPlatform);
+            hostPlatform=info.optString("platform","");JSONArray list=info.optJSONArray("displays");if(list!=null)displays=list;
+            String server = serverKey(), id = connectedRemote, name = info.optString("host_name"), platform = hostPlatform;
+            CREDENTIAL_IO.execute(() -> history.metadata(server, id, name, platform));
             if(controls!=null)controls.setHostPlatform(hostPlatform);
             syncKeyboardCapture();
             if(video!=null)video.refreshCursorVisibility();
@@ -2578,28 +2642,48 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
     }
     private void cancelPendingFillUnlock() {
-        if (pendingFillUnlockTask != null) {
-            mainHandler.removeCallbacks(pendingFillUnlockTask);
-            pendingFillUnlockTask = null;
-        }
+        mainHandler.removeCallbacks(fillDeadline);
+        fillPhase = FillPhase.IDLE;
+        fillRequest = 0;
+        fillSecret = "";
+        if (controls != null) controls.unlockProgress("");
     }
     private void dismissWindowsUnlock() {
         cancelPendingFillUnlock();
         if (fillUnlockDialog != null) { fillUnlockDialog.dismiss(); fillUnlockDialog = null; }
     }
-    // [custom] UU-Remote-style lock-screen fill unlock: first-time fill leaves Enter to the user; saved one-tap fill sends Enter.
     private void fillUnlock() {
-        if (session == null || !ready || session.isViewOnly()) return;
-        String saved = connectedRemote.isEmpty() ? "" : history.savedFillPassword(serverKey(), connectedRemote);
-        if (!saved.isEmpty()) performFillUnlock(saved, true);
-        else openFillUnlockDialog();
+        if (session == null || !session.acceptsRemoteInput() || fillPhase != FillPhase.IDLE) return;
+        if (!session.supportsCredentialFill()) {
+            if (controls != null) controls.openRemoteKeyboard();
+            return;
+        }
+        if (!hasSavedFillPassword) { openFillUnlockDialog(); return; }
+        NativeSession target = session;
+        String server = serverKey(), id = connectedRemote;
+        long request = nextFillRequest = nextFillRequest % 0xffffffffL + 1;
+        fillRequest = request;
+        setFillPhase(FillPhase.READING, L10n.tr("正在读取已保存的密码…"), 4000);
+        CREDENTIAL_IO.execute(() -> {
+            String secret = history.savedFillPassword(server, id);
+            mainHandler.post(() -> {
+                if (session != target || fillPhase != FillPhase.READING || fillRequest != request) return;
+                cancelPendingFillUnlock();
+                if (RecentConnections.validFillPassword(secret)) performFillUnlock(secret, true, false);
+                else {
+                    hasSavedFillPassword = false;
+                    openFillUnlockDialog();
+                }
+            });
+        });
     }
     private void openFillUnlockDialog() {
-        if (session == null || !ready || session.isViewOnly() || fillUnlockDialog != null || isFinishing()) return;
+        if (session == null || !session.acceptsRemoteInput() || !session.supportsCredentialFill() ||
+                !session.isRemoteLocked() || fillPhase != FillPhase.IDLE || fillUnlockDialog != null || isFinishing()) return;
         releaseKeys();
         if (controls != null) { controls.closeKeyboard(); controls.cancelMouseInput(); }
         if (video != null) video.releaseMouse();
-        boolean hasSaved = !connectedRemote.isEmpty() && !history.savedFillPassword(serverKey(), connectedRemote).isEmpty();
+        boolean hasSaved = hasSavedFillPassword;
         MobileUi dialogUi = ui.elevated();
         LinearLayout content = column();
         EditText[] passwordOut = new EditText[1];
@@ -2619,7 +2703,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (hasSaved) {
             ui.gap(content, 8);
             TextView clearBtn = ui.action(L10n.tr("清除已保存密码"), ui.destructive, () -> {
-                history.saveFillPassword(serverKey(), connectedRemote, "");
+                String server = serverKey(), id = connectedRemote;
+                CREDENTIAL_IO.execute(() -> history.saveFillPassword(server, id, ""));
+                hasSavedFillPassword = false;
                 if (controls != null) controls.refreshUnlockPill();
                 if (holder[0] != null) holder[0].dismiss();
                 toast(L10n.tr("已清除保存的锁屏密码"));
@@ -2629,20 +2715,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         Runnable submitFillUnlock = () -> {
             String value = password.getText().toString();
-            if (!RecentConnections.validUnlockPassword(value, false)) {
+            if (!RecentConnections.validFillPassword(value)) {
                 showToast(L10n.tr("请输入有效锁屏密码或 PIN"), FlToastHost.Tone.ERROR);
                 return;
             }
-            if (remember.isChecked() && !connectedRemote.isEmpty()) {
-                String saveError = history.saveFillPassword(serverKey(), connectedRemote, value);
-                if (!saveError.isEmpty()) {
-                    showToast(saveError, FlToastHost.Tone.ERROR);
-                    return;
-                }
-                if (controls != null) controls.refreshUnlockPill();
-            }
+            boolean save = remember.isChecked();
             if (holder[0] != null) holder[0].dismiss();
-            performFillUnlock(value, false);
+            performFillUnlock(value, false, save);
         };
         password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         password.setOnEditorActionListener((v, actionId, event) -> {
@@ -2668,52 +2747,70 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             syncKeyboardCapture();
         });
     }
-    private void performFillUnlock(String secret, boolean pressEnter) {
-        if (session == null || !ready || session.isViewOnly() || secret.isEmpty()) return;
-        cancelPendingFillUnlock();
-        final NativeSession targetSession = session;
-        Runnable doFill = () -> {
-            pendingFillUnlockTask = null;
-            if (targetSession != session || targetSession.isClosed() || targetSession.isViewOnly()) return;
-            if (!targetSession.textEdit(0, secret)) {
-                showToast(L10n.tr("无法填入锁屏密码，请检查连接状态"), FlToastHost.Tone.ERROR);
-                return;
-            }
-            if (pressEnter) {
-                Runnable enterTask = () -> {
-                    pendingFillUnlockTask = null;
-                    if (targetSession != session || targetSession.isClosed() || targetSession.isViewOnly()
-                            || targetSession.isRemoteDesktopUnlocked()) return;
-                    targetSession.chord(0x0D, new int[0], true);
-                };
-                pendingFillUnlockTask = enterTask;
-                mainHandler.postDelayed(enterTask, 250);
-            }
-        };
-        if (targetSession.isRemoteLockWallpaper()) {
-            targetSession.chord(0x20, new int[0], true);
-            final long deadline = android.os.SystemClock.elapsedRealtime() + 700;
-            Runnable waitPrompt = new Runnable() {
-                @Override public void run() {
-                    if (targetSession != session || targetSession.isClosed() || targetSession.isViewOnly()) {
-                        pendingFillUnlockTask = null;
-                        return;
-                    }
-                    if (!targetSession.isRemoteLockWallpaper() || android.os.SystemClock.elapsedRealtime() >= deadline) {
-                        pendingFillUnlockTask = doFill;
-                        mainHandler.postDelayed(doFill, 250);
-                    } else {
-                        pendingFillUnlockTask = this;
-                        mainHandler.postDelayed(this, 100);
-                    }
-                }
-            };
-            pendingFillUnlockTask = waitPrompt;
-            mainHandler.postDelayed(waitPrompt, 150);
-        } else {
-            doFill.run();
+    private void performFillUnlock(String secret, boolean submit, boolean remember) {
+        if (!resumed || session == null || !session.acceptsRemoteInput() || !session.supportsCredentialFill()
+                || !session.hasCurrentDesktopStage() || !session.isRemoteLocked()) {
+            showToast(L10n.tr("未确认 Windows 登录界面，请使用远程键盘"), FlToastHost.Tone.INFO);
+            return;
         }
-        toast(pressEnter ? L10n.tr("正在自动填入并解锁…") : L10n.tr("已填入密码，请按回车或等待解锁"));
+        fillRequest = nextFillRequest = nextFillRequest % 0xffffffffL + 1;
+        fillSecret = secret;
+        fillSubmit = submit;
+        fillRemember = remember;
+        if (session.hasCurrentCredentialPrompt()) sendCredentialFill();
+        else {
+            setFillPhase(FillPhase.WAITING_FOR_PROMPT, L10n.tr("正在等待登录框…"), 4000);
+            session.chord(0x20, new int[0], true);
+        }
+    }
+    private void setFillPhase(FillPhase phase, String label, long timeoutMs) {
+        fillPhase = phase;
+        if (controls != null) controls.unlockProgress(label);
+        mainHandler.removeCallbacks(fillDeadline);
+        mainHandler.postDelayed(fillDeadline, timeoutMs);
+    }
+    private void fillTimedOut() {
+        String error = fillPhase == FillPhase.READING ? L10n.tr("已保存密码无法读取，请重新输入")
+                : fillPhase == FillPhase.WAITING_FOR_PROMPT ? L10n.tr("未能打开登录框，请使用远程键盘")
+                : L10n.tr("尚未确认解锁，请查看远端屏幕");
+        cancelPendingFillUnlock();
+        showToast(error, FlToastHost.Tone.INFO);
+    }
+    private void sendCredentialFill() {
+        setFillPhase(FillPhase.FILLING, L10n.tr("正在填入…"), 5000);
+        if (!session.credentialFill(fillRequest, fillSecret, fillSubmit)) credentialFillResult(fillRequest, false);
+    }
+    @Override public void credentialFillResult(long request, boolean applied) {
+        if (session == null || request != fillRequest || fillPhase != FillPhase.FILLING) return;
+        String secret = fillSecret;
+        fillSecret = "";
+        if (!applied) {
+            cancelPendingFillUnlock();
+            showToast(L10n.tr("电脑未确认填入，请检查远端登录框或使用远程键盘"), FlToastHost.Tone.INFO);
+            return;
+        }
+        if (fillRemember) {
+            NativeSession target = session;
+            String server = serverKey(), id = connectedRemote;
+            CREDENTIAL_IO.execute(() -> {
+                String error = history.saveFillPassword(server, id, secret);
+                mainHandler.post(() -> {
+                    if (session != target) return;
+                    if (!error.isEmpty()) showToast(error, FlToastHost.Tone.ERROR);
+                    else hasSavedFillPassword = true;
+                    if (controls != null) controls.refreshUnlockPill();
+                });
+            });
+        }
+        if (session.isRemoteDesktopUnlocked() && session.hasCurrentDesktopStage()) {
+            cancelPendingFillUnlock();
+            toast(L10n.tr("Windows 已解锁"));
+        } else if (fillSubmit) {
+            setFillPhase(FillPhase.WAITING_FOR_DESKTOP, L10n.tr("等待 Windows 解锁…"), 6000);
+        } else {
+            cancelPendingFillUnlock();
+            toast(L10n.tr("已填入，请按回车或等待 Windows 验证"));
+        }
     }
 
     private void dismissPrivacyUnlockDialog() {
@@ -2749,9 +2846,23 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (controls != null) controls.refreshSessionControls();
     }
     @Override public void privacyChanged() {
+        if (session != null) {
+            if (!session.isVideoReady()) videoReadinessChanged();
+            if (session.isViewOnly()) dismissWindowsUnlock();
+            else if (session.hasCurrentDesktopStage()) {
+                if (fillPhase == FillPhase.WAITING_FOR_PROMPT && session.hasCurrentCredentialPrompt())
+                    sendCredentialFill();
+                if (session.isRemoteDesktopUnlocked()) {
+                    if (fillPhase == FillPhase.WAITING_FOR_DESKTOP) {
+                        cancelPendingFillUnlock();
+                        toast(L10n.tr("Windows 已解锁"));
+                    } else if (fillPhase == FillPhase.READING || fillPhase == FillPhase.WAITING_FOR_PROMPT ||
+                            fillUnlockDialog != null) dismissWindowsUnlock();
+                }
+            }
+        }
         if (controls != null && session != null) {
             controls.privacyScreen(session.privacyScreen);
-            controls.refreshUnlockPill();
         }
         if (!ready || session == null || !session.privacyScreen.unlockNotice) {
             dismissPrivacyUnlockDialog(); return;
@@ -2799,9 +2910,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         videoHeight = height;
         if (video != null) video.videoSize(width, height,
                 session != null && session.frameDisplay == selectedDisplay ? selectedDisplay : -1);
-        if (controls != null) controls.videoSize(width, height);
+        videoReadinessChanged();
+        handleFirstFrame();
         pictureInPicture.videoSize(width, height);
         updatePictureInPicture();
+    }
+    private void handleFirstFrame() {
+        if (!ready || session == null || !session.isVideoReady() || firstFrameSeen) return;
+        firstFrameSeen = true;
+        if (controls != null && session.isViewOnly()) controls.showViewOnlyNotice();
     }
     @Override public void clipboard(String value) {
         remoteClipboard = value;
@@ -2816,8 +2933,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
 
     private boolean acceptsRemoteKeys() {
-        return foreground && resumed && ready && session != null && !session.isClosed() &&
-                !session.isViewOnly() && "session".equals(page) && !pictureInPictureUi &&
+        return foreground && resumed && ready && session != null && session.acceptsRemoteInput() &&
+                "session".equals(page) && !pictureInPictureUi &&
                 !isInPictureInPictureMode() && privacyUnlockDialog == null
                 && fillUnlockDialog == null && clipboardDialog == null && hasWindowFocus();
     }
@@ -2892,7 +3009,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
     private void back() {
         if (session != null && ready) {
-            if (controls != null) controls.dismissPanelOnBack();
+            if (!session.isVideoReady()) end("");
+            else if (controls != null && !controls.dismissPanelOnBack()) confirmDisconnect();
             return;
         }
         pageHost.finish();
@@ -2986,6 +3104,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         hostPlatform=retained.platform;displays=retained.displays;muted=retained.muted;selectedDisplay=retained.selectedDisplay;
         remoteServiceAvailable=retained.remoteServiceAvailable;remoteClipboard=retained.clipboard;
         videoSettings=retained.videoSettings;displayResolutions=retained.displayResolutions;ready=true;retained.attach(this);
+        firstFrameSeen = retained.width > 0 && retained.height > 0;
+        hasSavedFillPassword = history.hasFillPassword(serverKey(), connectedRemote);
         if(rebuild)sessionScreen();
         if(videoSettings.supported && videoSettings.requestId == 0) updateVideoSettings(videoSettings.selection, 0);
         if(retained.width>0&&retained.height>0)videoSize(retained.width,retained.height);
@@ -3072,7 +3192,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (Build.VERSION.SDK_INT>=35) unregisterReceiver(systemAppearance);
         releaseKeys();
         getSystemService(InputManager.class).unregisterInputDeviceListener(inputDevices);
-        getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(signalingNetwork);dismissPrivacyUnlockDialog();mainHandler.removeCallbacks(documentTimeout);documentSession=null;documentToSave=null;appUpdates.cancelPending();if(appUpdateInstaller!=null)appUpdateInstaller.cancel();pageHost.finish();cancelVideoSettingsTimeout();cancelDisplayResolutionTimeout();previews.removeListener(previewChanged);if(privacyDialog!=null)privacyDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();if(disconnectDialog!=null)disconnectDialog.dismiss();if(passwordDialog!=null)passwordDialog.dismiss();if(progressDialog!=null)progressDialog.dismiss();
+        getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(signalingNetwork);dismissWindowsUnlock();dismissPrivacyUnlockDialog();mainHandler.removeCallbacks(documentTimeout);documentSession=null;documentToSave=null;appUpdates.cancelPending();if(appUpdateInstaller!=null)appUpdateInstaller.cancel();pageHost.finish();cancelVideoSettingsTimeout();cancelDisplayResolutionTimeout();previews.removeListener(previewChanged);if(privacyDialog!=null)privacyDialog.dismiss();if(previewDialog!=null)previewDialog.dismiss();if(disconnectDialog!=null)disconnectDialog.dismiss();if(passwordDialog!=null)passwordDialog.dismiss();
         if(connectionDialog!=null)connectionDialog.dismiss();
         boolean retained=!isFinishing()&&backgroundSession!=null&&!backgroundSession.ended&&RemoteSessionService.current()==backgroundSession;
         if(backgroundSession!=null){

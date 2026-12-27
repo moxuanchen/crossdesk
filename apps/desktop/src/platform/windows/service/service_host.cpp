@@ -2329,11 +2329,11 @@ std::string CrossDeskServiceHost::HandleIpcCommand(const std::string& command,
                                                  HANDLE client_pipe) {
   // Password text is case/whitespace sensitive. Parse before normalizing the
   // legacy command verbs, and never accept the caller's desktop selection.
-  if (command.rfind(kSecureTextInputCommandPrefix, 0) == 0) {
+  if (IsSecureTextInputCommand(command)) {
     SecureTextInputRequest request;
     if (!ParseSecureTextInputCommand(command, request))
       return BuildErrorJson("invalid_text_input");
-    return SendSecureDesktopTextInput(client_session_id, request.text);
+    return SendSecureDesktopTextInput(client_session_id, request.text, request.credential_submit);
   }
   std::string normalized = ToLower(Trim(command));
   if (normalized == kRdpHandoffCommand) {
@@ -2767,13 +2767,16 @@ std::string CrossDeskServiceHost::SendSecureDesktopMouseInput(
 }
 
 std::string CrossDeskServiceHost::SendSecureDesktopTextInput(
-    DWORD client_session_id, const std::string& text) {
+    DWORD client_session_id, const std::string& text,
+    std::optional<bool> credential_submit) {
   SecureInputTarget target;
   const auto error = ResolveSecureInputTarget(client_session_id, target);
   if (!error.empty()) return error;
+  if (credential_submit && target.stage != "credential-ui")
+    return BuildErrorJson("credential_ui_not_active");
   return QueryNamedPipeMessage(
       GetCrossDeskSecureInputHelperPipeName(target.session_id),
-      BuildSecureTextInputCommand(text, target.stage, target.desktop), 1000);
+      BuildSecureTextInputCommand(text, target.stage, target.desktop, credential_submit), 1000);
 }
 
 std::string CrossDeskServiceHost::ForwardVirtualDisplayCommand(
@@ -3334,6 +3337,14 @@ std::string SendCrossDeskSecureDesktopMouseInput(int x, int y, int wheel,
 std::string SendCrossDeskSecureDesktopTextInput(const std::string& text,
                                                 DWORD timeout_ms) {
   return QueryDesktopInput(BuildSecureTextInputCommand(text), timeout_ms);
+}
+
+bool FillCrossDeskWindowsCredential(const std::string& text, bool submit) {
+  const auto reply = Json::parse(
+      QueryDesktopInput(BuildSecureTextInputCommand(text, {}, {}, submit), 1500),
+      nullptr, false);
+  return reply.is_object() && reply.value("ok", false) &&
+         reply.value("injected", "") == "credential";
 }
 
 }  // namespace crossdesk

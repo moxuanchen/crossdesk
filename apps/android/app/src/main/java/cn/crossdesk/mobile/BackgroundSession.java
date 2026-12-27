@@ -90,6 +90,10 @@ final class BackgroundSession implements NativeSession.Listener {
     @Override public void microphoneChanged() { if (view != null) view.microphoneChanged(); }
     @Override public void windowsUnlockChanged() { if (view != null) view.windowsUnlockChanged(); }
     @Override public void privacyChanged() { if (view != null) view.privacyChanged(); }
+    @Override public void videoReadinessChanged() { if (view != null) view.videoReadinessChanged(); }
+    @Override public void credentialFillResult(long request, boolean applied) {
+        if (view != null) view.credentialFillResult(request, applied);
+    }
     @Override public void presence(JSONObject message) { if (view != null) view.presence(message); }
     @Override public void announcement(JSONObject message) { if (view != null) view.announcement(message); }
     @Override public void announcementFailed(String id) { if (view != null) view.announcementFailed(id); }

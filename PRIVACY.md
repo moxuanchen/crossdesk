@@ -30,6 +30,8 @@ Last updated: December 27, 2026
 
 **Android 控制端** 在本机保存连接偏好、最近连接记录与本机配对身份。设备身份私钥、已保存的访问密码及您主动选择记住的 Windows 锁屏密码均通过 Android Keystore 加密存储于应用私有空间，不上传且不纳入系统备份。删除对应连接记录会同步删除已保存的密码。
 
+您主动使用「填入解锁」时，密码或 PIN 通过已建立的加密远控连接发送给 Windows。支持安全填入的 Windows 助手会在输入前确认登录界面。填入回执只包含请求状态，不包含密码或 PIN。
+
 **指针灵敏度** 作为全局或设备专属偏好保存在 Android 应用私有设置中，在控制端本地换算滑动位移，远控连接中发送换算后的鼠标坐标。
 
 **远程画面预览** 在 Android 端默认关闭。仅在您在「设置 → 隐私」手动开启后，才会于本机私有目录保存最近一次连接画面用于卡片预览；关闭该选项或点击「清除预览图」会立即删除。
@@ -75,6 +77,8 @@ When physical display privacy and lock on disconnect are both enabled, the Windo
 The **Windows host** stores local configuration, password settings, trusted device lists, and operational logs under `%APPDATA%\CrossDesk\`, `%LOCALAPPDATA%\CrossDesk\cache\`, and `%ProgramData%\CrossDeskUnattended\` (for unattended service mode).
 
 The **Android controller** stores preferences, recent connections, and pairing identity locally. Pairing private keys, remembered access passwords, and optionally saved Windows lock-screen passwords are encrypted using Android Keystore in private app storage and excluded from device backups. Deleting a recent connection also removes its saved passwords.
+
+When you use the lock-screen fill action, your password or PIN is sent to Windows through the established encrypted session. A compatible Windows helper verifies the sign-in screen before sending input. The reply contains the request status and never includes the credential.
 
 **Pointer sensitivity** is stored as a global or per-device preference in the Android app’s private settings. Swipe distances are converted locally on the controller, and the resulting mouse coordinates are sent over the remote-control connection.
 

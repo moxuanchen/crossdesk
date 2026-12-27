@@ -541,6 +541,24 @@ final class LocalizationKeys {
         IDS.put("指针灵敏度", R.string.text_9dc7fb11a35fac2d);
         IDS.put("恢复默认", R.string.text_ba2e93e73037c71e);
         IDS.put("按滑动距离比例移动光标，放大画面可精细定位。", R.string.text_225d7fdaaaf74325);
+        IDS.put("Windows 已解锁", R.string.text_8c99dfe480a38979);
+        IDS.put("尚未确认解锁，请查看远端屏幕", R.string.text_895739e1861f12b1);
+        IDS.put("已填入，请按回车或等待 Windows 验证", R.string.text_1e560d0e21d7c14b);
+        IDS.put("未确认 Windows 登录界面，请使用远程键盘", R.string.text_9043aa9edef5dc83);
+        IDS.put("未能打开登录框，请使用远程键盘", R.string.text_35e6fca716cd098b);
+        IDS.put("正在填入…", R.string.text_a65bdfffd595a17c);
+        IDS.put("正在开启被控端隐私屏…", R.string.text_11ca8da9c280ab31);
+        IDS.put("正在等待登录框…", R.string.text_b52e1049749f94fa);
+        IDS.put("正在读取已保存的密码…", R.string.text_c2b6a9fc675ea514);
+        IDS.put("电脑未确认填入，请检查远端登录框或使用远程键盘", R.string.text_a59619e539c8fbfa);
+        IDS.put("等待 Windows 解锁…", R.string.text_8457227562da61a0);
+        IDS.put("连接已建立，但还没有收到可显示的画面。", R.string.text_f3ac97ab482bbd12);
+        IDS.put("连接已建立，正在接收首帧…", R.string.text_0d18bb396160f7b5);
+        IDS.put("物理屏已熄灭", R.string.text_7f85dba3415d4f3a);
+        IDS.put("物理熄屏未确认", R.string.text_6cfe95a3be5185a5);
+        IDS.put("打开键盘", R.string.text_f9c5684aec5ff913);
+        IDS.put("等待远端画面", R.string.text_72af90c337cd5c04);
+        IDS.put("重试画面", R.string.text_66d4280943136ab7);
     }
     private LocalizationKeys() {}
 }

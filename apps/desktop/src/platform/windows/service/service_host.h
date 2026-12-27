@@ -98,7 +98,8 @@ class CrossDeskServiceHost {
                                           int x, int y, int wheel, int flag,
                                           bool relative);
   std::string SendSecureDesktopTextInput(DWORD client_session_id,
-                                         const std::string& text);
+                                         const std::string& text,
+                                         std::optional<bool> credential_submit);
   // [custom] Forward virtual display provisioning to the Session-1 SYSTEM helper.
   std::string ForwardVirtualDisplayCommand(const std::string& command,
                                            DWORD client_session_id,
@@ -246,6 +247,7 @@ std::string SendCrossDeskSecureDesktopMouseInput(int x, int y, int wheel,
                                                  DWORD timeout_ms = 1000);
 std::string SendCrossDeskSecureDesktopTextInput(const std::string& text,
                                                 DWORD timeout_ms = 1000);
+bool FillCrossDeskWindowsCredential(const std::string& text, bool submit);
 
 }  // namespace crossdesk
 

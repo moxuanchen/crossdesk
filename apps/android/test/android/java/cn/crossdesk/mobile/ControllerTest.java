@@ -134,6 +134,9 @@ public class ControllerTest {
         assertFalse(RecentConnections.validUnlockPassword("", false));
         assertTrue(RecentConnections.validUnlockPassword("", true));
         assertFalse(RecentConnections.validUnlockPassword(" ", true));
+        assertTrue(RecentConnections.validFillPassword(" password with spaces "));
+        assertFalse(RecentConnections.validFillPassword("password\n"));
+        assertFalse(RecentConnections.validFillPassword("password\t"));
     }
 
     @Test public void credentialsRemainEncryptedAndServerScoped() throws Exception {

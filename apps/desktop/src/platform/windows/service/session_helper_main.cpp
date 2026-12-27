@@ -1671,6 +1671,27 @@ InputInjectionResult InjectKeyboardInput(
   return BuildInputSuccess(std::move(desktop_switch));
 }
 
+bool IsWindowsCredentialForeground(const ScopedInteractiveDesktop& desktop) {
+  if (_wcsicmp(desktop.name().c_str(), L"Winlogon") != 0 ||
+      !desktop.IsInputDesktop() || !desktop.IsReceivingInput() ||
+      !crossdesk::IsCurrentProcessSession(WTSGetActiveConsoleSessionId())) return false;
+  HWND foreground = GetForegroundWindow();
+  DWORD pid = 0;
+  if (!foreground || !GetWindowThreadProcessId(foreground, &pid) || !pid) return false;
+  HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+  if (!process) return false;
+  wchar_t image[MAX_PATH]{};
+  DWORD image_length = MAX_PATH;
+  const bool named = QueryFullProcessImageNameW(process, 0, image, &image_length) != FALSE;
+  CloseHandle(process);
+  wchar_t system[MAX_PATH]{};
+  const UINT system_length = GetSystemDirectoryW(system, MAX_PATH);
+  if (!named || !system_length || system_length >= MAX_PATH) return false;
+  const auto expected = std::wstring(system, system_length) + L"\\LogonUI.exe";
+  return _wcsicmp(image, expected.c_str()) == 0 &&
+         foreground == GetForegroundWindow() && desktop.IsReceivingInput();
+}
+
 InputInjectionResult InjectTextInput(
     const crossdesk::SecureTextInputRequest& request) {
   std::vector<INPUT> inputs;
@@ -1679,12 +1700,20 @@ InputInjectionResult InjectTextInput(
                             BuildDesktopSwitchDetails(request.stage,
                                                        request.desktop));
   }
+  if (request.credential_submit.value_or(false)) {
+    inputs.push_back(crossdesk::BuildWindowsKeyboardInput(VK_RETURN, true, 0, false));
+    inputs.push_back(crossdesk::BuildWindowsKeyboardInput(VK_RETURN, false, 0, false));
+  }
   ScopedInteractiveDesktop desktop;
   DesktopSwitchDetails desktop_switch;
   if (!EnsureThreadInteractiveDesktopForStage(request.stage, request.desktop,
                                                &desktop, &desktop_switch)) {
     return BuildInputFailure("switch_interactive_desktop_failed", GetLastError(),
                              desktop_switch);
+  }
+  if (request.credential_submit &&
+      (request.stage != "credential-ui" || !IsWindowsCredentialForeground(desktop))) {
+    return BuildInputFailure("credential_ui_not_active", ERROR_NOT_READY, desktop_switch);
   }
   const UINT sent = crossdesk::SendWindowsTextInputs(
       inputs, [](INPUT* batch, UINT count) {
@@ -2699,10 +2728,12 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
         command, pipe, virtual_display_job, &vd_handled);
     if (vd_handled) return BuildTextResponseBytes(vd_response);
   }
-  if (command.rfind(crossdesk::kSecureTextInputCommandPrefix, 0) == 0) {
+  if (crossdesk::IsSecureTextInputCommand(command)) {
     crossdesk::SecureTextInputRequest request;
     if (!crossdesk::ParseSecureTextInputCommand(command, request))
       return BuildTextResponseBytes(BuildErrorJson("invalid_text_input"));
+    if (request.credential_submit && !IsTrustedVirtualDisplayClient(pipe))
+      return BuildTextResponseBytes(BuildErrorJson("credential_client_not_allowed", ERROR_ACCESS_DENIED));
     const auto result = InjectTextInput(request);
     if (!result.ok) {
       // Text may contain a login password. Never echo it in logs or replies.
@@ -2712,7 +2743,9 @@ std::vector<uint8_t> HandleSecureInputHelperCommand(
                result.desktop.target_desktop, result.desktop.current_desktop);
       return BuildTextResponseBytes(BuildInputFailureJson(result).dump());
     }
-    return BuildTextResponseBytes("{\"ok\":true,\"injected\":\"text\"}");
+    return BuildTextResponseBytes(request.credential_submit
+        ? "{\"ok\":true,\"injected\":\"credential\"}"
+        : "{\"ok\":true,\"injected\":\"text\"}");
   }
   if (command == "ping") {
     return BuildTextResponseBytes("{\"ok\":true,\"reply\":\"pong\"}");

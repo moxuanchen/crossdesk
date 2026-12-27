@@ -476,6 +476,36 @@ void PeerEventHandler::OnReceiveDataBuffer(
       runtime->QueuePrivacyCommand(remote_id, remote_action.pc);
     return;
   }
+  if (remote_action.type == ControlType::credential_fill ||
+      remote_action.type == ControlType::credential_fill_result) {
+#ifdef _WIN32
+    if (remote_action.type != ControlType::credential_fill || viewer ||
+        source_id != runtime->keyboard_label_ || !runtime->IsAuthorizedController(remote_id)) return;
+    uint64_t epoch = 0;
+    {
+      std::shared_lock lock(runtime->connection_status_mutex_);
+      const auto current = runtime->controller_connection_epochs_.find(remote_id);
+      if (current == runtime->controller_connection_epochs_.end()) return;
+      epoch = current->second;
+    }
+    const auto reply = [runtime, remote_id, epoch, id = remote_action.credential_request_id](InputOutcome outcome) {
+      {
+        std::shared_lock lock(runtime->connection_status_mutex_);
+        const auto current = runtime->controller_connection_epochs_.find(remote_id);
+        if (current == runtime->controller_connection_epochs_.end() || current->second != epoch) return;
+      }
+      RemoteAction result{};
+      result.type = ControlType::credential_fill_result;
+      result.credential_request_id = id;
+      result.credential_applied = outcome == InputOutcome::applied;
+      const auto message = result.to_json();
+      runtime->SendControllerData(remote_id, message.data(), message.size(), runtime->control_data_label_.c_str());
+    };
+    if (runtime->remote_input_.Push(remote_id, remote_action, reply) != RemoteInputDispatcher::Result::queued)
+      reply(InputOutcome::failed);
+#endif
+    return;
+  }
   if (RemoteInputDispatcher::Accepts(remote_action)) {
     if (!runtime->IsAuthorizedController(remote_id)) return;
     if (remote_action.type == ControlType::touch_frame && source_id != runtime->mouse_label_) return;
@@ -774,6 +804,10 @@ InputOutcome GuiRuntime::ApplyRemoteInput(const std::string& remote_id,
   if (!IsAuthorizedController(remote_id)) return InputOutcome::ignored;
 #ifdef _WIN32
   if (WaitingForPrivacyDisplay()) return InputOutcome::ignored;
+  if (remote_action.type == ControlType::credential_fill) {
+    return FillCrossDeskWindowsCredential(remote_action.text, remote_action.credential_submit)
+               ? InputOutcome::applied : InputOutcome::failed;
+  }
 #endif
   if (remote_action.type == ControlType::mouse && remote_action.m.relative &&
       !HostSupportsRelativeMouse())

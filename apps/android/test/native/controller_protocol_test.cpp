@@ -1,10 +1,40 @@
 #include "controller_protocol.h"
+#include "../../../../apps/desktop/src/platform/windows/service/secure_text_input.h"
 #include <cassert>
 #include <cmath>
 #include <limits>
 
 int main() {
   using namespace crossdesk;
+  RemoteAction fill{};
+  fill.type = credential_fill;
+  fill.credential_request_id = 42;
+  fill.credential_submit = true;
+  fill.text = " sample PIN ";
+  RemoteAction received{};
+  assert(received.from_json(fill.to_json()));
+  assert(received.credential_request_id == 42 && received.credential_submit && received.text == fill.text);
+  const auto command = BuildSecureTextInputCommand(received.text, "credential-ui", "Winlogon", false);
+  SecureTextInputRequest request;
+  assert(ParseSecureTextInputCommand(command, request));
+  assert(request.credential_submit == false && request.text == fill.text);
+  assert(ParseSecureTextInputCommand(BuildSecureTextInputCommand(fill.text), request));
+  assert(!request.credential_submit.has_value());
+  assert(!ParseSecureTextInputCommand(BuildSecureTextInputCommand("a\nb", {}, {}, true), request));
+  fill.type = credential_fill_result;
+  fill.credential_applied = true;
+  RemoteAction reply{};
+  assert(reply.from_json(fill.to_json()) && reply.credential_applied && reply.text.empty());
+  fill.type = credential_fill;
+  fill.text = "sample\tPIN";
+  assert(fill.to_json().empty());
+  assert(!received.from_json(R"({"type":24,"request_id":0,"text":"sample","submit":false})"));
+  auto host = MakeHostInformation("test", {}, true);
+  host.i.supports_credential_fill = true;
+  RemoteAction enabled{};
+  assert(enabled.from_json(host.to_json()) && enabled.i.supports_credential_fill);
+  FreeRemoteAction(enabled);
+  FreeRemoteAction(host);
   for (int quality = -1; quality <= 3; ++quality)
     for (int rate : {0, 24, 30, 60, 120})
       for (int preference = -1; preference <= 3; ++preference) {

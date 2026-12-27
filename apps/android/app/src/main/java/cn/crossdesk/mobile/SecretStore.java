@@ -40,6 +40,7 @@ final class SecretStore {
         cipher.updateAAD(scope.getBytes(StandardCharsets.UTF_8));
         return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
     }
+    boolean contains(String scope) { return preferences.contains(scope); }
     void remove(String scope) { preferences.edit().remove(scope).apply(); }
     void put(String scope, String credential) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");

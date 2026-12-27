@@ -126,6 +126,7 @@ void ResetHostInfo(HostInfo& info) {
   info.supports_high_frame_rate = false;
   info.supports_video_codec_status = false;
   info.supports_text_input = false;
+  info.supports_credential_fill = false;
   info.supports_native_touch = false;
   info.supports_native_pen = false;
   info.uses_wayland_pointer = false;
@@ -317,6 +318,18 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           action.text.find('\0') != std::string::npos) return {};
       object["text"] = action.text;
       break;
+    case ControlType::credential_fill:
+      if (!action.credential_request_id || action.text.empty() ||
+          action.text.size() > 1024 || action.text.find('\0') != std::string::npos ||
+          action.text.find_first_of("\r\n\t") != std::string::npos) return {};
+      object["request_id"] = action.credential_request_id;
+      object["text"] = action.text;
+      object["submit"] = action.credential_submit;
+      break;
+    case ControlType::credential_fill_result:
+      object["request_id"] = action.credential_request_id;
+      object["applied"] = action.credential_applied;
+      break;
     case ControlType::keyboard:
       object["keyboard"] = {{"key_value", action.k.key_value},
                             {"scan_code", action.k.scan_code},
@@ -464,6 +477,7 @@ std::string RemoteAction::ToJson(const RemoteAction& action) {
           {"supports_high_frame_rate", action.i.supports_high_frame_rate},
           {"supports_video_codec_status", action.i.supports_video_codec_status},
           {"supports_text_input", action.i.supports_text_input},
+          {"supports_credential_fill", action.i.supports_credential_fill},
           {"supports_native_touch", action.i.supports_native_touch},
           {"supports_native_pen", action.i.supports_native_pen},
           {"supports_display_windows", action.i.supports_display_windows},
@@ -592,6 +606,22 @@ bool RemoteAction::FromJson(const std::string& json_string,
         if (output.text.empty() || output.text.size() > kMaxTextInputBytes ||
             output.text.find('\0') != std::string::npos) return false;
         break;
+      case ControlType::credential_fill:
+      case ControlType::credential_fill_result: {
+        int64_t id;
+        if (!ReadInteger(object, "request_id", 1, UINT32_MAX, id)) return false;
+        output.credential_request_id = static_cast<uint32_t>(id);
+        if (output.type == ControlType::credential_fill_result) {
+          output.credential_applied = object.at("applied").get<bool>();
+          break;
+        }
+        output.text = object.at("text").get<std::string>();
+        output.credential_submit = object.at("submit").get<bool>();
+        if (output.text.empty() || output.text.size() > 1024 ||
+            output.text.find('\0') != std::string::npos ||
+            output.text.find_first_of("\r\n\t") != std::string::npos) return false;
+        break;
+      }
       case ControlType::keyboard:
         output.k.key_value =
             object.at("keyboard").at("key_value").get<std::size_t>();
@@ -868,6 +898,8 @@ bool RemoteAction::FromJson(const std::string& json_string,
             privacy_support->is_boolean() && privacy_support->get<bool>();
         output.i.supports_text_input =
             host_info_object.value("supports_text_input", false);
+        output.i.supports_credential_fill =
+            host_info_object.value("supports_credential_fill", false);
         output.i.supports_native_touch = host_info_object.value("supports_native_touch", false);
         output.i.supports_native_pen = host_info_object.value("supports_native_pen", false);
         output.i.uses_wayland_pointer = host_info_object.value("uses_wayland_pointer", false);
