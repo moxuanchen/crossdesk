@@ -346,6 +346,10 @@ final class FlNavigationDock extends FrameLayout {
         }
     }
 
+    void setTabDescription(int index, String description) {
+        pill.getChildAt(index).setContentDescription(description);
+    }
+
     private RectF slotBounds(int index) {
         if (index < 0 || index >= pill.getChildCount()) return new RectF();
         View child = pill.getChildAt(index);

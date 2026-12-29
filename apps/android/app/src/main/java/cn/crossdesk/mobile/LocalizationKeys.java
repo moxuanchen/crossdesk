@@ -559,6 +559,17 @@ final class LocalizationKeys {
         IDS.put("打开键盘", R.string.text_f9c5684aec5ff913);
         IDS.put("等待远端画面", R.string.text_72af90c337cd5c04);
         IDS.put("重试画面", R.string.text_66d4280943136ab7);
+        IDS.put("连接模式", R.string.text_ebfdc49079d96558);
+        IDS.put("仅 IP 直连", R.string.text_8dabb8666dac66d2);
+        IDS.put("默认直连端口", R.string.text_44ff6984a331ed1c);
+        IDS.put("设备 ID 连接", R.string.text_97f7216ff20b6192);
+        IDS.put("使用偏好", R.string.text_b52b18d15d31aa7c);
+        IDS.put("外观", R.string.text_86a63f23a076b11e);
+        IDS.put("隐私与预览", R.string.text_f8a90a637fc5263c);
+        IDS.put("预览保存已开启", R.string.text_03e6b50fa23588bf);
+        IDS.put("预览保存已关闭", R.string.text_9d393fbb7c65176d);
+        IDS.put("液态玻璃效果", R.string.text_2d8b989df6d94da7);
+        IDS.put("未填写端口时使用此值（1–65535）。", R.string.text_508007a1201b7437);
     }
     private LocalizationKeys() {}
 }

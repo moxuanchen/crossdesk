@@ -553,4 +553,15 @@
     <string name="text_f9c5684aec5ff913" formatted="false">"Open keyboard"</string>
     <string name="text_72af90c337cd5c04" formatted="false">"Waiting for remote video"</string>
     <string name="text_66d4280943136ab7" formatted="false">"Retry video"</string>
+    <string name="text_ebfdc49079d96558" formatted="false">"Режим подключения"</string>
+    <string name="text_8dabb8666dac66d2" formatted="false">"Только прямое IP-подключение"</string>
+    <string name="text_44ff6984a331ed1c" formatted="false">"Порт прямого подключения"</string>
+    <string name="text_97f7216ff20b6192" formatted="false">"Подключение по ID устройства"</string>
+    <string name="text_b52b18d15d31aa7c" formatted="false">"Предпочтения"</string>
+    <string name="text_86a63f23a076b11e" formatted="false">"Внешний вид"</string>
+    <string name="text_f8a90a637fc5263c" formatted="false">"Конфиденциальность и эскизы"</string>
+    <string name="text_03e6b50fa23588bf" formatted="false">"Сохранение эскизов включено"</string>
+    <string name="text_9d393fbb7c65176d" formatted="false">"Сохранение эскизов выключено"</string>
+    <string name="text_2d8b989df6d94da7" formatted="false">"Эффект жидкого стекла"</string>
+    <string name="text_508007a1201b7437" formatted="false">"Используется, если порт не указан (1–65535)."</string>
 </resources>

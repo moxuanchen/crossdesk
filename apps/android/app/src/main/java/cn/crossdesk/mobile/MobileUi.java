@@ -320,8 +320,8 @@ final class MobileUi {
         divider.setBackgroundColor(dividerColor);
         int h = Math.max(1, Math.round(density * 0.75f));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, h);
-        lp.leftMargin = dp(startDp);
-        lp.rightMargin = dp(14);
+        lp.setMarginStart(dp(startDp));
+        lp.setMarginEnd(dp(14));
         parent.addView(divider, lp);
     }
 
@@ -441,7 +441,18 @@ final class MobileUi {
                     path(c, 15, 4, 7, 12, 15, 20);
                     break;
                 case "chevron":
-                    path(c, 9, 5, 16, 12, 9, 19);
+                    if (getLayoutDirection() == LAYOUT_DIRECTION_RTL) path(c, 15, 5, 8, 12, 15, 19);
+                    else path(c, 9, 5, 16, 12, 9, 19);
+                    break;
+                case "network":
+                    c.drawCircle(12, 12, 9, paint);
+                    c.drawOval(8.5f, 3, 15.5f, 21, paint);
+                    c.drawLine(3.5f, 12, 20.5f, 12, paint);
+                    break;
+                case "appearance":
+                    c.drawCircle(12, 12, 9, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    c.drawArc(3, 3, 21, 21, -90, 180, true, paint);
                     break;
                 case "home":
                     path(c, 2, 11, 12, 3, 22, 11);

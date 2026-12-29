@@ -78,12 +78,11 @@ public class AppUpdateCheckerTest {
     @Test public void settingsAndAboutReflectUpdatesWithoutReopeningThePage() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         var preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE);
-        boolean hadConsent = preferences.contains("networkConsent");
-        boolean consent = preferences.getBoolean("networkConsent", false);
-        preferences.edit().putBoolean("networkConsent", false).commit();
+        boolean hadDirectMode = preferences.contains("ipDirectOnly");
+        boolean directMode = preferences.getBoolean("ipDirectOnly", true);
+        preferences.edit().putBoolean("ipDirectOnly", true).commit();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
-                ((Dialog)field(activity, "privacyDialog")).dismiss();
                 List<Consumer<byte[]>> replies = new ArrayList<>();
                 AppUpdateChecker checker = new AppUpdateChecker("1.6.0",
                         reply -> { replies.add(reply); return () -> {}; },
@@ -93,14 +92,14 @@ public class AppUpdateCheckerTest {
                     var field = MainActivity.class.getDeclaredField("appUpdates");
                     field.setAccessible(true); field.set(activity, checker);
                 } catch (Exception error) { throw new AssertionError(error); }
-                assertEquals(View.GONE, ((View)field(activity, "settingsUpdateDot")).getVisibility());
+                invoke(activity, "settings");
+                SettingsUi.Link about = (SettingsUi.Link)field(activity, "aboutSettingsLink");
+                assertEquals(View.GONE, ((View)field(activity, "aboutUpdateDot")).getVisibility());
                 checker.setEnabled(true);
                 replies.get(0).accept("1.7.0".getBytes(StandardCharsets.UTF_8));
-                assertEquals(View.VISIBLE, ((View)field(activity, "settingsUpdateDot")).getVisibility());
-                assertEquals(L10n.tr("设置，有新版本"), ((View)field(activity, "settingsUpdateButton")).getContentDescription());
-                ((View)field(activity, "settingsUpdateButton")).performClick();
                 assertEquals(View.VISIBLE, ((View)field(activity, "aboutUpdateDot")).getVisibility());
-                ((View)field(activity, "aboutUpdateRow")).performClick();
+                assertTrue(about.row.getContentDescription().toString().contains(L10n.tr("新版本")));
+                about.row.performClick();
                 String updateLabel = L10n.format("新版本可用：v{0}", "1.7.0");
                 assertNotNull(findText(activity.getWindow().getDecorView(), updateLabel));
                 checker.checkNow(); replies.get(1).accept(null);
@@ -111,8 +110,8 @@ public class AppUpdateCheckerTest {
                 checker.setEnabled(false);
             });
         } finally {
-            if (hadConsent) preferences.edit().putBoolean("networkConsent", consent).commit();
-            else preferences.edit().remove("networkConsent").commit();
+            if (hadDirectMode) preferences.edit().putBoolean("ipDirectOnly", directMode).commit();
+            else preferences.edit().remove("ipDirectOnly").commit();
         }
     }
 

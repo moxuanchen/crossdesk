@@ -45,7 +45,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private AboutPages aboutPages;
     private AppUpdateChecker appUpdates;
     private AppUpdateInstaller appUpdateInstaller;
-    private View settingsUpdateDot, aboutUpdateDot, settingsUpdateButton, aboutUpdateRow;
+    private View aboutUpdateDot;
+    private SettingsUi.Link aboutSettingsLink, previewSettingsLink, directPortLink;
+    private int settingsScrollY;
     private boolean navigatingBack;
     private FrameLayout canvas, safeArea;
     private FlTopBar activeTopBar;
@@ -296,8 +298,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         recentFilter=state.getString("themeRecentFilter");
         recentFilterServer=state.getString("themeServer");
         String savedPage=state.getString("themePage", "home");
+        settingsScrollY = state.getInt("settingsScrollY");
         switch (savedPage) {
-            case "settings" -> settings(state.getBoolean("serverExpanded"));
+            case "settings" -> settings();
+            case "settings-appearance" -> appearanceSettings();
+            case "settings-session" -> globalSessionSettings();
+            case "settings-network" -> connectionSettings(state.getBoolean("serverExpanded"));
+            case "settings-privacy" -> privacySettings();
             case "device-settings" -> {
                 JSONObject device=serverKey().equals(state.getString("themeServer"))
                         ? history.find(serverKey(),state.getString("themeDevice","")) : null;
@@ -332,7 +339,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         state.putString("themeServer",serverKey());
         state.putString("themeRecentFilter",recentFilter);
         if ("device-settings".equals(page)) state.putString("themeDevice",settingsDeviceId);
-        if ("settings".equals(page) && root != null) {
+        if ("settings".equals(page)) rememberSettingsScroll();
+        state.putInt("settingsScrollY", settingsScrollY);
+        if ("settings-network".equals(page) && root != null) {
             View serverFields = root.findViewById(R.id.server_fields);
             state.putBoolean("serverExpanded", serverFields != null && serverFields.getVisibility() == View.VISIBLE);
         }
@@ -394,6 +403,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             else if(isRootTab(page)&&isRootTab(nextPage))motion=PageHost.Motion.TAB_FADE;
             else motion=navigatingBack||nextPage.equals("home")?PageHost.Motion.POP:PageHost.Motion.PUSH;
         }
+        if ("settings".equals(page)) rememberSettingsScroll();
         if(root!=null)hideKeyboard();page=nextPage;
         imeOpenOnNonSession=false;
         syncDock(nextPage, sessionPage);
@@ -404,7 +414,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(Build.VERSION.SDK_INT>=30&&Build.VERSION.SDK_INT<35)getWindow().setDecorFitsSystemWindows(!sessionPage);
         signalBadge=null;identitySummary=null;
         activeTopBar=null;
-        settingsUpdateDot=null;aboutUpdateDot=null;settingsUpdateButton=null;aboutUpdateRow=null;
+        aboutUpdateDot = null;
+        aboutSettingsLink = null;
+        previewSettingsLink = null;
+        directPortLink = null;
         previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentGrid=null;
         canvas=new FrameLayout(this);canvas.setBackgroundColor(sessionPage?Color.BLACK:ui.background);
         safeArea=new FrameLayout(this);canvas.addView(safeArea,new FrameLayout.LayoutParams(-1,-1));
@@ -548,37 +561,39 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         root.addView(bar, ui.size(-1, 54));
         return bar;
     }
-    LinearLayout formRootPage(String name, String title, int maxWidthDp) {
-        installRoot(name, false);
-        LinearLayout bar = row();
-        boolean settingsBar = "settings".equals(name);
-        bar.setPaddingRelative(dp(16), settingsBar ? 0 : dp(10), dp(16), settingsBar ? 0 : dp(4));
-        if (settingsBar) {
-            FrameLayout tile = new FrameLayout(this);
-            tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            tile.setBackground(ui.background(ui.dark ? 0xFF22324A : 0xFFE4EDFF, 14));
-            tile.addView(ui.icon("settings", ui.blue), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
-            LinearLayout.LayoutParams tileParams = ui.size(42, 42);
-            tileParams.setMarginEnd(dp(12));
-            bar.addView(tile, tileParams);
-        }
-        TextView heading = settingsBar ? text(title, 26, true) : ui.pageTitle(title);
-        if (Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
-        heading.setSingleLine();
-        heading.setEllipsize(TextUtils.TruncateAt.END);
-        bar.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+    private void rememberSettingsScroll() {
+        if (root == null) return;
+        ScrollView scroll = root.findViewById(R.id.page_scroll);
+        if (scroll != null && scroll.isLaidOut()) settingsScrollY = scroll.getScrollY();
+    }
+
+    private LinearLayout settingsRoot(SettingsUi rows) {
+        installRoot("settings", false);
         backAction = () -> home("");
         ScrollView scroll = new ScrollView(this);
         scroll.setId(R.id.page_scroll);
         scroll.setFillViewport(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        root.addView(scroll, ui.size(-1, -1));
         LinearLayout content = column();
-        content.setClipChildren(false);
-        content.setClipToPadding(false);
-        content.setPadding(dp(16), dp(8), dp(16), dp(104));
+        content.setPaddingRelative(dp(16), 0, dp(16), dp(104));
         scroll.addView(content);
-        attachTopBar(new FlTopBar(ui, bar, settingsBar ? 64 : 52, maxWidthDp), scroll, content, dp(8));
+        View expanded = rows.heading(false);
+        View compact = rows.heading(true);
+        content.addView(expanded, ui.size(-1, -2));
+        FlTopBar topBar = new FlTopBar(ui, compact, 52, 1080);
+        topBar.collapseHeading(expanded, compact);
+        attachTopBar(topBar, scroll, content, dp(4));
+        if (settingsScrollY > 0) {
+            int position = settingsScrollY;
+            scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View view, int left, int top, int right, int bottom,
+                                                     int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    scroll.removeOnLayoutChangeListener(this);
+                    scroll.scrollTo(0, position);
+                }
+            });
+        }
         return content;
     }
     LinearLayout formPage(String name, String title, Runnable back) {
@@ -606,6 +621,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private LinearLayout section(LinearLayout content,String title,int radius,String help){
         if(!title.isEmpty()){
             TextView label=text(title,13,true);label.setTextColor(ui.secondary);label.setPadding(dp(12),dp(12),dp(12),dp(6));
+            if (Build.VERSION.SDK_INT >= 28) label.setAccessibilityHeading(true);
             if(help!=null)label.setTooltipText(help);
             content.addView(label);
         }
@@ -1620,7 +1636,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 row.setFocusable(true);
                 row.setOnClickListener(v -> {
                     if (holder[0] != null) holder[0].dismiss();
-                    if (idx == 0) settings(); else deviceSettings(devices.get(idx));
+                    if (device == null && idx == 0) return;
+                    if (idx == 0) navigateBack();
+                    else deviceSettings(devices.get(idx));
                 });
                 list.addView(row);
             }
@@ -1630,7 +1648,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
 
     private void deviceSettings(JSONObject device) {
-        LinearLayout content = formPage("device-settings", L10n.tr("会话设置"), this::settings);
+        LinearLayout content = formPage("device-settings", L10n.tr("会话设置"), this::globalSessionSettings);
         showProfileSelector(content, device);
         settingsDeviceId = device.optString("id");
         SharedPreferences profile = history.deviceProfile(serverKey(), settingsDeviceId);
@@ -1742,137 +1760,143 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         ui.gap(content, 14);
     }
 
-    private void settings(){ settings(false); }
-    private void settings(boolean serverExpanded){
-        LinearLayout content=formRootPage("settings",L10n.tr("设置"),1080);
-        LinearLayout leftCol = column();
-        leftCol.setClipChildren(false);
-        leftCol.setClipToPadding(false);
-        LinearLayout rightCol = column();
-        rightCol.setClipChildren(false);
-        rightCol.setClipToPadding(false);
-        LinearLayout columns = new LinearLayout(this) {
-            @Override
-            protected void onMeasure(int widthSpec, int heightSpec) {
-                int avail = MeasureSpec.getSize(widthSpec);
-                boolean wide = avail >= dp(800);
-                setOrientation(wide ? HORIZONTAL : VERTICAL);
-                if (getChildCount() == 2) {
-                    LayoutParams lp0 = (LayoutParams) getChildAt(0).getLayoutParams();
-                    LayoutParams lp1 = (LayoutParams) getChildAt(1).getLayoutParams();
-                    if (wide) {
-                        lp0.width = 0;
-                        lp0.weight = 1;
-                        lp0.gravity = Gravity.TOP;
-                        lp1.width = 0;
-                        lp1.weight = 1;
-                        lp1.gravity = Gravity.TOP;
-                        lp1.setMarginStart(dp(20));
-                    } else {
-                        int colWidth = avail >= dp(600) ? Math.min(avail, dp(680)) : -1;
-                        int g = avail >= dp(600) ? Gravity.CENTER_HORIZONTAL : Gravity.TOP;
-                        lp0.width = colWidth;
-                        lp0.weight = 0;
-                        lp0.gravity = g;
-                        lp1.width = colWidth;
-                        lp1.weight = 0;
-                        lp1.gravity = g;
-                        lp1.setMarginStart(0);
-                    }
-                    lp1.resolveLayoutDirection(getLayoutDirection());
-                }
-                super.onMeasure(widthSpec, heightSpec);
-            }
-        };
-        columns.setClipChildren(false);
-        columns.setClipToPadding(false);
-        columns.addView(leftCol, new LinearLayout.LayoutParams(-1, -2));
-        columns.addView(rightCol, new LinearLayout.LayoutParams(-1, -2));
-        content.addView(columns, new LinearLayout.LayoutParams(-1, -2));
+    private void settings() {
+        SettingsUi rows = new SettingsUi(ui);
+        LinearLayout content = settingsRoot(rows);
+        LinearLayout primary = column();
+        LinearLayout secondary = column();
+        rows.columns(content, primary, secondary);
 
-        LinearLayout appearance=section(leftCol,L10n.tr("外观"),MobileUi.SETTINGS_CARD_RADIUS);
-        LinearLayout themeWrap = column();
-        themeWrap.setPadding(dp(12), dp(10), dp(12), dp(10));
-        themeWrap.addView(segments(ThemeMode.labels(),themeMode.ordinal(),true,index->{
-            themeMode=ThemeMode.CHOICES[index];
-            ThemeMode.save(preferences,themeMode);
-            ThemeMode.applyToSystem(this,themeMode);
-            if(themeChanged())recreateForTheme();
-        }));
-        appearance.addView(themeWrap);
-        ui.divider(appearance);
-        // [custom] Switchable Liquid Glass material (default ON).
-        preferenceSwitch(appearance, L10n.tr("液态玻璃效果"), MobileUi.LIQUID_GLASS_PREF, true, checked -> recreateForTheme());
-        ui.gap(leftCol,10);
-        showProfileSelector(leftCol, null);
-        sessionSettings(leftCol, preferences);
-
-        LinearLayout background = section(rightCol, "", MobileUi.SETTINGS_CARD_RADIUS);
-        preferenceSwitch(background, L10n.tr("切换应用时进入画中画"), AUTO_PICTURE_IN_PICTURE, true,
-                checked -> updatePictureInPicture());
-        ui.gap(rightCol, 14);
-        LinearLayout hardwareKeys = section(rightCol, L10n.tr("实体按键替代"), MobileUi.SETTINGS_CARD_RADIUS);
-        preferenceSwitch(hardwareKeys, L10n.tr("右 Ctrl → 远端 Win"), RIGHT_CTRL_AS_WIN, false, physicalKeyboard::setRightCtrlAsWin);
-        ui.divider(hardwareKeys);
-        preferenceSwitch(hardwareKeys, L10n.tr("Alt+Caps Lock → 远端 Alt+Tab"), ALT_CAPS_AS_ALT_TAB, false, physicalKeyboard::setAltCapsAsAltTab);
-        footer(rightCol, L10n.tr("仅在前台远控时替代应用收到的实体按键，不拦截系统保留键。本机 Caps Lock 状态仍可能改变。"));
-        ui.gap(rightCol, 10);
-        // [custom] Switchable IP-direct-only mode (default ON) & configurable default direct port.
-        LinearLayout connectionPolicy = section(rightCol, L10n.tr("连接模式"), MobileUi.SETTINGS_CARD_RADIUS);
-        preferenceSwitch(connectionPolicy, L10n.tr("仅 IP 直连"), IP_DIRECT_ONLY, true, checked -> {
+        LinearLayout connection = section(primary, L10n.tr("连接模式"));
+        LinearLayout networkEntry = column();
+        preferenceSwitch(rows, connection, "network", "仅 IP 直连", IP_DIRECT_ONLY, true, checked -> {
+            networkEntry.setVisibility(checked ? View.GONE : View.VISIBLE);
+            renderPreviews();
             if (checked) stopSignaling();
             else ensureSignaling();
-            settings(false);
         });
-        ui.divider(connectionPolicy);
-        link(connectionPolicy, L10n.tr("默认直连端口"), String.valueOf(directPort()), this::editDirectPort);
-        ui.gap(rightCol, 10);
-        if (!isIpDirectOnly()) {
-            LinearLayout relay = section(rightCol, "", MobileUi.SETTINGS_CARD_RADIUS);
-            preferenceSwitch(relay, L10n.tr("强制中继连接"), NativeSession.FORCE_RELAY_PREFERENCE, false, checked -> {});
-            ui.gap(rightCol, 10);
-            serverSettings(rightCol, serverExpanded);
-            identitySummary=text("",12,false);identitySummary.setTextColor(ui.secondary);identitySummary.setGravity(Gravity.CENTER);identitySummary.setPadding(dp(16),dp(10),dp(16),0);identitySummary.setTextIsSelectable(true);rightCol.addView(identitySummary);renderSignaling();
-            TextView accessHint = text(L10n.tr("本设备仅作为控制端使用，无访问密码"), 12, false);
-            accessHint.setTextColor(ui.secondary);
-            accessHint.setGravity(Gravity.CENTER);
-            accessHint.setPadding(dp(16), dp(4), dp(16), dp(12));
-            rightCol.addView(accessHint);
-        } else {
-            identitySummary = null;
-        }
-        LinearLayout trust=section(rightCol,L10n.tr("本机配对信息"),MobileUi.SETTINGS_CARD_RADIUS);
-        link(trust,L10n.tr("查看指纹"),"",this::showPairingInfo);ui.gap(rightCol,14);
-        LinearLayout privacy=section(rightCol,L10n.tr("隐私"),MobileUi.SETTINGS_CARD_RADIUS);
-        if (!isIpDirectOnly()) {
-            link(privacy,L10n.tr("隐私与授权"),preferences.getBoolean("networkConsent",false)?L10n.tr("已授权"):L10n.tr("未授权"),this::privacyPage);ui.divider(privacy);
-        }
-        LinearLayout preview=row();preview.setPadding(dp(16),dp(10),dp(14),dp(10));preview.setMinimumHeight(dp(50));
-        FlPressEffect.attachInk(preview, Color.TRANSPARENT, 0, false, ui.dark);
-        preview.addView(text(L10n.tr("保存远程画面预览"),15,false),new LinearLayout.LayoutParams(0,-2,1));
-        previewSwitch=new FlSwitch(ui);previewSwitch.setContentDescription(L10n.tr("保存远程画面预览"));preview.addView(previewSwitch);
-        preview.setClickable(true);preview.setOnClickListener(v -> previewSwitch.performClick());
-        privacy.addView(preview);
-        previewSwitch.setOnCheckedChangeListener((button,checked)->{if(updatingPreviewSwitch)return;if(checked){renderPreviews();confirmPreviewSaving();}else previews.setEnabled(false);});
-        ui.divider(privacy);
-        clearPreviewsButton=ui.action(L10n.tr("清除预览图"),ui.destructive,this::confirmClearPreviews);
-        clearPreviewsButton.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        clearPreviewsButton.setTypeface(Typeface.DEFAULT);
-        clearPreviewsButton.setPadding(dp(16),0,dp(16),0);
-        FlPressEffect.attachInk(clearPreviewsButton, Color.TRANSPARENT, 0, false, ui.dark);
-        privacy.addView(clearPreviewsButton,ui.size(-1,50));
-        previewCleanupError=text("",12,false);previewCleanupError.setTextColor(ui.red);previewCleanupError.setPadding(dp(16),dp(8),dp(16),dp(12));privacy.addView(previewCleanupError);renderPreviews();
-        // [custom] About is a sub-page of Settings (FlNavigationDock keeps 2 tabs: Home + Settings).
-        ui.gap(rightCol, 16);
-        LinearLayout about = section(rightCol, "", MobileUi.SETTINGS_CARD_RADIUS);
-        LinearLayout aboutLink = link(about, L10n.tr("关于"), applicationVersion(), this::about);
-        aboutUpdateRow = aboutLink;
+        rows.divider(connection);
+        directPortLink = rows.link(connection, "sliders", L10n.tr("默认直连端口"),
+                String.valueOf(directPort()), this::editDirectPort);
+        connection.addView(networkEntry, ui.size(-1, -2));
+        rows.divider(networkEntry);
+        rows.link(networkEntry, "display", L10n.tr("设备 ID 连接"), L10n.tr("服务器"),
+                () -> connectionSettings(false));
+        networkEntry.setVisibility(isIpDirectOnly() ? View.GONE : View.VISIBLE);
+        ui.gap(primary, 12);
+
+        LinearLayout usage = section(primary, L10n.tr("使用偏好"));
+        rows.link(usage, "appearance", L10n.tr("外观"), L10n.tr(themeMode.label), this::appearanceSettings);
+        rows.divider(usage);
+        rows.link(usage, "mouse", L10n.tr("会话设置"),
+                L10n.tr("鼠标控制") + " · " + L10n.tr("画面偏好"), this::globalSessionSettings);
+        ui.gap(primary, 12);
+
+        LinearLayout privacy = section(secondary, L10n.tr("隐私"));
+        previewSettingsLink = rows.link(privacy, "shield", L10n.tr("隐私与预览"), previewSettingsDetail(), this::privacySettings);
+        ui.gap(secondary, 12);
+        LinearLayout about = section(secondary, "");
+        aboutSettingsLink = rows.link(about, "info", L10n.tr("关于"), applicationVersion(), this::about);
         aboutUpdateDot = updateDot();
-        LinearLayout.LayoutParams dotPosition = new LinearLayout.LayoutParams(dp(8), dp(8));
+        LinearLayout.LayoutParams dotPosition = ui.size(8, 8);
         dotPosition.setMarginEnd(dp(8));
-        aboutLink.addView(aboutUpdateDot, 2, dotPosition);
+        aboutSettingsLink.row.addView(aboutUpdateDot, aboutSettingsLink.row.indexOfChild(aboutSettingsLink.arrow), dotPosition);
         renderAppUpdates();
     }
+
+    private String previewSettingsDetail() {
+        return L10n.tr(previews.enabled() ? "预览保存已开启" : "预览保存已关闭");
+    }
+
+    private void appearanceSettings() {
+        SettingsUi rows = new SettingsUi(ui);
+        LinearLayout content = formPage("settings-appearance", L10n.tr("外观"), this::settings);
+        LinearLayout theme = section(content, L10n.tr("主题模式"));
+        theme.setPaddingRelative(dp(12), dp(12), dp(12), dp(12));
+        theme.addView(segments(ThemeMode.labels(), themeMode.ordinal(), true, index -> {
+            themeMode = ThemeMode.CHOICES[index];
+            ThemeMode.save(preferences, themeMode);
+            ThemeMode.applyToSystem(this, themeMode);
+            if (themeChanged()) recreateForTheme();
+        }));
+        ui.gap(content, 12);
+        preferenceSwitch(rows, section(content, ""), "appearance", "液态玻璃效果", MobileUi.LIQUID_GLASS_PREF,
+                true, checked -> recreateForTheme());
+    }
+
+    private void globalSessionSettings() {
+        SettingsUi rows = new SettingsUi(ui);
+        LinearLayout content = formPage("settings-session", L10n.tr("会话设置"), this::settings);
+        showProfileSelector(content, null);
+        sessionSettings(content, preferences);
+        LinearLayout background = section(content, "");
+        preferenceSwitch(rows, background, "display", "切换应用时进入画中画", AUTO_PICTURE_IN_PICTURE,
+                true, checked -> updatePictureInPicture());
+        ui.gap(content, 12);
+        LinearLayout keys = section(content, L10n.tr("实体按键替代"));
+        preferenceSwitch(rows, keys, "keyboard", "右 Ctrl → 远端 Win", RIGHT_CTRL_AS_WIN, false,
+                physicalKeyboard::setRightCtrlAsWin);
+        rows.divider(keys);
+        preferenceSwitch(rows, keys, "keyboard", "Alt+Caps Lock → 远端 Alt+Tab", ALT_CAPS_AS_ALT_TAB, false,
+                physicalKeyboard::setAltCapsAsAltTab);
+        footer(content, L10n.tr("仅在前台远控时替代应用收到的实体按键，不拦截系统保留键。本机 Caps Lock 状态仍可能改变。"));
+    }
+
+    private void connectionSettings(boolean serverExpanded) {
+        if (isIpDirectOnly()) {
+            settings();
+            return;
+        }
+        SettingsUi rows = new SettingsUi(ui);
+        LinearLayout content = formPage("settings-network", L10n.tr("设备 ID 连接"), this::settings);
+        LinearLayout relay = section(content, "");
+        preferenceSwitch(rows, relay, "network", "强制中继连接", NativeSession.FORCE_RELAY_PREFERENCE, false,
+                checked -> {});
+        ui.gap(content, 12);
+        serverSettings(content, serverExpanded, rows);
+        identitySummary = text("", 13, false);
+        identitySummary.setTextColor(ui.secondary);
+        identitySummary.setTextIsSelectable(true);
+        identitySummary.setPaddingRelative(dp(12), dp(14), dp(12), 0);
+        content.addView(identitySummary);
+        footer(content, L10n.tr("本设备仅作为控制端使用，无访问密码"));
+        renderSignaling();
+    }
+
+    private void privacySettings() {
+        SettingsUi rows = new SettingsUi(ui);
+        LinearLayout content = formPage("settings-privacy", L10n.tr("隐私与预览"), this::settings);
+        LinearLayout trust = section(content, L10n.tr("本机配对信息"));
+        rows.link(trust, "key", L10n.tr("查看指纹"), "", this::showPairingInfo);
+        ui.gap(content, 12);
+        if (!isIpDirectOnly()) {
+            rows.link(section(content, ""), "shield", L10n.tr("隐私与授权"),
+                    L10n.tr(preferences.getBoolean("networkConsent", false) ? "已授权" : "未授权"), this::privacyPage);
+            ui.gap(content, 12);
+        }
+        LinearLayout previewsCard = section(content, "");
+        previewSwitch = rows.toggle(previewsCard, "eye", L10n.tr("保存远程画面预览"));
+        previewSwitch.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingPreviewSwitch) return;
+            if (checked) {
+                renderPreviews();
+                confirmPreviewSaving();
+            } else previews.setEnabled(false);
+        });
+        ui.divider(previewsCard);
+        clearPreviewsButton = ui.action(L10n.tr("清除预览图"), ui.destructive, this::confirmClearPreviews);
+        clearPreviewsButton.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        clearPreviewsButton.setTypeface(Typeface.DEFAULT);
+        clearPreviewsButton.setPaddingRelative(dp(16), dp(10), dp(16), dp(10));
+        FlPressEffect.attachInk(clearPreviewsButton, Color.TRANSPARENT, 0, false, ui.dark);
+        previewsCard.addView(clearPreviewsButton, ui.size(-1, -2));
+        previewCleanupError = text("", 12, false);
+        previewCleanupError.setTextColor(ui.red);
+        previewCleanupError.setPaddingRelative(dp(16), dp(8), dp(16), dp(12));
+        previewsCard.addView(previewCleanupError);
+        renderPreviews();
+    }
+
     private EditText serverField(LinearLayout parent, int id, String title, String hint, int inputType) {
         TextView label = text(title, 14, false);
         parent.addView(label);
@@ -1887,18 +1911,18 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         return input;
     }
 
-    private void serverSettings(LinearLayout content, boolean expanded) {
+    private void serverSettings(LinearLayout content, boolean expanded, SettingsUi rows) {
         boolean custom = !host.equals("api.crossdesk.cn") || port != 9099;
         LinearLayout card = section(content, "", MobileUi.SETTINGS_CARD_RADIUS);
         String title = L10n.tr("服务器");
-        LinearLayout header = linkRow(card, title, custom ? L10n.tr("自定义") : L10n.tr("默认"));
-        TextView detail = (TextView) header.getChildAt(1);
-        View arrow = header.getChildAt(2);
+        SettingsUi.Link header = rows.link(card, "network", title, L10n.tr(custom ? "自定义" : "默认"), () -> {});
+        View arrow = header.arrow;
+        int expandedRotation = getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL ? -90 : 90;
 
         LinearLayout fields = column();
         fields.setId(R.id.server_fields);
         fields.setVisibility(expanded ? View.VISIBLE : View.GONE);
-        arrow.setRotation(expanded ? 90 : 0);
+        arrow.setRotation(expanded ? expandedRotation : 0);
         card.addView(fields);
         ui.divider(fields);
         LinearLayout form = column();
@@ -1930,9 +1954,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         endpoint.setVisibility(custom ? View.VISIBLE : View.GONE);
         toggle.setOnCheckedChangeListener((button, checked) -> {
             endpoint.setVisibility(checked ? View.VISIBLE : View.GONE);
-            String value = checked ? L10n.tr("自定义") : L10n.tr("默认");
-            detail.setText(value);
-            header.setContentDescription(title + "，" + value);
+            header.setDetail(L10n.tr(checked ? "自定义" : "默认"));
         });
 
         EditText proxy = serverField(form, R.id.network_proxy, L10n.tr("网络代理"), "proxy:8080", addressType);
@@ -1961,15 +1983,18 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             arrow.animate().rotation(0f).setDuration(200).start();
             boolean savedCustom = !host.equals("api.crossdesk.cn") || port != 9099;
             toggle.setChecked(savedCustom);
+            endpoint.setVisibility(savedCustom ? View.VISIBLE : View.GONE);
+            header.setDetail(L10n.tr(savedCustom ? "自定义" : "默认"));
             address.setText(savedCustom ? host : "");
             number.setText(savedCustom ? String.valueOf(port) : "");
             proxy.setText(preferences.getString(NativeSession.PROXY_PREFERENCE, ""));
+            sessionProxy.setChecked(preferences.getBoolean(NativeSession.SESSION_PROXY_PREFERENCE, false));
         };
         ui.divider(fields);
         TextView doneBtn = ui.action(L10n.tr("完成"), ui.blue, saveAndCollapse);
         FlPressEffect.attachInk(doneBtn, Color.TRANSPARENT, 0, false, ui.dark);
         fields.addView(doneBtn);
-        header.setOnClickListener(v -> {
+        header.row.setOnClickListener(v -> {
             if (fields.getVisibility() == View.VISIBLE) {
                 saveAndCollapse.run();
             } else {
@@ -1978,35 +2003,24 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                     fields.setAlpha(0f);
                     fields.animate().alpha(1f).setDuration(220).start();
                 }
-                arrow.animate().rotation(90f).setDuration(200).start();
+                arrow.animate().rotation(expandedRotation).setDuration(200).start();
             }
         });
         backAction = () -> {
             if (fields.getVisibility() != View.VISIBLE || saveNetworkSettings(toggle.isChecked(), address, number, proxy, sessionProxy.isChecked())) {
                 hideKeyboard();
-                home("");
+                settings();
             }
         };
     }
-    private void preferenceSwitch(LinearLayout card, String label, String preference, boolean defaultValue,
-                                  java.util.function.Consumer<Boolean> update) {
-        LinearLayout item = row();
-        item.setGravity(Gravity.CENTER_VERTICAL);
-        item.setPadding(dp(16), dp(10), dp(14), dp(10));
-        item.setMinimumHeight(dp(50));
-        FlPressEffect.attachInk(item, Color.TRANSPARENT, 0, false, ui.dark);
-        item.addView(text(label, 15, false), new LinearLayout.LayoutParams(0, -2, 1));
-        FlSwitch toggle = new FlSwitch(ui);
-        toggle.setContentDescription(label);
+    private void preferenceSwitch(SettingsUi rows, LinearLayout card, String glyph, String label, String preference,
+                                  boolean defaultValue, java.util.function.Consumer<Boolean> update) {
+        FlSwitch toggle = rows.toggle(card, glyph, L10n.tr(label));
         toggle.setChecked(preferences.getBoolean(preference, defaultValue));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             preferences.edit().putBoolean(preference, checked).apply();
             update.accept(checked);
         });
-        item.addView(toggle);
-        item.setClickable(true);
-        item.setOnClickListener(v -> toggle.performClick());
-        card.addView(item);
     }
     private void editDirectPort() {
         MobileUi dialogUi = ui.elevated();
@@ -2018,13 +2032,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         input.setSelectAllOnFocus(true);
         body.addView(input, ui.size(-1, 46));
         ui.gap(body, 8);
-        TextView hint = text(L10n.tr("未指定端口时默认使用此端口（1–65535），连接时也可在首页端口框或输入 IP:端口 单独覆盖。"), 12, false);
+        TextView hint = text(L10n.tr("未填写端口时使用此值（1–65535）。"), 12, false);
         hint.setTextColor(ui.secondary);
         hint.setLineSpacing(dp(3), 1f);
         body.addView(hint);
         if (directPort() != DEFAULT_DIRECT_PORT) {
             ui.gap(body, 8);
-            TextView reset = ui.action(L10n.tr("恢复默认端口（52888）"), ui.blue, () -> {
+            TextView reset = ui.action(L10n.tr("恢复默认"), ui.blue, () -> {
                 input.setText(String.valueOf(DEFAULT_DIRECT_PORT));
                 input.setSelection(input.length());
             });
@@ -2046,8 +2060,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             }
             preferences.edit().putInt(DIRECT_PORT, value).apply();
             if (holder[0] != null) holder[0].dismiss();
-            showToast(L10n.tr("默认直连端口已更新为 ") + value, FlToastHost.Tone.SUCCESS);
-            if ("settings".equals(page)) settings(false);
+            showToast(L10n.tr("默认直连端口") + " · " + value, FlToastHost.Tone.SUCCESS);
+            if (directPortLink != null) directPortLink.setDetail(String.valueOf(value));
             else if ("home".equals(page)) {
                 String hostDraft = remote == null ? "" : remote.getText().toString();
                 String portDraft = remotePort == null ? "" : remotePort.getText().toString();
@@ -2112,6 +2126,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void renderPreviews(){
         if(previews==null)return;
         if(!previews.enabled()||previews.cleaning)previewCapture=null;
+        if (previewSettingsLink != null) previewSettingsLink.setDetail(previewSettingsDetail());
         if(previewSwitch!=null){updatingPreviewSwitch=true;previewSwitch.setChecked(previews.enabled());previewSwitch.setEnabled(hasNetworkConsent()&&!previews.cleaning);updatingPreviewSwitch=false;}
         if(clearPreviewsButton!=null){clearPreviewsButton.setText(previews.cleaning?L10n.tr("正在清除…"):L10n.tr("清除预览图"));clearPreviewsButton.setEnabled(!previews.cleaning);}
         if(previewCleanupError!=null){previewCleanupError.setText(previews.cleanupError);previewCleanupError.setVisibility(previews.cleanupError.isEmpty()?View.GONE:View.VISIBLE);}
@@ -2158,7 +2173,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         return true;
     }
     private void privacyPage(){
-        LinearLayout content=formPage("privacy",L10n.tr("隐私与授权"),this::settings);LinearLayout card=section(content,"");boolean consent=preferences.getBoolean("networkConsent",false);link(card,L10n.tr("授权状态"),consent?L10n.tr("已授权"):L10n.tr("未授权"),()->{});ui.divider(card);link(card,L10n.tr("隐私政策"),"",this::privacyPolicyPage);
+        LinearLayout content=formPage("privacy",L10n.tr("隐私与授权"),this::privacySettings);LinearLayout card=section(content,"");boolean consent=preferences.getBoolean("networkConsent",false);link(card,L10n.tr("授权状态"),consent?L10n.tr("已授权"):L10n.tr("未授权"),()->{});ui.divider(card);link(card,L10n.tr("隐私政策"),"",this::privacyPolicyPage);
         footer(content,L10n.tr("设备身份及选择保存的访问密码使用 Android Keystore 加密。连接记录仅保存在本机，不纳入设备备份。会话结束时清除应用内缓存的远端剪贴板文本。离开应用后通过画中画或连接通知保持会话，可在应用或通知中断开。"));
         if(consent)content.addView(ui.tonalButton(L10n.tr("撤回联网授权"),ui.destructive,()->new FlDialog(ui)
                 .title(L10n.tr("撤回联网授权？"))
@@ -2206,11 +2221,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (appUpdateInstaller != null) {
             appUpdateInstaller.resetIfVersionChanged(appUpdates.availableVersion);
         }
-        if(navigationDock!=null)navigationDock.setBadgeVisible(1,available);
-        if(settingsUpdateDot!=null)settingsUpdateDot.setVisibility(available?View.VISIBLE:View.GONE);
-        if(aboutUpdateDot!=null)aboutUpdateDot.setVisibility(available?View.VISIBLE:View.GONE);
-        if(settingsUpdateButton!=null)settingsUpdateButton.setContentDescription(available?L10n.tr("设置，有新版本"):L10n.tr("设置"));
-        if(aboutUpdateRow!=null)aboutUpdateRow.setContentDescription(available?L10n.tr("关于，有新版本"):L10n.tr("关于"));
+        if (navigationDock != null) {
+            navigationDock.setBadgeVisible(1, available);
+            navigationDock.setTabDescription(1, L10n.tr(available ? "设置，有新版本" : "设置"));
+        }
+        if (aboutUpdateDot != null) aboutUpdateDot.setVisibility(available ? View.VISIBLE : View.GONE);
+        if (aboutSettingsLink != null) {
+            String version = applicationVersion();
+            aboutSettingsLink.setDetail(available ? version + " · " + L10n.tr("新版本") : version);
+        }
         if(aboutPages!=null&&page.equals("about"))aboutPages.renderUpdates();
     }
     private AboutPages aboutPages(){

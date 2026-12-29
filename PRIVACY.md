@@ -34,7 +34,7 @@ Last updated: December 27, 2026
 
 **指针灵敏度** 作为全局或设备专属偏好保存在 Android 应用私有设置中，在控制端本地换算滑动位移，远控连接中发送换算后的鼠标坐标。
 
-**远程画面预览** 在 Android 端默认关闭。仅在您在「设置 → 隐私」手动开启后，才会于本机私有目录保存最近一次连接画面用于卡片预览；关闭该选项或点击「清除预览图」会立即删除。
+**远程画面预览** 在 Android 端默认关闭。仅在您在「设置 → 隐私与预览」手动开启后，才会于本机私有目录保存最近一次连接画面用于卡片预览；关闭该选项或点击「清除预览图」会立即删除。
 
 **剪贴板与文件** 默认仅在您主动操作时传输；若在会话中开启双向剪贴板自动同步，前台复制的文本会发送给远端，切入后台、画中画或断开会话时自动停止。文件收发均通过 Android 系统文件选择器完成，不申请访问整个存储空间。
 
@@ -48,7 +48,7 @@ Android 控制端仅接收远端画面与音频，不采集本机屏幕或摄像
 
 客户端将按上游 CrossDesk 的网络逻辑连接对应信令服务器、中继服务器或官方版本检查接口，此时需先完成联网隐私授权，且服务端处理的数据受所连接服务器运营方的隐私规则约束。
 
-您可随时重新开启 **仅 IP 直连** 或关闭 **检查官方更新**，或在「设置 → 隐私 → 隐私与授权」撤回联网授权。
+您可随时重新开启 **仅 IP 直连** 或关闭 **检查官方更新**，或在「设置 → 隐私与预览 → 隐私与授权」撤回联网授权。
 
 ---
 
@@ -82,7 +82,7 @@ When you use the lock-screen fill action, your password or PIN is sent to Window
 
 **Pointer sensitivity** is stored as a global or per-device preference in the Android app’s private settings. Swipe distances are converted locally on the controller, and the resulting mouse coordinates are sent over the remote-control connection.
 
-**Remote previews** on Android are disabled by default. When enabled in Settings -> Privacy, one preview frame per connection is stored locally only and can be cleared at any time.
+**Remote previews** on Android are disabled by default. When enabled in Settings -> Privacy and previews, one preview frame per connection is stored locally only and can be cleared at any time.
 
 **Clipboard and files** are transferred on user action by default. Optional two-way clipboard text sync runs only while the session is in the foreground and stops in background, picture-in-picture, or on disconnect. File transfers use the Android system document picker.
 
@@ -92,4 +92,4 @@ The Android controller receives remote video and audio only and does not capture
 
 ### 4. Optional non-default network modes
 
-This custom build keeps switchable toggles. If you manually turn off **IP-direct-only** (to use 9-digit device IDs or a self-hosted server) or turn on **Check official updates**, the client will contact the configured signaling, relay, or update endpoint after network consent. Data processed by those servers is governed by the corresponding server operator's policies. You may re-enable IP-direct-only, disable official update checks, or withdraw network consent at any time in Settings.
+This custom build keeps switchable toggles. If you manually turn off **IP-direct-only** (to use 9-digit device IDs or a self-hosted server) or turn on **Check official updates**, the client will contact the configured signaling, relay, or update endpoint after network consent. Data processed by those servers is governed by the corresponding server operator's policies. You may re-enable IP-direct-only, disable official update checks, or withdraw network consent under Settings -> Privacy and previews -> Privacy and Authorization.

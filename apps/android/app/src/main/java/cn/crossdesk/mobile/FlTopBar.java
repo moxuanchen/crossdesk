@@ -27,6 +27,8 @@ final class FlTopBar extends FrameLayout {
 
     private View backdropSource;
     private View scrollInnerContent;
+    private View expandedHeading;
+    private View compactHeading;
     private int contentTopGapPx;
     private int topInset;
     private int lastScrollY;
@@ -64,6 +66,13 @@ final class FlTopBar extends FrameLayout {
         setScrollOffset(scrollView.getScrollY());
     }
 
+    void collapseHeading(View expanded, View compact) {
+        expandedHeading = expanded;
+        compactHeading = compact;
+        expanded.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> setScrollOffset(lastScrollY));
+        setScrollOffset(0);
+    }
+
     void setTopInset(int inset) {
         int next = Math.max(0, inset);
         boolean changed = next != topInset;
@@ -80,7 +89,19 @@ final class FlTopBar extends FrameLayout {
     void setScrollOffset(int scrollY) {
         int clamped = Math.max(0, scrollY);
         float ramp = Math.max(1f, 12f * ui.density);
-        float next = Math.min(1f, clamped / ramp);
+        int start = expandedHeading == null ? 0 : Math.max(0, expandedHeading.getHeight() - barHeightPx);
+        float next = Math.max(0f, Math.min(1f, (clamped - start) / ramp));
+        if (compactHeading != null) {
+            compactHeading.setAlpha(next);
+            expandedHeading.setAlpha(1f - next);
+            if (isClickable() != (next > 0f)) setClickable(next > 0f);
+            int compactAccess = next >= 1f ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
+            int expandedAccess = next >= 1f ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+            if (compactHeading.getImportantForAccessibility() != compactAccess) {
+                compactHeading.setImportantForAccessibility(compactAccess);
+                expandedHeading.setImportantForAccessibility(expandedAccess);
+            }
+        }
         if (clamped != lastScrollY || Math.abs(next - scrollFraction) > 0.001f) {
             lastScrollY = clamped;
             scrollFraction = next;
@@ -90,7 +111,7 @@ final class FlTopBar extends FrameLayout {
 
     private void applyContentTopPadding() {
         if (scrollInnerContent == null) return;
-        int targetTop = topInset + barHeightPx + contentTopGapPx;
+        int targetTop = topInset + (expandedHeading == null ? barHeightPx : 0) + contentTopGapPx;
         if (scrollInnerContent.getPaddingTop() != targetTop) {
             scrollInnerContent.setPadding(
                     scrollInnerContent.getPaddingLeft(),

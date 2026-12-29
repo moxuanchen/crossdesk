@@ -553,4 +553,15 @@
     <string name="text_f9c5684aec5ff913" formatted="false">"Open keyboard"</string>
     <string name="text_72af90c337cd5c04" formatted="false">"Waiting for remote video"</string>
     <string name="text_66d4280943136ab7" formatted="false">"Retry video"</string>
+    <string name="text_ebfdc49079d96558" formatted="false">"Modo de conexión"</string>
+    <string name="text_8dabb8666dac66d2" formatted="false">"Solo conexión directa por IP"</string>
+    <string name="text_44ff6984a331ed1c" formatted="false">"Puerto directo predeterminado"</string>
+    <string name="text_97f7216ff20b6192" formatted="false">"Conexión por ID de dispositivo"</string>
+    <string name="text_b52b18d15d31aa7c" formatted="false">"Preferencias"</string>
+    <string name="text_86a63f23a076b11e" formatted="false">"Apariencia"</string>
+    <string name="text_f8a90a637fc5263c" formatted="false">"Privacidad y vistas previas"</string>
+    <string name="text_03e6b50fa23588bf" formatted="false">"Guardado de vistas previas activado"</string>
+    <string name="text_9d393fbb7c65176d" formatted="false">"Guardado de vistas previas desactivado"</string>
+    <string name="text_2d8b989df6d94da7" formatted="false">"Efecto Liquid Glass"</string>
+    <string name="text_508007a1201b7437" formatted="false">"Se usa si no se indica un puerto (1–65535)."</string>
 </resources>
