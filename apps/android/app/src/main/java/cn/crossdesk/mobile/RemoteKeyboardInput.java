@@ -119,6 +119,13 @@ final class RemoteKeyboardInput extends EditText {
         }
         String current = committed;
         if (current.equals(sent)) return complete;
+        // Fast path: when only characters were appended after the previous text,
+        // avoid allocating BreakIterator grapheme lists for the entire buffer.
+        if (current.length() > sent.length() && current.startsWith(sent)) {
+            if (!sender.edit(0, current.substring(sent.length()))) { resetContext(); return false; }
+            sent = current;
+            return complete;
+        }
         List<String> old=characters(sent),next=characters(current);int prefix=0,offset=0;
         while(prefix<old.size()&&prefix<next.size()&&old.get(prefix).equals(next.get(prefix))){offset+=next.get(prefix).length();prefix++;}
         if(!sender.edit(old.size()-prefix,current.substring(offset))){resetContext();return false;}

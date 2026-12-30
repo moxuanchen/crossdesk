@@ -9,8 +9,10 @@ import java.util.Set;
 /** Shared button ownership and cursor position for the video surface and mouse bar. */
 final class RemoteMouseInput {
     interface Sender { void send(float x, float y, int flag, int wheel); }
+    interface PreciseWheelSender { void send(float x, float y, int flag, int wheelDelta); }
     interface RelativeMotion { void move(float dx, float dy); }
     RelativeMotion relativeMotion;
+    PreciseWheelSender preciseWheelSender;
     private final Sender sender;
     private float x = .5f, y = .5f;
     private boolean gestureLeft;
@@ -114,11 +116,26 @@ final class RemoteMouseInput {
     void scroll(int direction) {
         if (direction == 0) return;
         if (aimVirtualPointer != null) aimVirtualPointer.run();
-        send(7, direction > 0 ? 1 : -1);
+        send(7, direction);
     }
     void wheel(int dx, int dy) {
         if (dx != 0) send(8, dx);
         if (dy != 0) send(7, dy);
+    }
+    void wheelPreciseAt(float x, float y, int dxDelta, int dyDelta, WheelBackend backend) {
+        if (dxDelta == 0 && dyDelta == 0) return;
+        if (backend == WheelBackend.DEFAULT) {
+            this.x = x;
+            this.y = y;
+        } else {
+            move(x, y);
+        }
+        int hx = backend == WheelBackend.X11 ? -dxDelta : dxDelta;
+        int vy = backend == WheelBackend.WAYLAND ? -dyDelta : dyDelta;
+        if (preciseWheelSender != null) {
+            if (hx != 0) preciseWheelSender.send(this.x, this.y, 8, hx);
+            if (vy != 0) preciseWheelSender.send(this.x, this.y, 7, vy);
+        }
     }
     enum WheelBackend {
         DEFAULT, X11, WAYLAND;

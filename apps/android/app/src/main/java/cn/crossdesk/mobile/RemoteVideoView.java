@@ -37,8 +37,10 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         default boolean supportsNativePen() { return false; }
         default void pen(float[] point) {}
         boolean supportsRelativeMouse();
+        default boolean supportsPreciseWheel() { return false; }
         default RemoteMouseInput.WheelBackend wheelBackend() { return RemoteMouseInput.WheelBackend.DEFAULT; }
         void pointer(float x, float y, int flag, int wheel);
+        default void pointerPrecise(float x, float y, int flag, int wheelDelta) {}
         default void pointerRelative(int flag, float dx, float dy, int wheel) {}
         void surface(Surface surface);
         default void clearSurface(Surface previous) { surface(null); }
@@ -352,8 +354,12 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
             @Override public boolean supportsNativePen() { return session.supportsNativePen(); }
             @Override public void pen(float[] point) { session.touch(point, true); }
             @Override public boolean supportsRelativeMouse() { return session.supportsRelativeMouse(); }
+            @Override public boolean supportsPreciseWheel() { return session.supportsPreciseWheel(); }
             @Override public RemoteMouseInput.WheelBackend wheelBackend() { return session.wheelBackend(); }
             @Override public void pointer(float x, float y, int flag, int wheel) { session.pointer(x, y, flag, wheel); }
+            @Override public void pointerPrecise(float x, float y, int flag, int wheelDelta) {
+                session.pointerPrecise(x, y, flag, wheelDelta);
+            }
             @Override public void pointerRelative(int flag, float dx, float dy, int wheel) {
                 session.pointerRelative(flag, dx, dy, wheel);
             }
@@ -409,6 +415,8 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         twoFingerTap = new TwoFingerTap(10 * density);
         mouseInput = new RemoteMouseInput(this::sendMouse);
         mouseInput.relativeMotion = this::moveRelative;
+        mouseInput.preciseWheelSender = (wx, wy, flag, delta) ->
+                session.pointerPrecise(wx, wy, flag, applyWheelInversion(delta));
         setBackgroundColor(Color.BLACK);
         video = new SurfaceView(context); video.getHolder().addCallback(this);
         addView(video, new LayoutParams(1, 1, android.view.Gravity.CENTER));
@@ -609,8 +617,9 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         if (virtualMouse != null) { moveMouseBar(dx, dy); return; }
         float nextX = Math.max(0, Math.min(1, x + dx / viewport.width()));
         float nextY = Math.max(0, Math.min(1, y + dy / viewport.height()));
-        viewport.panForPointer(nextX, nextY, 18 * getResources().getDisplayMetrics().density);
-        applyViewport();
+        if (viewport.panForPointer(nextX, nextY, 18 * getResources().getDisplayMetrics().density)) {
+            applyViewport();
+        }
         mouseInput.move(nextX, nextY);
     }
     private boolean usesRelativeMotion(MotionEvent event) {
@@ -1071,8 +1080,24 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         }
         if (fingerDown == null || action == MotionEvent.ACTION_CANCEL ||
                 (Build.VERSION.SDK_INT >= 33 && (event.getFlags() & MotionEvent.FLAG_CANCELED) != 0)) return;
-        for (int h = 0; h < event.getHistorySize(); h++) {
-            fingerSample(event, MotionEvent.ACTION_MOVE, event.getHistoricalX(h), event.getHistoricalY(h));
+        // Coalesce high-rate digitizer history samples into one motion packet per MotionEvent.
+        if (!fingerMoved) {
+            for (int h = 0; h < event.getHistorySize(); h++) {
+                float hx = event.getHistoricalX(h), hy = event.getHistoricalY(h);
+                if (Math.hypot(hx - fingerDownX, hy - fingerDownY) > fingerTapRadius) {
+                    fingerMoved = true;
+                    gestureHandler.removeCallbacks(holdFinger);
+                    twoFingerTap.cancel();
+                    lastTapTime = -1;
+                    // Rebase on tap-slop exit to prevent an initial jump in relative pointer mode.
+                    if (relativeTouch()) { lastX = hx; lastY = hy; }
+                    if (injectedMouseStroke && !dragging && !relativeTouch() && !suppressPointerGesture() && point(fingerDown)) {
+                        mouseInput.gestureLeft(true);
+                        dragging = true;
+                    }
+                    break;
+                }
+            }
         }
         fingerSample(event, action, event.getX(), event.getY());
         if (!dragging && !fingerMoved && !mouseInput.hasVirtualButton() &&
@@ -1093,6 +1118,7 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
             gestureHandler.removeCallbacks(holdFinger);
             twoFingerTap.cancel();
             lastTapTime = -1;
+            if (relativeTouch()) { lastX = px; lastY = py; }
             // The vendor mouse-wheel adapter replays accessibility mouse drags through this surface.
             if (injectedMouseStroke && !dragging && !relativeTouch() && !suppressPointerGesture() && point(fingerDown)) {
                 mouseInput.gestureLeft(true);
@@ -1273,14 +1299,20 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         if (mode == TwoFingerGesture.Mode.SCROLL) {
             if (inside) {
                 scroll.add(-moveX, moveY);
-                int dx = scroll.takeHorizontal();
-                int dy = scroll.takeVertical();
-                // Local panning remaps the visible pointer in both mouse modes.
                 boolean useBar = virtualMouse != null && !Float.isNaN(virtualX);
                 float wheelX = relativeTouch() ? x : viewport.normalizedX(fingerDownX);
                 float wheelY = relativeTouch() ? y : viewport.normalizedY(fingerDownY);
-                mouseInput.wheelAt(useBar ? virtualX : wheelX, useBar ? virtualY : wheelY,
-                        dx, dy, session.wheelBackend());
+                if (session.supportsPreciseWheel()) {
+                    int dxDelta = scroll.takePreciseHorizontal();
+                    int dyDelta = scroll.takePreciseVertical();
+                    mouseInput.wheelPreciseAt(useBar ? virtualX : wheelX, useBar ? virtualY : wheelY,
+                            dxDelta, dyDelta, session.wheelBackend());
+                } else {
+                    int dx = scroll.takeHorizontal();
+                    int dy = scroll.takeVertical();
+                    mouseInput.wheelAt(useBar ? virtualX : wheelX, useBar ? virtualY : wheelY,
+                            dx, dy, session.wheelBackend());
+                }
             }
             return;
         }
@@ -1305,14 +1337,19 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
     }
     @Override public boolean performClick() { super.performClick(); return true; }
     void setStreamFrameRate(int fps) {
-        int preferred = fps > 60 ? fps : 0;
+        int preferred = fps > 0 ? fps : 0;
         if (preferred == preferredFrameRate) return;
         preferredFrameRate = preferred;
         applySurfaceFrameRate(video.getHolder().getSurface());
     }
     private void applySurfaceFrameRate(Surface surface) {
-        if (Build.VERSION.SDK_INT >= 30 && surface.isValid())
+        if (Build.VERSION.SDK_INT >= 31 && surface.isValid()) {
+            surface.setFrameRate(preferredFrameRate,
+                    Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+        } else if (Build.VERSION.SDK_INT >= 30 && surface.isValid()) {
             surface.setFrameRate(preferredFrameRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);
+        }
     }
     @Override public void surfaceCreated(SurfaceHolder holder) {
         Surface surface = holder.getSurface();

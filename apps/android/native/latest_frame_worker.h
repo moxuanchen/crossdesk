@@ -27,15 +27,26 @@ class LatestFrameWorker {
   LatestFrameWorker& operator=(const LatestFrameWorker&) = delete;
 
   bool Submit(Frame frame) {
-    std::lock_guard lock(mutex_);
-    if (stopped_) return false;
-    pending_ = std::move(frame);
-    changed_.notify_one();
+    std::optional<Frame> dropped;
+    {
+      std::lock_guard lock(mutex_);
+      if (stopped_) return false;
+      dropped = std::move(pending_);
+      pending_ = std::move(frame);
+      changed_.notify_one();
+    }
+    // Destroy replaced SurfaceBuffer after releasing mutex_ to avoid lock nesting.
+    dropped.reset();
     return true;
   }
   void Clear() {
-    std::lock_guard lock(mutex_);
-    pending_.reset();
+    std::optional<Frame> dropped;
+    {
+      std::lock_guard lock(mutex_);
+      dropped = std::move(pending_);
+      pending_.reset();
+    }
+    dropped.reset();
   }
   // Called by the session owner, before destroying the peer or Surface.
   void Stop() {

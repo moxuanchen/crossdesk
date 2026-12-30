@@ -163,7 +163,8 @@ final class VirtualMouseBar extends LinearLayout {
         }
         int ticks = (int)(wheelRemainder / step);
         // Positive protocol wheel values scroll up; finger-down scrolls down.
-        for (int i = 0; i < Math.min(Math.abs(ticks), 32); i++) input.scroll(ticks > 0 ? -1 : 1);
+        int clamped = Math.max(-32, Math.min(32, ticks));
+        if (clamped != 0) input.scroll(-clamped);
         wheelRemainder -= ticks * step;
     }
 

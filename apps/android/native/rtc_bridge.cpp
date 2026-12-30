@@ -15,12 +15,15 @@
 #include <array>
 #include <atomic>
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
 #include <stdexcept>
+#include <unordered_set>
 #include <vector>
 #include "controller_protocol.h"
 #include "microphone_input.h"
@@ -81,7 +84,13 @@ struct Session {
   std::atomic<int> display{0};
   std::atomic<bool> surface_ready{false};
   std::atomic<uint64_t> video_generation{0};
-  std::mutex render_mutex, cursor_mutex;
+  std::timed_mutex render_mutex;
+  std::mutex cursor_mutex;
+  std::atomic<uint64_t> pointer_sequence{0};
+  int64_t last_frame_report_us = 0;
+  std::string cached_display_stream_id = MakeDisplayStreamId(0);
+  int cached_display_index = 0;
+  std::mutex display_stream_mutex;
   mobile_controller::MobileCursorPresentation cursor;
   RemoteCursorShape published_shape = RemoteCursorShape::default_cursor;
   std::shared_ptr<const CapturedCursorImage> published_bitmap;
@@ -96,7 +105,7 @@ struct Session {
     if (!appearance_changed && !position_update) return;
     const auto& state = cursor.State();
     const auto position = HostCursorPositionFor(state, bool(bitmap));
-    Environment scope;
+    thread_local Environment scope;
     auto* env = scope.env;
     if (!env || stopping) return;
     jintArray colors = nullptr;
@@ -187,7 +196,7 @@ struct Session {
 
   void Event(int type, const char* data, size_t size) {
     if (stopping || size > 1024 * 1024) return;
-    Environment scope;
+    thread_local Environment scope;
     if (!scope.env) return;
     jbyteArray bytes = scope.env->NewByteArray(static_cast<jsize>(size));
     if (!bytes) return;
@@ -199,13 +208,18 @@ struct Session {
   void Event(int type, const json& value) {
     const std::string data = value.dump(-1, ' ', false, json::error_handler_t::replace); Event(type, data.data(), data.size());
   }
-  void Send(const char* stream, const std::string& data) {
-    if (controller && !stopping && !data.empty())
-      MiniRtcSendReliableDataFrame(controller, data.data(), data.size(), stream);
+  void Send(const char* stream, const std::string& data, bool reliable = true) {
+    if (controller && !stopping && !data.empty()) {
+      if (reliable) {
+        MiniRtcSendReliableDataFrame(controller, data.data(), data.size(), stream);
+      } else {
+        MiniRtcSendDataFrame(controller, data.data(), data.size(), stream);
+      }
+    }
   }
   uint64_t surface_epoch = 0;  // Protected by render_mutex.
   void Surface(JNIEnv* env, jobject surface, uint64_t epoch = 0) {
-    std::lock_guard<std::mutex> lock(render_mutex);
+    std::lock_guard<std::timed_mutex> lock(render_mutex);
     ++video_generation;
     renderer.Clear();
     DetachDecoderSurface();
@@ -214,6 +228,20 @@ struct Session {
     surface_ready = window != nullptr;
     surface_epoch = epoch;
     width = height = 0;
+  }
+  bool DetachSurfaceTimed(std::chrono::milliseconds budget) {
+    // Signal cancellation before acquiring render_mutex so in-flight frame
+    // submission exits promptly without stalling Android's surfaceDestroyed().
+    surface_ready = false;
+    ++video_generation;
+    renderer.Clear();
+    std::unique_lock<std::timed_mutex> lock(render_mutex, std::defer_lock);
+    if (!lock.try_lock_for(budget)) return false;
+    DetachDecoderSurface();
+    if (window) ANativeWindow_release(window);
+    window = nullptr;
+    width = height = 0;
+    return true;
   }
   ~Session() {
     microphone.Stop();
@@ -364,7 +392,7 @@ void Audio(const char* data, size_t size, const char*, size_t,
   auto* ctx = static_cast<CallbackContext*>(user);
   auto* s = ctx->owner;
   if (!ctx->controller || s->stopping || !data || !size || size > 23040) return;
-  Environment scope;
+  thread_local Environment scope;
   if (!scope.env) return;
   auto bytes = scope.env->NewByteArray(size);
   if (!bytes) return;
@@ -378,8 +406,18 @@ void Video(const MiniRtcVideoFrame* frame, const char*, size_t,
   auto* ctx = static_cast<CallbackContext*>(user);
   auto* s = ctx->owner;
   const auto generation = s->video_generation.load();
-  if (!ctx->controller || s->stopping || !s->surface_ready || !frame || !stream ||
-      std::string(stream, stream_size) != MakeDisplayStreamId(s->display.load())) return;
+  if (!ctx->controller || s->stopping || !s->surface_ready || !frame || !stream) return;
+  const int active_display = s->display.load(std::memory_order_relaxed);
+  bool matches = false;
+  {
+    std::lock_guard lock(s->display_stream_mutex);
+    if (s->cached_display_index != active_display) {
+      s->cached_display_index = active_display;
+      s->cached_display_stream_id = MakeDisplayStreamId(active_display);
+    }
+    matches = std::string_view(stream, stream_size) == s->cached_display_stream_id;
+  }
+  if (!matches) return;
   auto picture = VideoPicture::RetainOrCopy(*frame, generation);
   if (picture) s->renderer.Submit(std::move(*picture));
 }
@@ -421,7 +459,7 @@ bool PostSoftwarePicture(ANativeWindow* window, const VideoPicture& picture, int
 
 void RenderVideo(Session* s, VideoPicture picture) {
   const auto w = picture.width, h = picture.height;
-  std::lock_guard<std::mutex> lock(s->render_mutex);
+  std::lock_guard<std::timed_mutex> lock(s->render_mutex);
   if (s->stopping || !s->window || picture.generation != s->video_generation) return;
   const bool size_changed = s->width != w || s->height != h;
   if (picture.IsSurface()) {
@@ -452,12 +490,17 @@ void RenderVideo(Session* s, VideoPicture picture) {
     s->Event(5, {{"width", w}, {"height", h}, {"display", s->display.load()},
                  {"surface_epoch", s->surface_epoch}});
   }
-  // Measure through display submission, using MiniRTC's calibrated capture clock.
+  // Throttle per-frame JNI statistics upcalls to ~20 Hz (immediate on first frame
+  // or resize) to avoid 144 Hz JNI overhead while keeping fps/latency readings smooth.
+  ++s->frame_id;
   const auto now = MiniRtcGetSystemTimeMicros(s->controller);
-  const double latency = android_controller::VideoLatencyMilliseconds(
-      picture.captured_us, picture.received_us, now);
-  if (scope.env) {
-    scope.env->CallVoidMethod(s->owner, s->frame_method, static_cast<jlong>(++s->frame_id), latency, static_cast<jint>(w), static_cast<jint>(h));
+  const bool emit_stats = size_changed || s->frame_id <= 2 ||
+                          (now - s->last_frame_report_us) >= 50000;
+  if (emit_stats && scope.env) {
+    s->last_frame_report_us = now;
+    const double latency = android_controller::VideoLatencyMilliseconds(
+        picture.captured_us, picture.received_us, now);
+    scope.env->CallVoidMethod(s->owner, s->frame_method, static_cast<jlong>(s->frame_id), latency, static_cast<jint>(w), static_cast<jint>(h));
     if (scope.env->ExceptionCheck()) scope.env->ExceptionClear();
   }
 }
@@ -580,6 +623,18 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nVerifyEd25519)(
                                    data.data(), data.size()) == 1;
   return ok ? JNI_TRUE : JNI_FALSE;
 }
+namespace {
+std::mutex g_sessions_mutex;
+std::unordered_set<Session*> g_live_sessions;
+void RegisterLiveSession(Session* s) {
+  std::lock_guard lock(g_sessions_mutex);
+  g_live_sessions.insert(s);
+}
+void UnregisterLiveSession(Session* s) {
+  std::lock_guard lock(g_sessions_mutex);
+  g_live_sessions.erase(s);
+}
+}  // namespace
 extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     JNIEnv* env, jclass, jobject owner, jstring host, jint port, jstring identity,
     jstring log_path, jstring certificates, jstring trust_key, jboolean controller_only) {
@@ -626,7 +681,11 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     // solely in Keystore-backed storage; do not persist its session logging.
     if (MiniRtcConfigureLogging(MiniRtcLogOff, nullptr, nullptr) != 0)
       throw std::runtime_error("Unable to configure MiniRTC logging");
-    if (controller_only) return reinterpret_cast<jlong>(s.release());
+    if (controller_only) {
+      auto* raw = s.release();
+      RegisterLiveSession(raw);
+      return reinterpret_cast<jlong>(raw);
+    }
     auto params = Parameters(s.get(), false);
     s->identity = mobile_controller::CreateIdPeer(params, s->proxy, s->proxy_remote_session,
                                                  s->cache_directory.c_str());
@@ -634,7 +693,9 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     const auto announcement_cache = std::filesystem::path(s->log_path).parent_path() / "announcement_catalog";
     MiniRtcSetAnnouncementCacheDirectory(s->identity, announcement_cache.c_str());
     if (!s->identity || MiniRtcInit(s->identity) != 0) return 0;
-    return reinterpret_cast<jlong>(s.release());
+    auto* raw = s.release();
+    RegisterLiveSession(raw);
+    return reinterpret_cast<jlong>(raw);
   } catch (const std::exception&) { return 0; }
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(diagnosticReport)(
@@ -748,10 +809,23 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointer)(
   auto* s = From(handle); if (!s || flag < 0 || flag > 8) return;
   RemoteAction action{}; action.type = mouse;
   action.m = {std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f), wheel, static_cast<MouseFlag>(flag)};
+  const bool is_move = (flag == MouseFlag::move);
+  if (is_move) action.pointer_sequence = ++s->pointer_sequence;
   s->game_pointer.x = action.m.x; s->game_pointer.y = action.m.y;
   s->NotePointerInput();
   s->TrackMouseButton(flag, Session::ButtonState::absolute_down);
-  s->Send(kMouseStream, action.to_json());
+  // Send non-relative cursor moves over unreliable kDataStream to avoid SCTP HoL stalling.
+  s->Send(is_move ? kDataStream : kMouseStream, action.to_json(), !is_move);
+}
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointerPrecise)(
+    JNIEnv*, jclass, jlong handle, jfloat x, jfloat y, jint flag, jint wheel_delta) {
+  auto* s = From(handle); if (!s || (flag != 7 && flag != 8) || wheel_delta == 0) return;
+  RemoteAction action{}; action.type = mouse;
+  action.m = {std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f), 0, static_cast<MouseFlag>(flag)};
+  action.m.wheel_delta = std::clamp(wheel_delta, -2400, 2400);
+  s->game_pointer.x = action.m.x; s->game_pointer.y = action.m.y;
+  s->NotePointerInput();
+  s->Send(kMouseStream, action.to_json(), true);
 }
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(gameLayout)(JNIEnv* env, jclass, jbyteArray request) {
   if (!request) return nullptr;
@@ -960,6 +1034,15 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nSurface)(
   if (auto* s = From(handle)) s->Surface(env, surface, static_cast<uint64_t>(surface_epoch));
 }
 
+extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nDetachSurfaceSync)(
+    JNIEnv*, jclass, jlong handle) {
+  auto* s = From(handle);
+  if (!s) return true;
+  std::lock_guard lock(g_sessions_mutex);
+  if (g_live_sessions.count(s) == 0) return true;
+  return s->DetachSurfaceTimed(std::chrono::milliseconds(80));
+}
+
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nRefreshWaitingVideo)(JNIEnv*, jclass, jlong handle) {
   auto* s = From(handle);
   if (!s || !s->controller || s->stopping) return false;
@@ -982,4 +1065,9 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nVerifySignaling)(JNIEnv*, jclass, 
     verify(session->controller);
 }
 
-extern "C" JNIEXPORT void JNICALL JNI_METHOD(nDestroy)(JNIEnv*, jclass, jlong handle) { delete From(handle); }
+extern "C" JNIEXPORT void JNICALL JNI_METHOD(nDestroy)(JNIEnv*, jclass, jlong handle) {
+  auto* s = From(handle);
+  if (!s) return;
+  UnregisterLiveSession(s);
+  delete s;
+}

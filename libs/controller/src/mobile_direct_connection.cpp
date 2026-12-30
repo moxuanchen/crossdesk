@@ -1,6 +1,8 @@
 #include "mobile_direct_connection.h"
 
+#include <condition_variable>
 #include <cstdio>
+#include <mutex>
 #include <thread>
 
 #include "lan_session_manager.h"
@@ -13,6 +15,8 @@ struct DirectConnection::Impl {
   MiniRtcPeerPtr* peer = nullptr;
   std::shared_ptr<lan::Session> session;
   std::atomic<bool> stopping{false};
+  std::mutex wake_mutex;
+  std::condition_variable wake_cv;
   std::thread worker;
 };
 
@@ -101,10 +105,16 @@ bool DirectConnection::Start(MiniRtcPeerPtr* peer, const std::string& endpoint,
     impl_->peer = peer;
     std::atomic_store(&impl_->session, session);
     impl_->worker = std::thread([this, manager = std::move(manager), session] {
+      std::unique_lock<std::mutex> lock(impl_->wake_mutex);
       while (!impl_->stopping && !session->closing) {
+        lock.unlock();
         manager->Tick();
-        std::this_thread::sleep_for(session->authorized ? std::chrono::milliseconds(50)
-                                                       : std::chrono::milliseconds(10));
+        const auto wait = session->authorized ? std::chrono::milliseconds(50)
+                                              : std::chrono::milliseconds(10);
+        lock.lock();
+        impl_->wake_cv.wait_for(lock, wait, [&] {
+          return impl_->stopping.load() || session->closing;
+        });
       }
       // Manager destruction drains pending preparation before Stop closes the peer.
     });
@@ -135,7 +145,11 @@ std::string DirectConnection::UnlockChannelBinding() const {
 }
 
 void DirectConnection::Stop() {
-  impl_->stopping = true;
+  {
+    std::lock_guard<std::mutex> lock(impl_->wake_mutex);
+    impl_->stopping = true;
+  }
+  impl_->wake_cv.notify_all();
   if (impl_->worker.joinable()) impl_->worker.join();
   if (impl_->peer) {
     MiniRtcCloseDirectSession(impl_->peer);

@@ -950,8 +950,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
                 .action(L10n.tr("删除分组"), FlDialog.ButtonTone.DESTRUCTIVE, () -> {
                     if (!server.equals(serverKey())) return;
-                    if (!history.deleteGroup(server, group)) toast(L10n.tr("保存失败，请重试"));
-                    renderRecentConnections();
+                    CREDENTIAL_IO.execute(() -> {
+                        boolean ok = history.deleteGroup(server, group);
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (!ok) toast(L10n.tr("保存失败，请重试"));
+                            renderRecentConnections();
+                        });
+                    });
                 }).show();
     }
     /** [custom] Compact single-column horizontal device card for phones (full address visibility, no thumbnail overlap). */
@@ -1134,7 +1140,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                     case "修改分组" -> editRecentDevice(server, item, true);
                     case "修改连接密码" -> editRecentPassword(server, item, false);
                     case "修改锁屏密码" -> editRecentPassword(server, item, true);
-                    case "删除记录" -> { history.delete(server, id); home(""); }
+                    case "删除记录" -> CREDENTIAL_IO.execute(() -> {
+                        history.delete(server, id);
+                        runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) home(""); });
+                    });
                 }
             });
             row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
@@ -1191,10 +1200,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         final Dialog[] holder = {null};
         Runnable submitPassword = () -> {
             if (!server.equals(serverKey())) { if (holder[0] != null) holder[0].dismiss(); return; }
-            String error = history.editPassword(server, id, lock, password.getText().toString(), false);
-            if (!error.isEmpty()) { showToast(error, FlToastHost.Tone.ERROR); return; }
-            if (holder[0] != null) holder[0].dismiss();
-            renderRecentConnections();
+            String value = password.getText().toString();
+            CREDENTIAL_IO.execute(() -> {
+                String error = history.editPassword(server, id, lock, value, false);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!error.isEmpty()) { showToast(error, FlToastHost.Tone.ERROR); return; }
+                    if (holder[0] != null) holder[0].dismiss();
+                    renderRecentConnections();
+                });
+            });
         };
         password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
         password.setOnEditorActionListener((v, actionId, event) -> {
@@ -1582,7 +1597,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             return;
         }
         home(reason);
-        appUpdates.checkNow();
     }
     private SharedPreferences defaultsForDevice(String id) {
         SharedPreferences profile = history.deviceProfile(serverKey(), id);
@@ -2088,7 +2102,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void showPairingInfo(){
         NativeSession.pairingInfo(this,localIdentity,info->{
-            if(isFinishing()||isDestroyed()||!page.equals("settings"))return;
+            if(isFinishing()||isDestroyed()||(!page.equals("settings-privacy")&&!page.equals("settings")))return;
             if(info==null){showToast(L10n.tr("安全存储不可用，请解锁设备后重试"), FlToastHost.Tone.WARNING);return;}
             TextView fingerprint=text(info.optString("fingerprint").replaceAll("(.{4})(?!$)","$1 "),14,false);
             fingerprint.setTypeface(android.graphics.Typeface.MONOSPACE);fingerprint.setTextIsSelectable(true);
@@ -2550,11 +2564,19 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     void copyDiagnostics(boolean failure) {
         String directory = new java.io.File(getNoBackupFilesDir(), "diagnostics").getAbsolutePath();
-        String report = NativeSession.diagnosticReport(directory, host, port, failure);
-        if (report.isEmpty()) { toast(L10n.tr("复制失败，请重试")); return; }
-        getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",
-                "CrossDesk " + applicationVersion() + " (Android)\n" + report));
-        toast(L10n.tr("已复制到剪贴板"));
+        String version = applicationVersion();
+        String targetHost = host;
+        int targetPort = port;
+        CREDENTIAL_IO.execute(() -> {
+            String report = NativeSession.diagnosticReport(directory, targetHost, targetPort, failure);
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (report.isEmpty()) { toast(L10n.tr("复制失败，请重试")); return; }
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("CrossDesk",
+                        "CrossDesk " + version + " (Android)\n" + report));
+                toast(L10n.tr("已复制到剪贴板"));
+            });
+        });
     }
 
     @Override public void signalingEnded(String reason){

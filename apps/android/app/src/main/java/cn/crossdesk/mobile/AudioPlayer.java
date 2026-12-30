@@ -57,12 +57,13 @@ final class AudioPlayer implements AutoCloseable {
                 .setAudioFormat(new AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                 .setBufferSizeInBytes(Math.max(minimum, START_FRAMES * BYTES_PER_FRAME))
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .setTransferMode(AudioTrack.MODE_STREAM).build();
     }
 
     private synchronized byte[] take(long current, boolean playing) throws InterruptedException {
-        // After a quiet gap, stop() drains even a short clip below the track's start threshold.
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(60);
+        // Tolerate brief Wi-Fi jitter (260 ms) before stopping to avoid audible clicks/refills.
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(260);
         while (!closed && current == generation && queue.isEmpty()) {
             if (playing) {
                 long remaining = deadline - System.nanoTime();
@@ -108,15 +109,14 @@ final class AudioPlayer implements AutoCloseable {
                     playing = true;
                 }
                 int offset = 0;
-                while (offset < data.length && current == generation) {
+                while (offset < data.length && current == generation && !closed) {
                     int written = track.write(data, offset, data.length - offset, AudioTrack.WRITE_NON_BLOCKING);
                     if (written < 0) break;
                     if (written == 0) {
-                        synchronized (this) {
-                            if (current == generation) wait(5);
-                        }
+                        Thread.sleep(4);
+                    } else {
+                        offset += written;
                     }
-                    offset += written;
                 }
             }
         } catch (InterruptedException ignored) {
@@ -128,8 +128,16 @@ final class AudioPlayer implements AutoCloseable {
         }
     }
 
-    @Override public synchronized void close() {
-        closed = true;
-        invalidate();
+    @Override public void close() {
+        synchronized (this) {
+            closed = true;
+            invalidate();
+        }
+        thread.interrupt();
+        if (Thread.currentThread() != thread) {
+            try { thread.join(250); } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 }

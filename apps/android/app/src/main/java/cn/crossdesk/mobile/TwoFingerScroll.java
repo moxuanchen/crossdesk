@@ -60,6 +60,22 @@ final class TwoFingerScroll {
     /** 取走已攒够的纵向整格；未锁定纵向时返回 0。 */
     int takeVertical() { return take(Axis.VERTICAL); }
 
+    /**
+     * [custom] Continuous precise scroll delta in 1/120-notch units for hosts
+     * advertising supports_precise_wheel. Returns 0 when axis is not locked.
+     */
+    int takePreciseHorizontal() { return takePrecise(Axis.HORIZONTAL); }
+
+    int takePreciseVertical() { return takePrecise(Axis.VERTICAL); }
+
+    private int takePrecise(Axis requested) {
+        if (axis != requested) return 0;
+        int delta = Math.round(activeDistance * 120f / notch);
+        if (delta == 0) return 0;
+        activeDistance -= delta * (notch / 120f);
+        return Math.max(-2400, Math.min(2400, delta));
+    }
+
     private int take(Axis requested) {
         if (axis != requested) return 0;
         int steps = (int) (activeDistance / notch);

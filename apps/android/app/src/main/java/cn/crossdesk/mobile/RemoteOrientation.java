@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.database.ContentObserver;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.OrientationEventListener;
 
@@ -22,17 +25,56 @@ final class RemoteOrientation {
     private int alignedSamples = 0;
     private OrientationEventListener sensorListener;
     private Activity boundActivity;
+    private volatile boolean cachedAutoRotate;
+    private Context observedContext;
+    private ContentObserver rotateObserver;
 
     static boolean isLandscape(Activity activity) {
         return activity.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
     }
 
-    private static boolean systemAutoRotateEnabled(Context context) {
+    private static boolean querySystemAutoRotate(Context context) {
         try {
             return Settings.System.getInt(context.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 1;
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    private void ensureObserver(Context context) {
+        Context app = context.getApplicationContext();
+        if (observedContext == app && rotateObserver != null) return;
+        stopObserver();
+        observedContext = app;
+        cachedAutoRotate = querySystemAutoRotate(app);
+        rotateObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+            @Override public void onChange(boolean selfChange) {
+                Context ctx = observedContext;
+                if (ctx != null) cachedAutoRotate = querySystemAutoRotate(ctx);
+            }
+        };
+        try {
+            app.getContentResolver().registerContentObserver(
+                    Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION),
+                    false, rotateObserver);
+        } catch (Exception ignored) {
+            rotateObserver = null;
+            observedContext = null;
+        }
+    }
+
+    private void stopObserver() {
+        if (observedContext != null && rotateObserver != null) {
+            try { observedContext.getContentResolver().unregisterContentObserver(rotateObserver); }
+            catch (Exception ignored) { }
+        }
+        rotateObserver = null;
+        observedContext = null;
+    }
+
+    private boolean systemAutoRotateEnabled(Context context) {
+        ensureObserver(context);
+        return cachedAutoRotate;
     }
 
     private static void setOrientation(Activity activity, int orientation) {
@@ -45,7 +87,8 @@ final class RemoteOrientation {
         if (activity == null) return;
         boolean currentlyLandscape = isLandscape(activity);
         if (currentlyLandscape) {
-            if (systemAutoRotateEnabled(activity)) {
+            if (querySystemAutoRotate(activity)) {
+                ensureObserver(activity);
                 manualTarget = TARGET_PORTRAIT;
                 alignedSamples = 0;
                 setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
@@ -55,6 +98,7 @@ final class RemoteOrientation {
                 reset(activity);
             }
         } else {
+            ensureObserver(activity);
             manualTarget = TARGET_LANDSCAPE;
             alignedSamples = 0;
             setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
@@ -72,7 +116,8 @@ final class RemoteOrientation {
             setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             startSensorWatch(activity);
         } else if (manualTarget == TARGET_PORTRAIT) {
-            if (systemAutoRotateEnabled(activity)) {
+            if (querySystemAutoRotate(activity)) {
+                ensureObserver(activity);
                 setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
                 startSensorWatch(activity);
             } else {
@@ -88,6 +133,7 @@ final class RemoteOrientation {
         manualTarget = TARGET_NONE;
         alignedSamples = 0;
         stopSensorWatch();
+        stopObserver();
         if (activity != null) {
             setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
         }

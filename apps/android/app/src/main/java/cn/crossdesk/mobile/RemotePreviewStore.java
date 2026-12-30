@@ -38,6 +38,9 @@ final class RemotePreviewStore {
     private final Set<String> files=new HashSet<>();
     private final Map<String,Long> versions=new HashMap<>();
     private final Set<Runnable> listeners=new CopyOnWriteArraySet<>();
+    private final android.util.LruCache<String, Bitmap> cache = new android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap value) { return value.getAllocationByteCount(); }
+    };
     private long generation;
     volatile boolean cleaning;
     volatile String cleanupError="";
@@ -100,6 +103,11 @@ final class RemotePreviewStore {
         synchronized(this){
             String key=RecentConnections.storageKey(server,id);
             if(!enabled()||cleaning||!files.contains(key)){main.post(()->receive.accept(null));return;}
+            Bitmap cached = cache.get(key);
+            if (cached != null && !cached.isRecycled()) {
+                main.post(() -> receive.accept(cached));
+                return;
+            }
             read=new Capture(key,generation,versions.getOrDefault(key,0L));
         }
         io.execute(()->{
@@ -109,18 +117,26 @@ final class RemotePreviewStore {
                 if(file.isFile()&&file.length()<=2*1024*1024){
                     BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;
                     BitmapFactory.decodeFile(file.getAbsolutePath(),bounds);
-                    if(bounds.outWidth==WIDTH&&bounds.outHeight==HEIGHT)bitmap=BitmapFactory.decodeFile(file.getAbsolutePath());
+                    if(bounds.outWidth==WIDTH&&bounds.outHeight==HEIGHT){
+                        BitmapFactory.Options opts=new BitmapFactory.Options();
+                        opts.inPreferredConfig=Bitmap.Config.RGB_565;
+                        bitmap=BitmapFactory.decodeFile(file.getAbsolutePath(),opts);
+                    }
                 }
             }
             Bitmap image=bitmap;
             main.post(()->{
-                boolean valid;synchronized(this){valid=current(read)&&files.contains(read.key);}
+                boolean valid;
+                synchronized(this){
+                    valid=current(read)&&files.contains(read.key);
+                    if(valid && image != null && !image.isRecycled()) cache.put(read.key, image);
+                }
                 if(valid)receive.accept(image);else if(image!=null)image.recycle();
             });
         });
     }
     synchronized void remove(String server,String id){
-        String key=RecentConnections.storageKey(server,id);versions.put(key,versions.getOrDefault(key,0L)+1);files.remove(key);
+        String key=RecentConnections.storageKey(server,id);versions.put(key,versions.getOrDefault(key,0L)+1);files.remove(key);cache.remove(key);
         io.execute(()->{
             new AtomicFile(new File(directory,key+".jpg")).delete();
             synchronized(this){
@@ -131,7 +147,7 @@ final class RemotePreviewStore {
         });changed();
     }
     synchronized void clear(){
-        final long epoch=++generation;files.clear();cleaning=true;cleanupError="";changed();
+        final long epoch=++generation;files.clear();cache.evictAll();cleaning=true;cleanupError="";changed();
         io.execute(()->{
             boolean success=index.edit().clear().commit();
             try{deleteTree(directory);}catch(IOException error){success=false;}
