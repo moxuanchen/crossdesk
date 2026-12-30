@@ -97,7 +97,7 @@ final class FlDialog {
             scrim.setOnClickListener(v -> dismissAnimated(dialog, scrim, null, dismissing, true));
         }
 
-        int cornerPx = ui.dp(30);
+        int cornerPx = ui.dp(34);
         FrameLayout shadowWrap = new FrameLayout(ui.context);
         shadowWrap.setClipChildren(false);
         shadowWrap.setClipToPadding(false);
@@ -105,43 +105,42 @@ final class FlDialog {
                 cornerPx, SuperellipseDrawable.Shadow.Level.E2, ui.dark, ui.density));
 
         LinearLayout card = ui.column();
-        card.setBackground(ui.glassSurface(ui.floating, 30, 0, false));
+        card.setBackground(ui.glassSurface(ui.floating, 34, 0, false));
         SuperellipseDrawable.clipView(card, cornerPx);
         card.setClickable(true);
+        attachDialogElastic(card, shadowWrap);
 
         boolean hasCustom = customView != null;
         ScrollView bodyScroll = new ScrollView(ui.context);
         bodyScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout body = ui.column();
-        int hPad = ui.dp(hasCustom ? 20 : 24);
-        body.setPadding(hPad, ui.dp(20), hPad, ui.dp(actions.isEmpty() ? 20 : 16));
+        int hPad = ui.dp(hasCustom ? 20 : 30);
+        body.setPadding(hPad, ui.dp(22), hPad, ui.dp(actions.isEmpty() ? 22 : 20));
 
         if (title != null && !title.isEmpty()) {
             TextView titleView = ui.text(title, 17, true);
-            titleView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             titleView.setLineSpacing(ui.dp(3), 1f);
             body.addView(titleView);
         }
         if (message != null && !message.isEmpty()) {
-            TextView msgView = ui.text(message, 14, false);
+            TextView msgView = ui.text(message, 15, false);
             msgView.setTextColor(ui.dark ? ui.secondary : Color.argb(217, Color.red(ui.secondary), Color.green(ui.secondary), Color.blue(ui.secondary)));
             msgView.setLineSpacing(ui.dp(4), 1f);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = title != null && !title.isEmpty() ? ui.dp(8) : 0;
+            lp.topMargin = title != null && !title.isEmpty() ? ui.dp(7) : 0;
             body.addView(msgView, lp);
         }
         if (customView != null) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = (title != null || message != null) ? ui.dp(14) : 0;
+            lp.topMargin = (title != null || message != null) ? ui.dp(16) : 0;
             body.addView(customView, lp);
         }
         bodyScroll.addView(body, new FrameLayout.LayoutParams(-1, -2));
         card.addView(bodyScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         if (!actions.isEmpty()) {
-            boolean sideBySide = actions.size() == 2
-                    && actions.get(0).label.length() <= 8
-                    && actions.get(1).label.length() <= 8;
+            int dialogW = dialogWidth(ui.context.getResources().getDisplayMetrics().widthPixels);
+            boolean sideBySide = actions.size() == 2 && buttonsFitSideBySide(actions.get(0).label, actions.get(1).label, dialogW);
             LinearLayout footer = new LinearLayout(ui.context);
             footer.setOrientation(sideBySide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
             footer.setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(16));
@@ -150,8 +149,8 @@ final class FlDialog {
                 ActionSpec spec = actions.get(i);
                 TextView btn = buildActionButton(spec, dialog, scrim, dismissing);
                 LinearLayout.LayoutParams lp = sideBySide
-                        ? new LinearLayout.LayoutParams(0, ui.dp(44), 1f)
-                        : new LinearLayout.LayoutParams(-1, ui.dp(44));
+                        ? new LinearLayout.LayoutParams(0, ui.dp(48), 1f)
+                        : new LinearLayout.LayoutParams(-1, ui.dp(48));
                 if (i > 0) {
                     if (sideBySide) lp.leftMargin = gap;
                     else lp.topMargin = gap;
@@ -200,9 +199,6 @@ final class FlDialog {
             if (initialFocus != null) softInput |= WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE;
             window.setSoftInputMode(softInput);
             if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            if (FlLiquidGlass.applyWindowBlur(window, ui) && card.getBackground() instanceof FlLiquidGlass.GlassDrawable gd) {
-                gd.setHasWindowBlur(true);
-            }
         }
 
         boolean animate = ValueAnimator.areAnimatorsEnabled();
@@ -245,6 +241,32 @@ final class FlDialog {
         return Math.max(1, Math.min(max, availableWidth - margin));
     }
 
+    private boolean buttonsFitSideBySide(String first, String second, int dialogWidthPx) {
+        android.graphics.Paint p = new android.graphics.Paint();
+        p.setTextSize(17f * ui.context.getResources().getDisplayMetrics().scaledDensity);
+        p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        float slotWidth = (dialogWidthPx - ui.dp(40)) * 0.5f - ui.dp(24);
+        return p.measureText(first) <= slotWidth && p.measureText(second) <= slotWidth;
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void attachDialogElastic(View card, View target) {
+        card.setOnTouchListener((v, event) -> {
+            if (!ValueAnimator.areAnimatorsEnabled()) return false;
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                float w = Math.max(1f, target.getWidth());
+                float scale = (w + ui.dp(4)) / w;
+                target.animate().cancel();
+                target.animate().scaleX(scale).scaleY(scale).setDuration(140).setInterpolator(ENTER_SPRING).start();
+            } else if (action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL) {
+                target.animate().cancel();
+                target.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(ENTER_SPRING).start();
+            }
+            return false;
+        });
+    }
+
     private TextView buildActionButton(ActionSpec spec, Dialog dialog, View scrim, boolean[] dismissing) {
         int bg;
         int fg;
@@ -252,18 +274,18 @@ final class FlDialog {
             bg = ui.primaryFill;
             fg = Color.WHITE;
         } else if (spec.tone == ButtonTone.DESTRUCTIVE) {
-            bg = ui.destructive;
-            fg = Color.WHITE;
+            bg = ui.dark ? ui.inset : ui.block;
+            fg = ui.destructive;
         } else {
             bg = ui.dark ? ui.inset : ui.block;
             fg = ui.ink;
         }
-        TextView btn = ui.text(spec.label, 15, true);
+        TextView btn = ui.text(spec.label, 17, spec.tone == ButtonTone.PRIMARY);
         btn.setTextColor(fg);
         btn.setGravity(Gravity.CENTER);
         btn.setClickable(true);
         btn.setFocusable(true);
-        btn.setBackground(FlPressEffect.inkDrawable(bg, ui.dp(22), spec.tone != ButtonTone.NEUTRAL, ui.dark));
+        btn.setBackground(FlPressEffect.inkDrawable(bg, ui.dp(24), spec.tone == ButtonTone.PRIMARY, ui.dark));
         FlPressEffect.attachTint(btn, ui.dark);
         btn.setOnClickListener(v -> {
             if (spec.autoDismiss) {

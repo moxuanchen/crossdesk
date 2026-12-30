@@ -30,9 +30,26 @@ final class PointerSensitivityControl extends LinearLayout {
         slider = new SeekBar(ui.context);
         slider.setMax((PointerSensitivity.MAXIMUM - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
         slider.setKeyProgressIncrement(1);
-        slider.setProgressTintList(ColorStateList.valueOf(ui.blue));
-        slider.setThumbTintList(ColorStateList.valueOf(ui.blue));
-        slider.setProgressBackgroundTintList(ColorStateList.valueOf(ui.dividerStrong));
+        slider.setSplitTrack(false);
+        android.graphics.drawable.Drawable track = ui.background(ui.inset, 4);
+        android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(
+                ui.background(ui.blue, 4), android.view.Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable progressLayers = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{track, fill});
+        progressLayers.setId(0, android.R.id.background);
+        progressLayers.setId(1, android.R.id.progress);
+        progressLayers.setLayerHeight(0, ui.dp(6));
+        progressLayers.setLayerHeight(1, ui.dp(6));
+        progressLayers.setLayerGravity(0, android.view.Gravity.CENTER_VERTICAL);
+        progressLayers.setLayerGravity(1, android.view.Gravity.CENTER_VERTICAL);
+        slider.setProgressDrawable(progressLayers);
+        android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
+        thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumb.setSize(ui.dp(22), ui.dp(22));
+        thumb.setColor(android.graphics.Color.WHITE);
+        thumb.setStroke(Math.max(1, ui.dp(1)), ui.dark ? 0x33000000 : 0x22000000);
+        slider.setThumb(thumb);
+        slider.setPadding(ui.dp(12), 0, ui.dp(12), 0);
         slider.setContentDescription(L10n.tr("指针灵敏度"));
         slider.setProgress((PointerSensitivity.read(preferences) - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
         addView(slider, ui.size(-1, 48));

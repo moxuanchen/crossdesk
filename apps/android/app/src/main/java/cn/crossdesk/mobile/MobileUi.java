@@ -23,8 +23,12 @@ import android.widget.TextView;
 final class MobileUi {
     static final int DANGER_FILL = 0xFFFF383C;
     static final String LIQUID_GLASS_PREF = "liquidGlass";
-    // FlClash AppCorner tokens: xl=22dp grouped runs, SegmentedControl 38dp pill w/ 3dp inset.
-    static final int SETTINGS_CARD_RADIUS = 22, SEGMENT_HEIGHT = 38, SEGMENT_INSET = 3;
+    // [custom] FlClash AppCorner/iOS-27 tokens: xl=26dp grouped runs, SegmentedControl 44dp pill w/ 4dp inset.
+    static final int SETTINGS_CARD_RADIUS = 26, SEGMENT_HEIGHT = 44, SEGMENT_INSET = 4;
+    private static Typeface MEDIUM_TYPEFACE;
+    private static Typeface SEMIBOLD_TYPEFACE;
+
+    enum GlyphTone { CONNECTION, DATA, SETTINGS, ACCENT, SYSTEM }
 
     final Context context;
     final boolean dark;
@@ -153,12 +157,29 @@ final class MobileUi {
     Drawable fieldBackground() {
         StateListDrawable states = new StateListDrawable();
         SuperellipseDrawable focused = new SuperellipseDrawable(dark ? inset : card, dp(14));
-        focused.setStroke(dp(1.5f), blue);
+        focused.setStroke(dp(2), blue);
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         SuperellipseDrawable normal = new SuperellipseDrawable(input, dp(14));
-        normal.setStroke(Math.max(1, dp(0.75f)), dark ? 0x24FFFFFF : 0x16000000);
         states.addState(new int[]{}, normal);
         return states;
+    }
+
+    /** [custom] FlClash semantic colored GlyphBadge matching desktop ui_theme.slint palettes. */
+    FrameLayout glyphBadge(String glyph, GlyphTone tone, int badgeDp, int iconDp) {
+        int plate;
+        int glyphColor;
+        switch (tone) {
+            case CONNECTION -> { plate = dark ? 0xFF1E334D : 0xFFDCEEFF; glyphColor = dark ? 0xFF5CA9FF : 0xFF007AFF; }
+            case DATA ->       { plate = dark ? 0xFF1A3827 : 0xFFDBF4E3; glyphColor = dark ? 0xFF63D18D : 0xFF1D8348; }
+            case SETTINGS ->   { plate = dark ? 0xFF2F264C : 0xFFEBE5FF; glyphColor = dark ? 0xFFA796FF : 0xFF5B4BDB; }
+            case ACCENT ->     { plate = dark ? 0xFF452E16 : 0xFFFFEDD9; glyphColor = dark ? 0xFFFFB057 : 0xFFC46B00; }
+            default ->         { plate = dark ? 0xFF2D313A : 0xFFE6E8EE; glyphColor = dark ? 0xFFB4BCCB : 0xFF4C5566; }
+        }
+        FrameLayout box = new FrameLayout(context);
+        box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        box.setBackground(background(plate, Math.max(8, Math.round(badgeDp * 0.30f))));
+        box.addView(icon(glyph, glyphColor), new FrameLayout.LayoutParams(dp(iconDp), dp(iconDp), Gravity.CENTER));
+        return box;
     }
 
     /** Borderless FlClash card surface using superellipse corners and outline clipping. */
@@ -206,13 +227,30 @@ final class MobileUi {
         return v;
     }
 
+    private static Typeface weightedTypeface(int weight) {
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            if (weight >= 600) {
+                if (SEMIBOLD_TYPEFACE == null) SEMIBOLD_TYPEFACE = Typeface.create(Typeface.DEFAULT, 600, false);
+                return SEMIBOLD_TYPEFACE;
+            }
+            if (MEDIUM_TYPEFACE == null) MEDIUM_TYPEFACE = Typeface.create(Typeface.DEFAULT, 500, false);
+            return MEDIUM_TYPEFACE;
+        }
+        if (weight >= 600) {
+            if (SEMIBOLD_TYPEFACE == null) SEMIBOLD_TYPEFACE = Typeface.create("sans-serif-medium", Typeface.BOLD);
+            return SEMIBOLD_TYPEFACE;
+        }
+        if (MEDIUM_TYPEFACE == null) MEDIUM_TYPEFACE = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        return MEDIUM_TYPEFACE;
+    }
+
     TextView text(String title, int sizeSp, boolean bold) {
         TextView v = new TextView(context);
         v.setText(title);
         v.setTextSize(sizeSp);
         v.setTextColor(ink);
         v.setIncludeFontPadding(false);
-        if (bold) v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        if (bold) v.setTypeface(weightedTypeface(600));
         return v;
     }
 

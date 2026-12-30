@@ -82,7 +82,7 @@ final class RemoteKeyboard extends LinearLayout {
         render();
     }
     private boolean dark(){return ui.dark;}
-    private int foreground(){return dark()?Color.WHITE:0xFF202124;}
+    private int foreground(){return ui.ink;}
     private TextView button(String label,Runnable action){
         TextView view=ui.action(label,foreground(),action);view.setTypeface(android.graphics.Typeface.DEFAULT);
         view.setTextSize(13);view.setMinHeight(0);view.setPadding(ui.dp(8),0,ui.dp(8),0);
@@ -158,7 +158,7 @@ final class RemoteKeyboard extends LinearLayout {
     }
     private boolean prepareShortcut(){
         if(computer)return true;
-        if(editor.hasPendingComposition()){Toast.makeText(getContext(),L10n.tr("请先选词或取消组词"),Toast.LENGTH_SHORT).show();return false;}
+        if(editor.hasPendingComposition()){FlToastHost.notify(getContext(),L10n.tr("请先选词或取消组词"),FlToastHost.Tone.INFO);return false;}
         return editor.prepareShortcut();
     }
     private void showShortcuts(){
@@ -236,15 +236,15 @@ final class RemoteKeyboard extends LinearLayout {
         else if(manager!=null)manager.hideSoftInputFromWindow(editor.getWindowToken(),0);
     }
     private void render(){
-        setBackgroundColor(dark()?0xFF202124:0xFFE8EAED);
+        setBackgroundColor(ui.page);
         switchButton.setText(computer?L10n.tr("系统键盘"):L10n.tr("电脑键盘"));switchButton.setTextColor(foreground());
         lettersButton.setVisibility(computer&&!shortcuts?VISIBLE:GONE);functionsButton.setVisibility(computer&&!shortcuts?VISIBLE:GONE);
         quickScroll.setVisibility(computer?GONE:VISIBLE);panelTitle.setVisibility(computer&&shortcuts?VISIBLE:GONE);panelTitle.setTextColor(foreground());
         quickKeys.removeAllViews();for(RemoteShortcuts.Item item:shortcutPanel.store.pinned(hostPlatform)){TextView key=button(item.title(),()->sendShortcut(item));key.setContentDescription(item.title()+", "+item.chord());quickKeys.addView(key,new LayoutParams(-2,ui.dp(44)));}
         for(TextView view:new TextView[]{lettersButton,functionsButton}){
             boolean selected=(view==functionsButton)==functions;view.setSelected(selected);
-            view.setTextColor(selected?(dark()?0xFFA8C7FA:0xFF185ABC):foreground());
-            view.setBackground(ui.background(selected?(dark()?0xFF394457:0xFFD2E3FC):Color.TRANSPARENT,6));
+            view.setTextColor(selected?Color.WHITE:ui.secondary);
+            view.setBackground(ui.background(selected?ui.primaryFill:Color.TRANSPARENT,10));
         }
         keys.setVisibility(computer?VISIBLE:GONE);layoutWidth=layoutHeight=0;renderKeysIfNeeded(getMeasuredWidth());
     }
@@ -277,11 +277,11 @@ final class RemoteKeyboard extends LinearLayout {
             keyViews.put(value,key);updateKeyFace(value,key);
             key.setTextSize(value.length()>1?12:18);key.setSingleLine(true);
             boolean special=value.length()>1||value.equals("⇧")||value.equals("⌫");
-            int color=special?(dark()?0xFF30343B:0xFFD0D5DC):(dark()?0xFF3C4043:Color.WHITE);
+            int color=special?(dark()?ui.block:ui.inset):ui.card;
             StateListDrawable background=new StateListDrawable();
-            background.addState(new int[]{android.R.attr.state_pressed},ui.background(dark()?0xFF68717D:0xFFBDC9D8,7));
-            if(modifier(value)!=0)background.addState(new int[]{android.R.attr.state_selected},ui.background(dark()?0xFF596D8C:0xFFA8C7FA,7));
-            background.addState(new int[]{},ui.background(color,7));
+            background.addState(new int[]{android.R.attr.state_pressed},ui.background(dark()?ui.inset:0xFFD5D7DD,8));
+            if(modifier(value)!=0)background.addState(new int[]{android.R.attr.state_selected},ui.background(ui.primaryFill,8));
+            background.addState(new int[]{},ui.background(color,8));
             key.setBackground(background);
             if(value.equals("⇧"))key.setContentDescription("Shift");else if(value.equals("⌫"))key.setContentDescription(L10n.tr("退格"));
             if(value.equals("⌫")||value.equals("Del"))repeatable(key,keyCode(value));
@@ -300,7 +300,9 @@ final class RemoteKeyboard extends LinearLayout {
         else if(value.equals("Win"))shown=hostPlatform.equals("windows")?"Win+":RemoteShortcuts.modifierName(91,hostPlatform);
         else if(value.equals("Alt"))shown=RemoteShortcuts.modifierName(18,hostPlatform);
         key.setText(L10n.tr(shown));
-        key.setSelected(modifiers.contains(modifier(value)));
+        boolean selected = modifiers.contains(modifier(value));
+        key.setSelected(selected);
+        if (modifier(value) != 0) key.setTextColor(selected ? Color.WHITE : foreground());
     }
     private void clearKeyModifiers(){
         if(modifiers.isEmpty())return;

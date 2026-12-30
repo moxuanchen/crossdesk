@@ -10,7 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 final class SettingsUi {
-    private static final int TEXT_INSET = 58;
+    private static final int TEXT_INSET = 56;
     private final MobileUi ui;
 
     SettingsUi(MobileUi ui) {
@@ -19,9 +19,9 @@ final class SettingsUi {
 
     View heading(boolean compact) {
         LinearLayout row = ui.row();
-        row.setPaddingRelative(ui.dp(compact ? 24 : 8), ui.dp(compact ? 0 : 10),
+        row.setPaddingRelative(ui.dp(compact ? 24 : 8), ui.dp(compact ? 0 : 12),
                 ui.dp(compact ? 24 : 8), ui.dp(compact ? 0 : 12));
-        row.setMinimumHeight(ui.dp(compact ? 52 : 86));
+        row.setMinimumHeight(ui.dp(compact ? 52 : 76));
         TextView title = ui.text(L10n.tr("设置"), compact ? 18 : 34, true);
         if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
         if (compact) {
@@ -29,16 +29,6 @@ final class SettingsUi {
             title.setEllipsize(TextUtils.TruncateAt.END);
         }
         row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        int tileSize = compact ? 30 : 58;
-        int iconSize = compact ? 17 : 30;
-        FrameLayout tile = new FrameLayout(ui.context);
-        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        tile.setBackground(ui.background(ui.dark ? 0xFF22344D : 0xFFDCE9FC, compact ? 10 : 19));
-        tile.addView(ui.icon("settings", ui.blue),
-                new FrameLayout.LayoutParams(ui.dp(iconSize), ui.dp(iconSize), Gravity.CENTER));
-        LinearLayout.LayoutParams tileParams = ui.size(tileSize, tileSize);
-        tileParams.setMarginStart(ui.dp(12));
-        row.addView(tile, tileParams);
         return row;
     }
 
@@ -67,18 +57,15 @@ final class SettingsUi {
         ui.dividerInset(parent, TEXT_INSET);
     }
 
-    private LinearLayout item(String glyph, String title, String detail) {
+    private LinearLayout item(String glyph, MobileUi.GlyphTone tone, String title, String detail) {
         LinearLayout row = ui.row();
-        row.setMinimumHeight(ui.dp(56));
-        row.setPaddingRelative(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9));
+        boolean twoLine = !detail.isEmpty();
+        row.setMinimumHeight(ui.dp(twoLine ? 62 : 53));
+        row.setPaddingRelative(ui.dp(16), ui.dp(twoLine ? 10 : 8), ui.dp(16), ui.dp(twoLine ? 10 : 8));
         FlPressEffect.attachInk(row, Color.TRANSPARENT, 0, false, ui.dark);
 
-        FrameLayout tile = new FrameLayout(ui.context);
-        tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        tile.setBackground(ui.background(ui.block, 11));
-        tile.addView(ui.icon(glyph, ui.secondary),
-                new FrameLayout.LayoutParams(ui.dp(19), ui.dp(19), Gravity.CENTER));
-        LinearLayout.LayoutParams tileParams = ui.size(32, 32);
+        FrameLayout tile = ui.glyphBadge(glyph, tone, 28, 17);
+        LinearLayout.LayoutParams tileParams = ui.size(28, 28);
         tileParams.setMarginEnd(ui.dp(12));
         row.addView(tile, tileParams);
 
@@ -87,7 +74,7 @@ final class SettingsUi {
         TextView summary = ui.text(detail, 13, false);
         summary.setTextColor(ui.secondary);
         summary.setPadding(0, ui.dp(3), 0, 0);
-        summary.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
+        summary.setVisibility(twoLine ? View.VISIBLE : View.GONE);
         labels.addView(summary);
         LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(0, -2, 1);
         labelParams.setMarginEnd(ui.dp(10));
@@ -96,7 +83,11 @@ final class SettingsUi {
     }
 
     Link link(LinearLayout parent, String glyph, String title, String detail, Runnable action) {
-        LinearLayout row = item(glyph, title, detail);
+        return link(parent, glyph, MobileUi.GlyphTone.SYSTEM, title, detail, action);
+    }
+
+    Link link(LinearLayout parent, String glyph, MobileUi.GlyphTone tone, String title, String detail, Runnable action) {
+        LinearLayout row = item(glyph, tone, title, detail);
         LinearLayout labels = (LinearLayout) row.getChildAt(1);
         labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         View arrow = ui.icon("chevron", ui.mutedIcon);
@@ -108,7 +99,11 @@ final class SettingsUi {
     }
 
     FlSwitch toggle(LinearLayout parent, String glyph, String title) {
-        LinearLayout row = item(glyph, title, "");
+        return toggle(parent, glyph, MobileUi.GlyphTone.SYSTEM, title);
+    }
+
+    FlSwitch toggle(LinearLayout parent, String glyph, MobileUi.GlyphTone tone, String title) {
+        LinearLayout row = item(glyph, tone, title, "");
         row.getChildAt(1).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         FlSwitch toggle = new FlSwitch(ui);
         toggle.setContentDescription(title);

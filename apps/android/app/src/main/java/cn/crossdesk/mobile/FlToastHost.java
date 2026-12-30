@@ -45,6 +45,14 @@ final class FlToastHost extends FrameLayout {
         invalidateBackdrop();
     }
 
+    static void notify(android.content.Context context, String message, Tone tone) {
+        if (context instanceof MainActivity activity) {
+            activity.showToast(message, tone);
+        } else if (message != null && !message.isEmpty()) {
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     void invalidateBackdrop() {
         if (ui.liquidGlass && currentCard != null && currentCard.isAttachedToWindow()) {
             currentCard.invalidate();

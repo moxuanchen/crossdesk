@@ -49,7 +49,7 @@ final class FlSnapSheet {
         }
 
         boolean wide = baseUi.context.getResources().getConfiguration().screenWidthDp >= 600;
-        int cornerDp = wide ? 28 : 34;
+        int cornerDp = wide ? 28 : 38;
         int cornerPx = baseUi.dp(cornerDp);
         final boolean[] dismissing = {false};
 
@@ -84,6 +84,9 @@ final class FlSnapSheet {
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.addView(content, new FrameLayout.LayoutParams(-1, -2));
         sheet.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        if (cancelable && !wide) {
+            attachScrollTopDismiss(scroll, shadowWrap, root, dialog, dismissing, baseUi.density);
+        }
         shadowWrap.addView(sheet, new FrameLayout.LayoutParams(-1, -2));
 
         int margin = baseUi.dp(wide ? 24 : 8);
@@ -122,9 +125,6 @@ final class FlSnapSheet {
             if (initialFocus != null) softInput |= WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE;
             window.setSoftInputMode(softInput);
             if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            if (FlLiquidGlass.applyWindowBlur(window, baseUi) && sheet.getBackground() instanceof FlLiquidGlass.GlassDrawable gd) {
-                gd.setHasWindowBlur(true);
-            }
         }
 
         boolean animate = ValueAnimator.areAnimatorsEnabled();
@@ -169,9 +169,74 @@ final class FlSnapSheet {
         return dialog;
     }
 
+    private static float rubberBand(float offset, float density) {
+        if (offset >= 0f) return offset;
+        float abs = -offset;
+        float limit = 100f * density;
+        return -((1f - 1f / (0.55f * abs / limit + 1f)) * limit);
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private static void attachScrollTopDismiss(ScrollView scroll, View target, View scrim, Dialog dialog, boolean[] dismissing, float density) {
+        int slop = ViewConfiguration.get(scroll.getContext()).getScaledTouchSlop();
+        float[] startY = {0f};
+        boolean[] dragging = {false};
+        VelocityTracker[] tracker = {null};
+        scroll.setOnTouchListener((v, event) -> {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN -> {
+                    startY[0] = event.getRawY();
+                    dragging[0] = false;
+                    if (tracker[0] != null) tracker[0].recycle();
+                    tracker[0] = VelocityTracker.obtain();
+                    tracker[0].addMovement(event);
+                    return false;
+                }
+                case MotionEvent.ACTION_MOVE -> {
+                    if (tracker[0] != null) tracker[0].addMovement(event);
+                    float dy = event.getRawY() - startY[0];
+                    if (!dragging[0] && scroll.getScrollY() == 0 && dy > slop) {
+                        dragging[0] = true;
+                        startY[0] = event.getRawY();
+                        dy = 0f;
+                    }
+                    if (!dragging[0]) return false;
+                    target.setTranslationY(rubberBand(dy, density));
+                    return true;
+                }
+                case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!dragging[0]) {
+                        if (tracker[0] != null) { tracker[0].recycle(); tracker[0] = null; }
+                        return false;
+                    }
+                    dragging[0] = false;
+                    float velocityY = 0f;
+                    if (tracker[0] != null) {
+                        tracker[0].computeCurrentVelocity(1000);
+                        velocityY = tracker[0].getYVelocity();
+                        tracker[0].recycle();
+                        tracker[0] = null;
+                    }
+                    float offset = target.getTranslationY();
+                    int threshold = Math.max(slop * 6, target.getHeight() / 3);
+                    if (offset > threshold || velocityY > 900f) {
+                        dismiss(dialog, scrim, target, false, dismissing, true);
+                    } else {
+                        target.animate().translationY(0f).setDuration(280).setInterpolator(SPRING_IN).start();
+                    }
+                    return true;
+                }
+                default -> {
+                    return false;
+                }
+            }
+        });
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private static void attachDragToDismiss(View handle, View target, View scrim, Dialog dialog, boolean[] dismissing) {
         int slop = ViewConfiguration.get(handle.getContext()).getScaledTouchSlop();
+        float density = handle.getResources().getDisplayMetrics().density;
         float[] startY = {0f};
         VelocityTracker[] tracker = {null};
         handle.setOnTouchListener((v, event) -> {
@@ -185,8 +250,7 @@ final class FlSnapSheet {
                 case MotionEvent.ACTION_MOVE:
                     if (tracker[0] != null) tracker[0].addMovement(event);
                     float dy = event.getRawY() - startY[0];
-                    // Rubber-band resistance when dragging upward past resting detent (0.55 coefficient).
-                    target.setTranslationY(dy >= 0 ? dy : dy * 0.25f);
+                    target.setTranslationY(rubberBand(dy, density));
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:

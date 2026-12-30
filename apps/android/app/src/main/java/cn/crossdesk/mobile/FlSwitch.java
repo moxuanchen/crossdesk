@@ -35,6 +35,9 @@ final class FlSwitch extends View {
     private float position; // 0 = off, 1 = on
     private float stretch;  // 0..1 mid-flight stretch
     private float lift;     // 0..1 press lift
+    private final int touchSlop;
+    private float dragDownX;
+    private boolean dragging;
     private ValueAnimator glideAnim;
     private ValueAnimator liftAnim;
     private OnCheckedChangeListener listener;
@@ -42,6 +45,7 @@ final class FlSwitch extends View {
     FlSwitch(MobileUi ui) {
         super(ui.context);
         this.ui = ui;
+        this.touchSlop = android.view.ViewConfiguration.get(ui.context).getScaledTouchSlop();
         setClickable(true);
         setFocusable(true);
     }
@@ -91,7 +95,7 @@ final class FlSwitch extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        setMeasuredDimension(ui.dp(46), ui.dp(28));
+        setMeasuredDimension(ui.dp(52), ui.dp(32));
     }
 
     @Override
@@ -110,9 +114,48 @@ final class FlSwitch extends View {
         if (!isEnabled()) return false;
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            dragDownX = event.getX();
+            dragging = false;
             animateLift(1f);
-        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            return true;
+        } else if (action == MotionEvent.ACTION_MOVE) {
+            float dx = event.getX() - dragDownX;
+            if (!dragging && Math.abs(dx) > touchSlop) {
+                dragging = true;
+                cancelGlide();
+            }
+            if (dragging) {
+                float usable = Math.max(1f, getWidth() - getHeight());
+                float base = checked ? 1f : 0f;
+                position = Math.max(0f, Math.min(1f, base + dx / usable));
+                stretch = 0.65f;
+                invalidate();
+            }
+            return true;
+        } else if (action == MotionEvent.ACTION_UP) {
             animateLift(0f);
+            if (dragging) {
+                dragging = false;
+                boolean next = position >= 0.5f;
+                stretch = 0f;
+                if (next != checked) {
+                    setChecked(next, true);
+                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_CLICKED);
+                    if (listener != null) listener.onCheckedChanged(this, checked);
+                } else {
+                    setChecked(checked, true);
+                }
+            } else {
+                performClick();
+            }
+            return true;
+        } else if (action == MotionEvent.ACTION_CANCEL) {
+            dragging = false;
+            animateLift(0f);
+            setChecked(checked, true);
+            return true;
         }
         return super.onTouchEvent(event);
     }

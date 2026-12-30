@@ -105,9 +105,17 @@ final class SessionFileList extends BaseAdapter {
             ui.gap(text, 4);
             status.setTextColor(ui.secondary);
             text.addView(status);
-            progress.setProgressTintList(ColorStateList.valueOf(ui.blue));
-            progress.setProgressBackgroundTintList(ColorStateList.valueOf(ui.line));
-            text.addView(progress, ui.size(-1, 8));
+            android.graphics.drawable.Drawable track = ui.background(ui.inset, 3);
+            android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(
+                    ui.background(ui.blue, 3), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+            android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{track, fill});
+            layers.setId(0, android.R.id.background);
+            layers.setId(1, android.R.id.progress);
+            progress.setProgressDrawable(layers);
+            LinearLayout.LayoutParams progressLp = ui.size(-1, 6);
+            progressLp.topMargin = ui.dp(6);
+            text.addView(progress, progressLp);
             root.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
             action.setTextSize(13);
             action.setMinHeight(ui.dp(36));

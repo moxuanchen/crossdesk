@@ -63,8 +63,7 @@ final class RemoteFileList extends BaseAdapter {
         list.setAdapter(this);
         list.setOnItemClickListener((view, row, position, id) -> select(getItem(position)));
         list.setOnItemLongClickListener((view, row, position, id) -> {
-            android.widget.Toast.makeText(ui.context, getItem(position).optString("name"),
-                    android.widget.Toast.LENGTH_SHORT).show();
+            FlToastHost.notify(ui.context, getItem(position).optString("name"), FlToastHost.Tone.INFO);
             return true;
         });
         menu.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -195,7 +194,7 @@ final class RemoteFileList extends BaseAdapter {
         row.check.setBackground(folder ? null : checked ? row.filled : row.ring);
         row.folder = folder;
         row.checked = checked;
-        row.root.setBackground(checked ? row.highlight : null);
+        row.root.setBackground(null);
         row.root.setAlpha(folder || checked || selected.size() < 256 ? 1f : .5f);
         return row.root;
     }
@@ -213,7 +212,6 @@ final class RemoteFileList extends BaseAdapter {
         final MobileUi.Icon check = ui.icon("check", ui.blue);
         final SuperellipseDrawable ring = ui.background(Color.TRANSPARENT, 10);
         final SuperellipseDrawable filled = ui.background(ui.primaryFill, 10);
-        final SuperellipseDrawable highlight = ui.background(FileUi.tint(ui.blue), 14);
         boolean folder, checked;
         Row() {
             root.setTag(this);

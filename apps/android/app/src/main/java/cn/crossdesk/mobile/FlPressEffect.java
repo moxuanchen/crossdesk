@@ -37,12 +37,13 @@ final class FlPressEffect {
     }
 
     static void attachTint(View view, boolean dark) {
+        if (dark) return;
         view.setOnTouchListener((v, event) -> {
             if (!v.isEnabled()) return false;
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN) {
                 v.animate().cancel();
-                v.setAlpha(dark ? 0.84f : 0.75f);
+                v.setAlpha(0.75f);
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 // [custom] Post restore after performClick() so clicks that disable the button
                 // (setting alpha=0.45f) are never overwritten back to 1.0f by the release animation.

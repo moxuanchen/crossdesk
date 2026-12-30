@@ -87,7 +87,7 @@ final class FlNavigationDock extends FrameLayout {
         setClipChildren(false);
         setClipToPadding(false);
 
-        int heightPx = ui.dp(58);
+        int heightPx = ui.dp(62);
         int pillRadius = heightPx / 2;
         lensPaint.setColor(ui.dockPlatter);
 
@@ -314,7 +314,7 @@ final class FlNavigationDock extends FrameLayout {
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         boolean tablet = getResources().getConfiguration().screenWidthDp >= 600;
-        int maxW = ui.dp(icons.length <= 2 ? (tablet ? 264 : 228) : 304);
+        int maxW = ui.dp(icons.length <= 2 ? (tablet ? 228 : 188) : 304);
         int avail = MeasureSpec.getSize(widthMeasureSpec);
         if (avail > maxW) {
             widthMeasureSpec = MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY);

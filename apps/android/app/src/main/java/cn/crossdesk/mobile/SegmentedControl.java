@@ -35,9 +35,11 @@ final class SegmentedControl extends LinearLayout {
     private final IntConsumer changed;
     private int selected;
     private ValueAnimator animator;
-    private int slideThreshold, selectionBeforeSlide;
+    private int slideThreshold, selectionBeforeSlide, pressedIndex = -1;
     private float downX, downY;
     private boolean sliding;
+    private float thumbLift;
+    private ValueAnimator liftAnimator;
 
     SegmentedControl(MobileUi ui, String[] titles, int selection, boolean enabled, IntConsumer changed) {
         super(ui.context);
@@ -64,8 +66,45 @@ final class SegmentedControl extends LinearLayout {
             choice.setSelected(i == selected);
             choice.setEnabled(enabled);
             choice.setAlpha(enabled ? 1f : 0.45f);
+            choice.setOnTouchListener((v, ev) -> {
+                if (!v.isEnabled()) return false;
+                int a = ev.getActionMasked();
+                if (a == MotionEvent.ACTION_DOWN) {
+                    setPressedSegment(index);
+                    if (index == selected) animateThumbLift(1f);
+                } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                    setPressedSegment(-1);
+                    animateThumbLift(0f);
+                }
+                return false;
+            });
             addView(choice, new LayoutParams(0, height, 1));
         }
+    }
+
+    private void setPressedSegment(int index) {
+        if (pressedIndex == index) return;
+        if (pressedIndex >= 0 && pressedIndex < getChildCount()) {
+            View old = getChildAt(pressedIndex);
+            old.setAlpha(old.isEnabled() ? 1f : 0.45f);
+        }
+        pressedIndex = index;
+        if (pressedIndex >= 0 && pressedIndex != selected && pressedIndex < getChildCount()) {
+            getChildAt(pressedIndex).setAlpha(0.2f);
+        }
+    }
+
+    private void animateThumbLift(float target) {
+        if (liftAnimator != null) { liftAnimator.cancel(); liftAnimator = null; }
+        if (!ValueAnimator.areAnimatorsEnabled()) { thumbLift = target; invalidate(); return; }
+        liftAnimator = ValueAnimator.ofFloat(thumbLift, target);
+        liftAnimator.setDuration(target > 0f ? 140 : 220);
+        liftAnimator.setInterpolator(GLIDE);
+        liftAnimator.addUpdateListener(a -> {
+            thumbLift = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        liftAnimator.start();
     }
 
     private RectF selectedBounds() {
@@ -203,9 +242,14 @@ final class SegmentedControl extends LinearLayout {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (!highlight.isEmpty()) {
-            if (!highlight.equals(lastThumbBounds)) {
-                lastThumbBounds.set(highlight);
-                SuperellipseDrawable.buildSuperellipsePath(thumbPath, highlight, radius, radius, radius, radius);
+            float grow = thumbLift * 2f * getResources().getDisplayMetrics().density;
+            RectF drawBounds = grow > 0.1f
+                    ? new RectF(highlight.left - grow, highlight.top - grow * 0.4f, highlight.right + grow, highlight.bottom + grow * 0.4f)
+                    : highlight;
+            if (!drawBounds.equals(lastThumbBounds)) {
+                lastThumbBounds.set(drawBounds);
+                float r = drawBounds.height() * 0.5f;
+                SuperellipseDrawable.buildSuperellipsePath(thumbPath, drawBounds, r, r, r, r);
             }
             canvas.drawPath(thumbPath, paint);
         }
@@ -215,6 +259,9 @@ final class SegmentedControl extends LinearLayout {
     @Override
     protected void onDetachedFromWindow() {
         cancelAnimation();
+        if (liftAnimator != null) { liftAnimator.cancel(); liftAnimator = null; }
+        thumbLift = 0f;
+        setPressedSegment(-1);
         highlight.set(destination);
         super.onDetachedFromWindow();
     }

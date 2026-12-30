@@ -754,21 +754,23 @@ final class SessionControls extends FrameLayout {
     private void chooseResolution(){
         RemoteDisplayResolutions.Display display=resolutions.display(resolutionDisplay);
         if(display==null||resolutions.pending||display.modes.isEmpty())return;
-        LinearLayout list = ui.column();
+        MobileUi dialogUi = ui.elevated();
+        LinearLayout list = dialogUi.column();
+        dialogUi.card(list, 20);
         final android.app.Dialog[] holder = {null};
         for (int i = 0; i < display.modes.size(); i++) {
             final int index = i;
             boolean selected = display.current.same(display.modes.get(i));
-            if (i > 0) ui.divider(list);
-            LinearLayout item = ui.row();
-            item.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
-            item.setMinimumHeight(ui.dp(48));
-            FlPressEffect.attachInk(item, Color.TRANSPARENT, 0, false, ui.dark);
-            TextView label = ui.text(display.modes.get(i).label(), 15, selected);
-            label.setTextColor(selected ? ui.blue : ui.ink);
+            if (i > 0) dialogUi.divider(list);
+            LinearLayout item = dialogUi.row();
+            item.setPadding(dialogUi.dp(14), dialogUi.dp(12), dialogUi.dp(14), dialogUi.dp(12));
+            item.setMinimumHeight(dialogUi.dp(48));
+            FlPressEffect.attachInk(item, Color.TRANSPARENT, 0, false, dialogUi.dark);
+            TextView label = dialogUi.text(display.modes.get(i).label(), 15, selected);
+            label.setTextColor(selected ? dialogUi.blue : dialogUi.ink);
             label.setFontFeatureSettings("tnum");
             item.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-            if (selected) item.addView(ui.icon("check", ui.blue), ui.size(18, 18));
+            if (selected) item.addView(dialogUi.icon("check", dialogUi.blue), dialogUi.size(18, 18));
             item.setClickable(true);
             item.setFocusable(true);
             item.setOnClickListener(v -> {
@@ -781,7 +783,7 @@ final class SessionControls extends FrameLayout {
             });
             list.addView(item);
         }
-        holder[0] = new FlDialog(ui)
+        holder[0] = new FlDialog(dialogUi)
                 .title(L10n.tr("被控端分辨率"))
                 .view(list)
                 .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
@@ -823,7 +825,7 @@ final class SessionControls extends FrameLayout {
         renderNetwork();
     }
     private LinearLayout trafficRow(LinearLayout body,String title,TextView[] cells,boolean total){
-        LinearLayout row=ui.row();row.setPadding(ui.dp(6),ui.dp(6),ui.dp(6),ui.dp(6));body.addView(row);if(total)row.setBackground(ui.background(ui.dark?0x242E8EFF:0x14007AFF,10));
+        LinearLayout row=ui.row();row.setPadding(ui.dp(6),ui.dp(6),ui.dp(6),ui.dp(6));body.addView(row);if(total)row.setBackground(ui.background(ui.block,10));
         TextView label=ui.text(title,11,total);row.addView(label,ui.size(28,-2));
         for(int i=0;i<3;i++){TextView cell=ui.text("—",11,total);cell.setGravity(Gravity.END);cell.setSingleLine();cell.setFontFeatureSettings("tnum");cell.setAutoSizeTextTypeUniformWithConfiguration(8,11,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             LinearLayout.LayoutParams p=i==2?ui.size(46,16):new LinearLayout.LayoutParams(0,ui.dp(16),1);p.leftMargin=ui.dp(4);row.addView(cell,p);cells[i]=cell;}
