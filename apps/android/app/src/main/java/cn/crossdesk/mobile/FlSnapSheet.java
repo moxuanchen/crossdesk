@@ -180,12 +180,14 @@ final class FlSnapSheet {
     private static void attachScrollTopDismiss(ScrollView scroll, View target, View scrim, Dialog dialog, boolean[] dismissing, float density) {
         int slop = ViewConfiguration.get(scroll.getContext()).getScaledTouchSlop();
         float[] startY = {0f};
+        boolean[] hasStart = {false};
         boolean[] dragging = {false};
         VelocityTracker[] tracker = {null};
         scroll.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN -> {
                     startY[0] = event.getRawY();
+                    hasStart[0] = true;
                     dragging[0] = false;
                     if (tracker[0] != null) tracker[0].recycle();
                     tracker[0] = VelocityTracker.obtain();
@@ -193,6 +195,15 @@ final class FlSnapSheet {
                     return false;
                 }
                 case MotionEvent.ACTION_MOVE -> {
+                    if (!hasStart[0]) {
+                        startY[0] = event.getRawY();
+                        hasStart[0] = true;
+                        dragging[0] = false;
+                        if (tracker[0] != null) tracker[0].recycle();
+                        tracker[0] = VelocityTracker.obtain();
+                        tracker[0].addMovement(event);
+                        return false;
+                    }
                     if (tracker[0] != null) tracker[0].addMovement(event);
                     float dy = event.getRawY() - startY[0];
                     if (!dragging[0] && scroll.getScrollY() == 0 && dy > slop) {
@@ -205,6 +216,7 @@ final class FlSnapSheet {
                     return true;
                 }
                 case MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    hasStart[0] = false;
                     if (!dragging[0]) {
                         if (tracker[0] != null) { tracker[0].recycle(); tracker[0] = null; }
                         return false;

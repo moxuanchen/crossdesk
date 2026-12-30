@@ -30,6 +30,7 @@ final class SegmentedControl extends LinearLayout {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path thumbPath = new Path();
     private final RectF lastThumbBounds = new RectF();
+    private final RectF drawBounds = new RectF();
     private final RectF highlight = new RectF(), destination = new RectF();
     private final float radius;
     private final IntConsumer changed;
@@ -243,9 +244,11 @@ final class SegmentedControl extends LinearLayout {
     protected void dispatchDraw(Canvas canvas) {
         if (!highlight.isEmpty()) {
             float grow = thumbLift * 2f * getResources().getDisplayMetrics().density;
-            RectF drawBounds = grow > 0.1f
-                    ? new RectF(highlight.left - grow, highlight.top - grow * 0.4f, highlight.right + grow, highlight.bottom + grow * 0.4f)
-                    : highlight;
+            if (grow > 0.1f) {
+                drawBounds.set(highlight.left - grow, highlight.top - grow * 0.4f, highlight.right + grow, highlight.bottom + grow * 0.4f);
+            } else {
+                drawBounds.set(highlight);
+            }
             if (!drawBounds.equals(lastThumbBounds)) {
                 lastThumbBounds.set(drawBounds);
                 float r = drawBounds.height() * 0.5f;
