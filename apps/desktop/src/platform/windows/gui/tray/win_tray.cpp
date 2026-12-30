@@ -7,12 +7,33 @@
 #include <utility>
 
 namespace crossdesk {
+namespace {
+void EnableDarkPopupMenus() {
+  static bool initialized = false;
+  if (initialized) return;
+  initialized = true;
+  HMODULE uxtheme = GetModuleHandleW(L"uxtheme.dll");
+  if (!uxtheme) uxtheme = LoadLibraryW(L"uxtheme.dll");
+  if (!uxtheme) return;
+  // Undocumented Win10 1903+/Win11 ordinals for dark native context menus.
+  using SetPreferredAppModeFn = int(WINAPI*)(int);
+  using FlushMenuThemesFn = void(WINAPI*)();
+  const auto set_mode = reinterpret_cast<SetPreferredAppModeFn>(
+      GetProcAddress(uxtheme, MAKEINTRESOURCEA(135)));
+  const auto flush = reinterpret_cast<FlushMenuThemesFn>(
+      GetProcAddress(uxtheme, MAKEINTRESOURCEA(136)));
+  if (set_mode) set_mode(1);  // AllowDark
+  if (flush) flush();
+}
+}  // namespace
 
 WinTray::WinTray(HWND app_hwnd, HICON icon, const std::wstring& tooltip,
                  int language_index)
     : app_hwnd_(app_hwnd),
       language_index_(language_index),
-      icon_host_(icon, tooltip, [this](MSG* msg) { HandleTrayMessage(msg); }) {}
+      icon_host_(icon, tooltip, [this](MSG* msg) { HandleTrayMessage(msg); }) {
+  EnableDarkPopupMenus();
+}
 
 WinTray::WinTray(std::function<void()> show_window,
                  std::function<void()> hide_window,
@@ -25,7 +46,9 @@ WinTray::WinTray(std::function<void()> show_window,
       hide_window_(std::move(hide_window)),
       open_settings_(std::move(open_settings)),
       exit_app_(std::move(exit_app)),
-      icon_host_(icon, tooltip, [this](MSG* msg) { HandleTrayMessage(msg); }) {}
+      icon_host_(icon, tooltip, [this](MSG* msg) { HandleTrayMessage(msg); }) {
+  EnableDarkPopupMenus();
+}
 
 WinTray::~WinTray() { RemoveTrayIcon(); }
 

@@ -31,6 +31,8 @@
 
 namespace crossdesk {
 
+class CapturedNv12Frame;
+class CapturedNv12FramePool;
 class CursorFrameCompositor;
 class DxgiNv12Frames;
 class HdrToneMapper;
@@ -82,7 +84,9 @@ class ScreenCapturerDxgi : public ScreenCapturer {
                      bool cursor_refresh = false);
   HRESULT ConvertFrame(ID3D11Texture2D* staging, int frame_monitor,
                        const FrameCursor& cursor, bool* cursor_embedded,
-                       CursorFrameCompositor& compositor);
+                       CursorFrameCompositor& compositor,
+                       CapturedNv12FramePool* cpu_pool,
+                       CapturedNv12Frame** out_frame);
   void ReleaseDuplication();
   HRESULT ReleaseAcquiredFrame();
 

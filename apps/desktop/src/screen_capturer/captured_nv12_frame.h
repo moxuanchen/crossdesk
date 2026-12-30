@@ -32,6 +32,8 @@ class CapturedNv12FramePool final
 
   CapturedNv12Frame* CopyFrom(const uint8_t* data, size_t size,
                               uint32_t width, uint32_t height);
+  // Borrows a pooled writable frame so ARGBToNV12 can write directly without a memcpy.
+  CapturedNv12Frame* AcquireWritable(uint32_t width, uint32_t height);
 
  private:
   explicit CapturedNv12FramePool(size_t max_cached_buffers);
@@ -47,6 +49,7 @@ class CapturedNv12FramePool final
 class CapturedNv12Frame final {
  public:
   const MiniRtcNativeVideoFrame* Descriptor() const { return &descriptor_; }
+  uint8_t* MutableData() { return storage_.data(); }
   size_t Size() const { return storage_.size(); }
 
   void AddRef();

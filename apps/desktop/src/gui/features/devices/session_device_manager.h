@@ -98,6 +98,14 @@ public:
   bool OwnsNativeCursor() const;
   void SetNativeCursorPolicy(bool default_enabled, bool current_enabled);
   std::string SendServiceMouseCommand(int x, int y, const Mouse& mouse);
+  // Returns {raw, ok, error, desktop} without re-parsing JSON on callers.
+  struct ServiceMouseReply {
+    std::string raw;
+    bool ok = false;
+    std::string error;
+    std::string desktop;
+  };
+  ServiceMouseReply SendServiceMouseCommandParsed(int x, int y, const Mouse& mouse);
 #endif
   // Requests are asynchronous; Stop drains/revokes audio delivery before
   // returning so the connection peer can be destroyed safely.

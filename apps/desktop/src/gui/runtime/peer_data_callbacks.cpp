@@ -960,17 +960,16 @@ InputOutcome GuiRuntime::InjectRemoteMouse(const std::string& remote_id,
             y = target.y;
           }
 
-          response = devices_.SendServiceMouseCommand(x, y, mouse);
-          auto json = nlohmann::json::parse(response, nullptr, false);
-          const bool sent = json.is_object() && json.value("ok", false);
+          auto reply = devices_.SendServiceMouseCommandParsed(x, y, mouse);
+          response = std::move(reply.raw);
+          const bool sent = reply.ok;
           static thread_local bool logged_service_input = false;
           if (sent && !logged_service_input) {
             logged_service_input = true;
             LOG_INFO("Secure desktop pointer injection succeeded: stage='{}', desktop='{}'",
-                     WindowsInputStage(), json.value("desktop", ""));
+                     WindowsInputStage(), reply.desktop);
           }
-          const std::string error =
-              json.is_object() ? json.value("error", "") : "";
+          const std::string& error = reply.error;
           // An older service explicitly rejected the new command before injection.
           if (!attempted_user_input &&
               ((mouse.relative && error == "unknown_command") ||

@@ -1117,6 +1117,8 @@ int CrossDeskServiceHost::InitializeRuntime() {
   EnsureSessionHelper();
   session_state_thread_ = std::thread(&CrossDeskServiceHost::SessionStateLoop, this);
   ipc_thread_ = std::thread(&CrossDeskServiceHost::IpcServerLoop, this);
+  input_ipc_thread_ =
+      std::thread(&CrossDeskServiceHost::InputIpcServerLoop, this);
   if (!console_mode_) {
     client_process_monitor_thread_ =
         std::thread(&CrossDeskServiceHost::ClientProcessMonitorLoop, this);
@@ -1138,6 +1140,13 @@ void CrossDeskServiceHost::ShutdownRuntime() {
 
   if (ipc_thread_.joinable()) {
     ipc_thread_.join();
+  }
+  if (input_ipc_thread_.joinable()) {
+    input_ipc_thread_.join();
+  }
+  {
+    std::lock_guard<std::mutex> lock(secure_input_fast_pipe_mutex_);
+    secure_input_fast_pipe_.Reset();
   }
   if (session_state_thread_.joinable()) session_state_thread_.join();
   StopSecureInputHelper();
@@ -1530,6 +1539,109 @@ void CrossDeskServiceHost::IpcServerLoop() {
     DisconnectNamedPipe(pipe);
   }
   if (pipe != INVALID_HANDLE_VALUE) CloseHandle(pipe);
+}
+
+// [custom] Dedicated persistent pipe for high-rate mouse/keyboard forwarding.
+// Keeps 250 ms status polls off the input channel and validates session ID once per connect.
+void CrossDeskServiceHost::InputIpcServerLoop() {
+  IpcSecurityAttributes security_attributes;
+  SECURITY_ATTRIBUTES* pipe_attributes = nullptr;
+  if (security_attributes.Initialize()) {
+    pipe_attributes = security_attributes.get();
+  }
+  pipe_deadline_detail::Handle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+  if (event.value == nullptr) {
+    LOG_ERROR("CreateEventW failed in input IPC server loop, error={}",
+              GetLastError());
+    return;
+  }
+  HANDLE pipe = CreateNamedPipeW(
+      kCrossDeskServiceInputPipeName, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+      PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT, 1,
+      kCrossDeskSecureInputFastPipeBufferBytes,
+      kCrossDeskSecureInputFastPipeBufferBytes, 0, pipe_attributes);
+  if (pipe == INVALID_HANDLE_VALUE) {
+    LOG_WARN("CreateNamedPipeW failed for input pipe, error={}", GetLastError());
+    return;
+  }
+  char buffer[kSecureInputCommandBufferBytes] = {0};
+  while (stop_event_ != nullptr &&
+         WaitForSingleObject(stop_event_, 0) != WAIT_OBJECT_0) {
+    OVERLAPPED overlapped{};
+    overlapped.hEvent = event.value;
+    ResetEvent(event.value);
+    BOOL connected = ConnectNamedPipe(pipe, &overlapped);
+    DWORD connect_error = connected ? ERROR_SUCCESS : GetLastError();
+    if (!connected && connect_error == ERROR_PIPE_CONNECTED) {
+      connected = TRUE;
+    } else if (!connected && connect_error != ERROR_IO_PENDING) {
+      DisconnectNamedPipe(pipe);
+      WaitForSingleObject(stop_event_, 50);
+      continue;
+    }
+    if (!connected) {
+      HANDLE wait_handles[] = {stop_event_, overlapped.hEvent};
+      DWORD wait_result =
+          WaitForMultipleObjects(2, wait_handles, FALSE, INFINITE);
+      if (wait_result != WAIT_OBJECT_0 + 1) {
+        CancelIoEx(pipe, &overlapped);
+        DWORD ignored = 0;
+        GetOverlappedResult(pipe, &overlapped, &ignored, TRUE);
+        break;
+      }
+    }
+
+    ULONG client_session_id = 0xFFFFFFFF;
+    const bool have_session =
+        GetNamedPipeClientSessionId(pipe, &client_session_id) != FALSE;
+    while (stop_event_ != nullptr &&
+           WaitForSingleObject(stop_event_, 0) != WAIT_OBJECT_0) {
+      DWORD bytes_read = 0;
+      DWORD transfer_error = ERROR_SUCCESS;
+      if (!pipe_deadline_detail::Transfer(
+              pipe, event.value, false, buffer, sizeof(buffer) - 1,
+              GetTickCount64() + 5000, &bytes_read, &transfer_error)) {
+        if (transfer_error == ERROR_SEM_TIMEOUT) continue;
+        break;
+      }
+      if (bytes_read == 0) break;
+      const std::string response =
+          have_session
+              ? HandleIpcCommand(std::string(buffer, buffer + bytes_read),
+                                 client_session_id, pipe)
+              : BuildErrorJson("client_session_query_failed", GetLastError());
+      DWORD bytes_written = 0;
+      if (!pipe_deadline_detail::Transfer(
+              pipe, event.value, true, const_cast<char*>(response.data()),
+              static_cast<DWORD>(response.size()), GetTickCount64() + 1000,
+              &bytes_written, &transfer_error)) {
+        break;
+      }
+    }
+    DisconnectNamedPipe(pipe);
+  }
+  CloseHandle(pipe);
+}
+
+std::string CrossDeskServiceHost::QuerySecureInputFast(
+    DWORD session_id, const std::string& command, DWORD timeout_ms) {
+  std::vector<uint8_t> response;
+  std::string error;
+  DWORD code = ERROR_SUCCESS;
+  const std::wstring fast_pipe = GetCrossDeskSecureInputFastPipeName(session_id);
+  {
+    std::lock_guard<std::mutex> lock(secure_input_fast_pipe_mutex_);
+    if (secure_input_fast_pipe_.Query(fast_pipe, command, timeout_ms, &response,
+                                      &error, &code)) {
+      return std::string(response.begin(), response.end());
+    }
+  }
+  // Fall back to legacy helper pipe if the helper is older or restarting.
+  if (error == "pipe_unavailable") {
+    return QueryNamedPipeMessage(
+        GetCrossDeskSecureInputHelperPipeName(session_id), command, timeout_ms);
+  }
+  return BuildErrorJson(error.c_str(), code);
 }
 
 std::optional<uint64_t> CrossDeskServiceHost::RefreshSessionState() {
@@ -2745,8 +2857,8 @@ std::string CrossDeskServiceHost::SendSecureDesktopKeyboardInput(
   const auto error = ResolveSecureInputTarget(client_session_id, target);
   if (!error.empty()) return error;
 
-  return QueryNamedPipeMessage(
-      GetCrossDeskSecureInputHelperPipeName(target.session_id),
+  return QuerySecureInputFast(
+      target.session_id,
       BuildSecureInputHelperKeyboardCommand(key_code, is_down, scan_code,
                                             extended, target.stage,
                                             target.desktop),
@@ -2759,8 +2871,8 @@ std::string CrossDeskServiceHost::SendSecureDesktopMouseInput(
   const auto error = ResolveSecureInputTarget(client_session_id, target);
   if (!error.empty()) return error;
 
-  return QueryNamedPipeMessage(
-      GetCrossDeskSecureInputHelperPipeName(target.session_id),
+  return QuerySecureInputFast(
+      target.session_id,
       BuildSecureInputHelperMouseCommand(x, y, wheel, flag, relative, target.stage,
                                          target.desktop),
       1000);
@@ -3292,30 +3404,78 @@ std::string QueryCrossDeskService(const std::string& command,
 }
 
 namespace {
-std::string QueryDesktopInput(const std::string& command, DWORD timeout_ms) {
+std::mutex g_service_input_pipe_mutex;
+PersistentNamedPipeClient g_service_input_pipe;
+bool g_service_input_pipe_missing = false;
+ULONGLONG g_service_input_pipe_retry_at = 0;
+
+std::string QueryDesktopInputTransport(const std::string& command,
+                                       DWORD timeout_ms) {
+  const ULONGLONG now = GetTickCount64();
+  bool try_fast = false;
+  {
+    std::lock_guard<std::mutex> lock(g_service_input_pipe_mutex);
+    if (!g_service_input_pipe_missing || now >= g_service_input_pipe_retry_at) {
+      try_fast = true;
+    }
+  }
+  if (try_fast) {
+    std::vector<uint8_t> response;
+    std::string error;
+    DWORD code = ERROR_SUCCESS;
+    bool ok = false;
+    {
+      std::lock_guard<std::mutex> lock(g_service_input_pipe_mutex);
+      ok = g_service_input_pipe.Query(kCrossDeskServiceInputPipeName, command,
+                                      timeout_ms, &response, &error, &code);
+      if (ok) {
+        g_service_input_pipe_missing = false;
+      } else if (error == "pipe_unavailable") {
+        g_service_input_pipe_missing = true;
+        g_service_input_pipe_retry_at = GetTickCount64() + 2000;
+      }
+    }
+    if (ok) return std::string(response.begin(), response.end());
+    if (error != "pipe_unavailable") return BuildErrorJson(error.c_str(), code);
+  }
+  return QueryCrossDeskService(command, timeout_ms);
+}
+
+DesktopInputReply QueryDesktopInputParsed(const std::string& command,
+                                          DWORD timeout_ms) {
   const ULONGLONG deadline = GetTickCount64() + timeout_ms;
   for (;;) {
     const auto now = GetTickCount64();
-    if (now >= deadline) return BuildErrorJson("secure_input_helper_not_ready", ERROR_NOT_READY);
-    const std::string response = QueryCrossDeskService(
+    if (now >= deadline) {
+      return {BuildErrorJson("secure_input_helper_not_ready", ERROR_NOT_READY),
+              false, "secure_input_helper_not_ready", {}};
+    }
+    std::string response = QueryDesktopInputTransport(
         command, static_cast<DWORD>(deadline - now));
     const auto json = Json::parse(response, nullptr, false);
-    if (!json.is_object() || json.value("ok", false)) return response;
-    const std::string error = json.value("error", "");
+    if (!json.is_object()) return {std::move(response), false, {}, {}};
+    if (json.value("ok", false)) {
+      std::string desktop = json.value("desktop", "");
+      return {std::move(response), true, {}, std::move(desktop)};
+    }
+    std::string error = json.value("error", "");
     // Retry only explicit pre-injection rejections during helper startup.
     // Never replay an uncertain timeout or a partially injected mouse action.
-    // The SYSTEM helper may now be starting for an elevated application on
-    // Default too. Old services still reject that with secure_input_not_active;
-    // preserve their ordinary-desktop return instead of retrying indefinitely.
     if (!IsDesktopInputSetupPending(error) ||
         (error == "secure_input_not_active" &&
          IsCurrentSessionUserDesktopActive())) {
-      return response;
+      return {std::move(response), false, std::move(error), {}};
     }
     const auto remaining = pipe_deadline_detail::Remaining(deadline);
-    if (remaining == 0) return response;
+    if (remaining == 0) {
+      return {std::move(response), false, std::move(error), {}};
+    }
     Sleep((std::min)(DWORD{10}, remaining));
   }
+}
+
+std::string QueryDesktopInput(const std::string& command, DWORD timeout_ms) {
+  return QueryDesktopInputParsed(command, timeout_ms).raw;
 }
 }  // namespace
 
@@ -3331,6 +3491,12 @@ std::string SendCrossDeskSecureDesktopKeyInput(int key_code, bool is_down,
 std::string SendCrossDeskSecureDesktopMouseInput(int x, int y, int wheel,
                                                  int flag, bool relative, DWORD timeout_ms) {
   return QueryDesktopInput(
+      BuildSecureDesktopMouseIpcCommand(x, y, wheel, flag, relative), timeout_ms);
+}
+
+DesktopInputReply SendCrossDeskSecureDesktopMouseInputParsed(
+    int x, int y, int wheel, int flag, bool relative, DWORD timeout_ms) {
+  return QueryDesktopInputParsed(
       BuildSecureDesktopMouseIpcCommand(x, y, wheel, flag, relative), timeout_ms);
 }
 

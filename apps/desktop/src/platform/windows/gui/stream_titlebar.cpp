@@ -39,14 +39,30 @@ bool HighContrastEnabled() {
       &contrast, 0) && (contrast.dwFlags & HCF_HIGHCONTRASTON);
 }
 
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_CAPTION_COLOR
+#define DWMWA_CAPTION_COLOR 35
+#endif
+#ifndef DWMWA_TEXT_COLOR
+#define DWMWA_TEXT_COLOR 36
+#endif
+
 bool ApplyCaptionAppearance(HWND window, ui_theme::ColorScheme scheme, bool high_contrast) {
   const BOOL dark = !high_contrast && (scheme == ui_theme::ColorScheme::Dark ||
       (scheme == ui_theme::ColorScheme::Unknown && ReadSetting(kPersonalize, L"AppsUseLightTheme").value_or(1) == 0));
   DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-  // [custom] Match Win11 native caption bar with FlClash chromeSurface (#E3E4E8 / #1B1C20).
+  // [custom] Match Win11 native caption bar, text, and border with FlClash chromeSurface (#E3E4E8 / #1B1C20).
   const COLORREF caption = high_contrast ? DWMWA_COLOR_DEFAULT
       : (dark ? RGB(27, 28, 32) : RGB(227, 228, 232));
+  const COLORREF text = high_contrast ? DWMWA_COLOR_DEFAULT
+      : (dark ? RGB(246, 247, 250) : RGB(26, 27, 30));
+  const COLORREF border = high_contrast ? DWMWA_COLOR_DEFAULT
+      : (dark ? RGB(44, 47, 54) : RGB(210, 212, 218));
   DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &caption, sizeof(caption));
+  DwmSetWindowAttribute(window, DWMWA_TEXT_COLOR, &text, sizeof(text));
+  DwmSetWindowAttribute(window, DWMWA_BORDER_COLOR, &border, sizeof(border));
   return dark;
 }
 
@@ -385,8 +401,9 @@ void ConfigureWindowsNativeTitlebar(const slint::ComponentHandle<Window>& compon
   const auto data = static_cast<DWORD_PTR>(scheme);
   if (!installed || previous != data) {
     SetWindowSubclass(window, NativeCaptionProc, kTitlebarSubclassId, data);
+    // NativeCaptionProc reapplies on WM_SETTINGCHANGE/WM_THEMECHANGED/WM_SYSCOLORCHANGE.
+    ApplyCaptionAppearance(window, scheme, HighContrastEnabled());
   }
-  ApplyCaptionAppearance(window, scheme, HighContrastEnabled());
 }
 
 template void ConfigureWindowsNativeTitlebar(const slint::ComponentHandle<ui::MainWindow>&);

@@ -589,7 +589,8 @@ InputOutcome SessionDeviceManager::ApplyWindowsButton(
   }, [this, index] { return ReconcileWindowsButton(index); });
 }
 
-std::string SessionDeviceManager::SendServiceMouseCommand(int x, int y, const Mouse& mouse) {
+SessionDeviceManager::ServiceMouseReply
+SessionDeviceManager::SendServiceMouseCommandParsed(int x, int y, const Mouse& mouse) {
   std::lock_guard lock(service_mouse_mutex_);
   if (!mouse.relative) {
     service_mouse_x_ = x;
@@ -608,21 +609,23 @@ std::string SessionDeviceManager::SendServiceMouseCommand(int x, int y, const Mo
     flag = mouse.flag == wheel_vertical ? kServicePreciseWheelVertical : kServicePreciseWheelHorizontal;
     wheel = mouse.wheel_delta;
   }
-  const auto response = SendCrossDeskSecureDesktopMouseInput(x, y, wheel, flag, mouse.relative);
-  if (!bit) return response;
-  const auto json = nlohmann::json::parse(response, nullptr, false);
-  if (!json.is_object()) return response;
-  if (down) {
-    // These failures precede injection. A repeated down must still
-    // preserve any earlier press whose release has not been confirmed.
-    const auto error = json.value("error", "");
-    if (error == "pipe_unavailable" || error == "pipe_connect_failed" ||
-        error == "unknown_command" || error == "invalid_mouse_flag")
-      service_mouse_buttons_ = previous_buttons;
-  } else if (json.value("ok", false)) {
-    service_mouse_buttons_ &= ~bit;
+  auto reply = SendCrossDeskSecureDesktopMouseInputParsed(x, y, wheel, flag, mouse.relative);
+  if (bit) {
+    if (down) {
+      // These failures precede injection. A repeated down must still
+      // preserve any earlier press whose release has not been confirmed.
+      if (reply.error == "pipe_unavailable" || reply.error == "pipe_connect_failed" ||
+          reply.error == "unknown_command" || reply.error == "invalid_mouse_flag")
+        service_mouse_buttons_ = previous_buttons;
+    } else if (reply.ok) {
+      service_mouse_buttons_ &= ~bit;
+    }
   }
-  return response;
+  return {std::move(reply.raw), reply.ok, std::move(reply.error), std::move(reply.desktop)};
+}
+
+std::string SessionDeviceManager::SendServiceMouseCommand(int x, int y, const Mouse& mouse) {
+  return SendServiceMouseCommandParsed(x, y, mouse).raw;
 }
 #endif
 

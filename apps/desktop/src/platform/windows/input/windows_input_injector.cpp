@@ -27,29 +27,48 @@ struct InputResult {
   bool requires_worker = false;
 };
 
+struct DesktopCheckCache {
+  ULONGLONG checked_at_ms = 0;
+  bool ready = false;
+  DWORD error = ERROR_SUCCESS;
+};
+
 InputResult InjectOnUserDesktop(INPUT* inputs, UINT count) {
-  if (!IsCurrentSessionUnlocked()) {
-    return {0, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION};
-  }
-  ScopedInteractiveDesktop desktop;
-  if (!desktop.Bind(L"")) {
-    const DWORD error = GetLastError();
-    // A library may have created a window/hook on an opted-in thread. This
-    // failure occurs before SendInput, so retrying on the worker is safe.
-    return {0, error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE,
-            error == ERROR_BUSY};
-  }
-  if (!desktop.IsReceivingInput()) {
-    return {0, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION};
-  }
-  // Lock screens and UAC still require the session-checked service path.
-  if (_wcsicmp(desktop.name().c_str(), L"Default") != 0) {
-    return {0, ERROR_ACCESS_DENIED};
+  // Cache unlocked Default-desktop validation briefly to avoid WTS RPC + desktop
+  // switch syscalls on every high-rate mouse move; invalidate on any failure.
+  thread_local DesktopCheckCache cache;
+  const ULONGLONG now = GetTickCount64();
+  const bool cache_valid = cache.ready && (now - cache.checked_at_ms) < 100;
+  if (!cache_valid) {
+    if (!IsCurrentSessionUnlocked()) {
+      cache = {now, false, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION};
+      return {0, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION};
+    }
+    ScopedInteractiveDesktop desktop;
+    if (!desktop.Bind(L"")) {
+      const DWORD error = GetLastError();
+      const DWORD resolved = error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE;
+      cache = {0, false, resolved};
+      // A library may have created a window/hook on an opted-in thread. This
+      // failure occurs before SendInput, so retrying on the worker is safe.
+      return {0, resolved, error == ERROR_BUSY};
+    }
+    if (!desktop.IsReceivingInput()) {
+      cache = {now, false, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION};
+      return {0, ERROR_REQUIRES_INTERACTIVE_WINDOWSTATION};
+    }
+    // Lock screens and UAC still require the session-checked service path.
+    if (_wcsicmp(desktop.name().c_str(), L"Default") != 0) {
+      cache = {now, false, ERROR_ACCESS_DENIED};
+      return {0, ERROR_ACCESS_DENIED};
+    }
+    cache = {now, true, ERROR_SUCCESS};
   }
   SetLastError(ERROR_SUCCESS);
   const UINT sent = SendInput(count, inputs, sizeof(INPUT));
   if (sent == count) return {sent, ERROR_SUCCESS};
   const DWORD error = GetLastError();
+  cache.ready = false;
   return {sent, error != ERROR_SUCCESS ? error : ERROR_GEN_FAILURE};
 }
 

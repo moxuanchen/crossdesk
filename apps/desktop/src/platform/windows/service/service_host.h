@@ -18,6 +18,7 @@
 #include <thread>
 #include <unordered_set>
 
+#include "named_pipe_deadline.h"
 #include "unattended_policy.h"
 
 namespace crossdesk {
@@ -26,6 +27,8 @@ inline constexpr wchar_t kCrossDeskServiceName[] = L"CrossDeskService";
 inline constexpr wchar_t kCrossDeskServiceDisplayName[] = L"CrossDesk Service";
 inline constexpr wchar_t kCrossDeskServicePipeName[] =
     L"\\\\.\\pipe\\CrossDeskService";
+inline constexpr wchar_t kCrossDeskServiceInputPipeName[] =
+    L"\\\\.\\pipe\\CrossDeskServiceInput";
 
 class CrossDeskServiceHost {
  public:
@@ -46,6 +49,10 @@ class CrossDeskServiceHost {
   void ReportServiceStatus(DWORD current_state, DWORD win32_exit_code,
                            DWORD wait_hint);
   void IpcServerLoop();
+  void InputIpcServerLoop();
+  std::string QuerySecureInputFast(DWORD session_id,
+                                   const std::string& command,
+                                   DWORD timeout_ms);
   void SessionStateLoop();
   void RefreshInteractiveState();
   void WakeSessionState();
@@ -115,6 +122,9 @@ class CrossDeskServiceHost {
   SERVICE_STATUS service_status_{};
   HANDLE stop_event_ = nullptr;
   std::thread ipc_thread_;
+  std::thread input_ipc_thread_;
+  std::mutex secure_input_fast_pipe_mutex_;
+  PersistentNamedPipeClient secure_input_fast_pipe_;
   std::thread session_state_thread_;
   HANDLE session_state_event_ = nullptr;
   std::thread client_process_monitor_thread_;
@@ -238,6 +248,13 @@ bool StartAndWaitForCrossDeskService();
 bool StopCrossDeskService(DWORD timeout_ms = 20000);
 std::string QueryCrossDeskService(const std::string& command,
                                   DWORD timeout_ms = 1000);
+struct DesktopInputReply {
+  std::string raw;
+  bool ok = false;
+  std::string error;
+  std::string desktop;
+};
+
 std::string SendCrossDeskSecureDesktopKeyInput(int key_code, bool is_down,
                                                uint32_t scan_code = 0,
                                                bool extended = false,
@@ -245,6 +262,9 @@ std::string SendCrossDeskSecureDesktopKeyInput(int key_code, bool is_down,
 std::string SendCrossDeskSecureDesktopMouseInput(int x, int y, int wheel,
                                                  int flag, bool relative,
                                                  DWORD timeout_ms = 1000);
+DesktopInputReply SendCrossDeskSecureDesktopMouseInputParsed(
+    int x, int y, int wheel, int flag, bool relative,
+    DWORD timeout_ms = 1000);
 std::string SendCrossDeskSecureDesktopTextInput(const std::string& text,
                                                 DWORD timeout_ms = 1000);
 bool FillCrossDeskWindowsCredential(const std::string& text, bool submit);

@@ -307,6 +307,15 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
   RemoteAction remote_action =
       BuildWindowsServiceStatusAction(broadcast_status);
   std::string msg = remote_action.to_json();
+  // Broadcast only when status changes or on a slow 5 s keepalive heartbeat.
+  static std::string last_broadcast_msg;
+  static ULONGLONG last_broadcast_tick = 0;
+  const ULONGLONG now_tick = GetTickCount64();
+  if (msg == last_broadcast_msg && (now_tick - last_broadcast_tick) < 5000) {
+    return;
+  }
+  last_broadcast_msg = msg;
+  last_broadcast_tick = now_tick;
   for (const auto& id : ConnectedControllers()) {
     if (UsesHostMirror(id)) continue;
     const int ret = SendControllerData(id, msg.data(), msg.size(),

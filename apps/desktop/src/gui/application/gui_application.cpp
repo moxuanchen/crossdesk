@@ -2492,7 +2492,13 @@ void GuiApplication::ApplyWindowThemes() {
   SetMacApplicationTheme(preference);
 #endif
   ui_theme::Apply(ui_->main, preference);
-  ui_theme::Apply(ui_->wall, preference);
+  if (ui_->wall) ui_theme::Apply(ui_->wall, preference);
+#if _WIN32
+  ConfigureWindowsNativeTitlebar(ui_->main);
+  if (ui_->wall && ui_->wall->window().is_visible()) {
+    ConfigureWindowsNativeTitlebar(ui_->wall);
+  }
+#endif
   for (const auto& [_, stream] : ui_->streams) {
     ui_theme::Apply(stream.window, preference);
     for (const auto& [_, display] : stream.display_windows)
@@ -3958,12 +3964,14 @@ void GuiApplication::UpdateTickInterval() {
   const auto visible = [](const auto& window) {
     return window->window().is_visible() && !window->window().is_minimized();
   };
-  const bool active = exit_ || visible(ui_->main) || visible(ui_->wall) ||
+  const bool active = exit_ || visible(ui_->wall) ||
       !ui_->streams.empty() || !ui_->file_browsers.empty() ||
       !ui_->batch_operations.empty() || show_connection_status_window_ ||
       !session_cleanup_tasks_.empty() || !controller_cleanup_tasks_.empty() ||
-      connection_peer_cleanup_.valid() || HasActiveSession();
-  // Tray actions, instance activation and incoming LAN requests are polled here.
+      connection_peer_cleanup_.valid() || lan_connecting_ != nullptr ||
+      ui_->proxy_check.valid() || HasActiveSession();
+  // Slint handles animations and input on its own vsync loop; idle background
+  // polling (tray, LAN, instance activation) only needs 100 ms.
   const auto interval = active ? 16ms : 100ms;
   if (ui_->timer.interval() != interval)
     ui_->timer.start(slint::TimerMode::Repeated, interval, [this] { Tick(); });
@@ -5192,7 +5200,9 @@ void GuiApplication::SyncMainWindow() {
 #if _WIN32
   ConfigureWindowsWindowIcons(ui_->main->window().win32_hwnd());
   ConfigureWindowsNativeTitlebar(ui_->main);
-  ConfigureWindowsNativeTitlebar(ui_->wall);
+  if (ui_->wall && ui_->wall->window().is_visible()) {
+    ConfigureWindowsNativeTitlebar(ui_->wall);
+  }
 #endif
 #if defined(__APPLE__)
   if (ui_->main_native_titlebar_attempts > 0) {
@@ -10323,6 +10333,10 @@ void GuiApplication::SyncGallery() {
   if (!ui_) return;
   SyncAudioPlayback();
   SyncWindowGeometry(false);
+  if (!ui_->wall->window().is_visible() && ui_->gallery_control_id.empty() &&
+      !ui_->gallery_transition.Active()) {
+    return;
+  }
   SyncWindowGeometry(true);
   auto& window = ui_->wall->window();
   const auto current_size = window.size();

@@ -20,6 +20,10 @@ inline constexpr wchar_t kCrossDeskSessionHelperPipePrefix[] =
     L"\\\\.\\pipe\\CrossDeskSessionHelper-";
 inline constexpr wchar_t kCrossDeskSecureInputHelperPipePrefix[] =
     L"\\\\.\\pipe\\CrossDeskSecureInputHelper-";
+// [custom] Dedicated 4 KB persistent pipe for high-rate mouse/keyboard IPC.
+inline constexpr wchar_t kCrossDeskSecureInputFastPipePrefix[] =
+    L"\\\\.\\pipe\\CrossDeskSecureInputFast-";
+inline constexpr DWORD kCrossDeskSecureInputFastPipeBufferBytes = 4096;
 inline constexpr char kCrossDeskSessionHelperStatusCommand[] = "status";
 inline constexpr char kCrossDeskSecureInputKeyboardCommandPrefix[] =
     "keyboard:";
@@ -83,6 +87,11 @@ inline std::wstring GetCrossDeskSessionHelperPipeName(DWORD session_id) {
 
 inline std::wstring GetCrossDeskSecureInputHelperPipeName(DWORD session_id) {
   return std::wstring(kCrossDeskSecureInputHelperPipePrefix) +
+         std::to_wstring(session_id);
+}
+
+inline std::wstring GetCrossDeskSecureInputFastPipeName(DWORD session_id) {
+  return std::wstring(kCrossDeskSecureInputFastPipePrefix) +
          std::to_wstring(session_id);
 }
 

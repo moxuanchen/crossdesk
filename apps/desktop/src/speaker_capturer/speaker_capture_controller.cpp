@@ -232,7 +232,9 @@ void SpeakerCaptureController::Run(const std::shared_ptr<State>& state) {
             next_health_check = now + state->policy.health_interval;
             if (cancelled()) break;
           }
-          if (state->queue.HasFrame()) state->DeliverFrame(lock);
+          while (!cancelled() && state->queue.HasFrame()) {
+            state->DeliverFrame(lock);
+          }
         }
       }
       state->callback_attempt = 0;

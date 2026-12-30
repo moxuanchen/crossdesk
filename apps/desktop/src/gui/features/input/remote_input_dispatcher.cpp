@@ -52,15 +52,26 @@ RemoteInputDispatcher::Result RemoteInputDispatcher::Push(
     if (IsMove(action) && action.pointer_sequence <= latest) return Result::rejected;
     latest = std::max(latest, action.pointer_sequence);
   }
-  // An absolute position supersedes an earlier position. Each relative delta
-  // contributes to the movement and must be delivered in order.
-  if (!completion && IsMove(action) && !action.m.relative && !pending_.empty()) {
+  // An absolute position supersedes an earlier position. Consecutive relative
+  // mouse moves can be losslessly summed into one delta on the same display.
+  if (!completion && IsMove(action) && !pending_.empty()) {
     auto& last = pending_.back();
     if (!last.completion && last.id == id && last.IsInput() &&
-        IsMove(*last.action) && !last.action->m.relative) {
-      last.action = action;
-      last.queued_at = Clock::now();
-      return Result::coalesced;
+        IsMove(*last.action) && last.action->m.relative == action.m.relative) {
+      if (!action.m.relative) {
+        last.action = action;
+        last.queued_at = Clock::now();
+        return Result::coalesced;
+      }
+      if (last.action->display_id == action.display_id &&
+          last.action->m.flag == action.m.flag &&
+          last.action->m.s == action.m.s &&
+          last.action->m.wheel_delta == action.m.wheel_delta) {
+        last.action->m.dx += action.m.dx;
+        last.action->m.dy += action.m.dy;
+        last.queued_at = Clock::now();
+        return Result::coalesced;
+      }
     }
   }
   // Replace only a matching set of moves. A finger entering or leaving the

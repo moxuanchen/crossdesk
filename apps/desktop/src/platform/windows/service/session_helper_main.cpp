@@ -2881,12 +2881,106 @@ void HandleSecureInputHelperPipeClient(
   CloseHandle(pipe);
 }
 
+// [custom] Persistent 4 KB message-mode pipe for high-rate mouse/keyboard input.
+// Avoids allocating a 16 MB pipe buffer and spawning a detached thread per event.
+void SecureInputFastPipeServerLoop(HANDLE stop_event, DWORD session_id) {
+  IpcSecurityAttributes security_attributes;
+  SECURITY_ATTRIBUTES* pipe_attributes = nullptr;
+  if (security_attributes.Initialize()) {
+    pipe_attributes = security_attributes.get();
+  }
+
+  std::wstring pipe_name =
+      crossdesk::GetCrossDeskSecureInputFastPipeName(session_id);
+  HANDLE pipe = CreateNamedPipeW(
+      pipe_name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+      PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT, 1,
+      crossdesk::kCrossDeskSecureInputFastPipeBufferBytes,
+      crossdesk::kCrossDeskSecureInputFastPipeBufferBytes, 0, pipe_attributes);
+  if (pipe == INVALID_HANDLE_VALUE) {
+    LOG_WARN("CreateNamedPipeW failed for fast input pipe, error={}",
+             GetLastError());
+    return;
+  }
+  HANDLE event_handle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (event_handle == nullptr) {
+    CloseHandle(pipe);
+    return;
+  }
+
+  char buffer[crossdesk::kSecureInputCommandBufferBytes] = {0};
+  while (stop_event == nullptr ||
+         WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0) {
+    OVERLAPPED overlapped{};
+    overlapped.hEvent = event_handle;
+    ResetEvent(event_handle);
+
+    BOOL connected = ConnectNamedPipe(pipe, &overlapped);
+    DWORD connect_error = connected ? ERROR_SUCCESS : GetLastError();
+    if (!connected && connect_error == ERROR_PIPE_CONNECTED) {
+      connected = TRUE;
+    } else if (!connected && connect_error != ERROR_IO_PENDING) {
+      DisconnectNamedPipe(pipe);
+      if (stop_event != nullptr) WaitForSingleObject(stop_event, 50);
+      continue;
+    }
+
+    if (!connected) {
+      if (stop_event != nullptr) {
+        HANDLE wait_handles[] = {stop_event, overlapped.hEvent};
+        DWORD wait_result =
+            WaitForMultipleObjects(2, wait_handles, FALSE, INFINITE);
+        if (wait_result != WAIT_OBJECT_0 + 1) {
+          CancelIoEx(pipe, &overlapped);
+          DWORD ignored = 0;
+          GetOverlappedResult(pipe, &overlapped, &ignored, TRUE);
+          break;
+        }
+      } else {
+        WaitForSingleObject(overlapped.hEvent, INFINITE);
+      }
+    }
+
+    while (stop_event == nullptr ||
+           WaitForSingleObject(stop_event, 0) != WAIT_OBJECT_0) {
+      DWORD bytes_read = 0;
+      DWORD error = ERROR_SUCCESS;
+      if (!crossdesk::pipe_deadline_detail::Transfer(
+              pipe, event_handle, false, buffer, sizeof(buffer) - 1,
+              GetTickCount64() + 5000, &bytes_read, &error)) {
+        if (error == ERROR_SEM_TIMEOUT) continue;
+        break;
+      }
+      if (bytes_read == 0) break;
+      std::vector<uint8_t> response = HandleSecureInputHelperCommand(
+          std::string(buffer, buffer + bytes_read), pipe, nullptr, nullptr,
+          nullptr, {}, 0);
+      if (!response.empty()) {
+        DWORD bytes_written = 0;
+        if (!crossdesk::pipe_deadline_detail::Transfer(
+                pipe, event_handle, true, response.data(),
+                static_cast<DWORD>(response.size()), GetTickCount64() + 1000,
+                &bytes_written, &error)) {
+          break;
+        }
+      }
+    }
+    DisconnectNamedPipe(pipe);
+  }
+
+  CloseHandle(event_handle);
+  CloseHandle(pipe);
+}
+
 void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
   auto capture_state = std::make_shared<SecureSharedCaptureState>();
   capture_state->session_id = session_id;
   auto virtual_display_job = std::make_shared<VirtualDisplayJobState>();
   auto privacy_display =
       std::make_shared<PrivacyDisplayGuardState>(session_id, stop_event);
+
+  std::thread fast_input_thread(SecureInputFastPipeServerLoop, stop_event,
+                                session_id);
 
   IpcSecurityAttributes security_attributes;
   SECURITY_ATTRIBUTES* pipe_attributes = nullptr;
@@ -2960,6 +3054,9 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
         .detach();
   }
 
+  if (fast_input_thread.joinable()) {
+    fast_input_thread.join();
+  }
   privacy_display->Shutdown();
   capture_state->lifecycle.Shutdown();
 }

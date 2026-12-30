@@ -122,21 +122,155 @@ inline bool QueryNamedPipeWithDeadline(const std::wstring& name,
     *error = "pipe_write_failed";
     return false;
   }
-  std::vector<uint8_t> chunk(64 * 1024);
+  uint8_t stack_chunk[4096];
+  std::vector<uint8_t> heap_chunk;
+  uint8_t* chunk_ptr = stack_chunk;
+  DWORD chunk_size = static_cast<DWORD>(sizeof(stack_chunk));
   while (true) {
-    const bool complete = Transfer(pipe.value, event.value, false, chunk.data(),
-                                   static_cast<DWORD>(chunk.size()), deadline,
+    const bool complete = Transfer(pipe.value, event.value, false, chunk_ptr,
+                                   chunk_size, deadline,
                                    &transferred, error_code);
     if (!complete && *error_code != ERROR_MORE_DATA) {
       response->clear();
       *error = "pipe_read_failed";
       return false;
     }
-    response->insert(response->end(), chunk.begin(),
-                     chunk.begin() + transferred);
+    response->insert(response->end(), chunk_ptr, chunk_ptr + transferred);
     if (complete) return true;
+    if (heap_chunk.empty()) {
+      heap_chunk.resize(64 * 1024);
+      chunk_ptr = heap_chunk.data();
+      chunk_size = static_cast<DWORD>(heap_chunk.size());
+    }
   }
 }
+
+// Reusable message-mode pipe client to avoid CreateFileW/CreateEventW/CloseHandle per event.
+class PersistentNamedPipeClient {
+ public:
+  PersistentNamedPipeClient() = default;
+  ~PersistentNamedPipeClient() { Reset(); }
+  PersistentNamedPipeClient(const PersistentNamedPipeClient&) = delete;
+  PersistentNamedPipeClient& operator=(const PersistentNamedPipeClient&) = delete;
+
+  void Reset() {
+    if (pipe_ != INVALID_HANDLE_VALUE) {
+      CloseHandle(pipe_);
+      pipe_ = INVALID_HANDLE_VALUE;
+    }
+    if (event_ != nullptr) {
+      CloseHandle(event_);
+      event_ = nullptr;
+    }
+    connected_name_.clear();
+  }
+
+  bool Query(const std::wstring& name, const std::string& command,
+             DWORD timeout_ms, std::vector<uint8_t>* response,
+             std::string* error, DWORD* error_code) {
+    using namespace pipe_deadline_detail;
+    response->clear();
+    error->clear();
+    *error_code = ERROR_SUCCESS;
+    const ULONGLONG deadline = GetTickCount64() + timeout_ms;
+    if (pipe_ != INVALID_HANDLE_VALUE && connected_name_ != name) Reset();
+
+    auto connect = [&]() -> bool {
+      Reset();
+      while (true) {
+        const DWORD remaining = Remaining(deadline);
+        if (remaining == 0) break;
+        if (WaitNamedPipeW(name.c_str(), remaining)) {
+          pipe_ = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                              nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED,
+                              nullptr);
+          if (pipe_ != INVALID_HANDLE_VALUE) break;
+        }
+        *error_code = GetLastError();
+        if (*error_code != ERROR_FILE_NOT_FOUND &&
+            *error_code != ERROR_PIPE_BUSY &&
+            *error_code != ERROR_SEM_TIMEOUT)
+          break;
+        Sleep((std::min)(DWORD{10}, Remaining(deadline)));
+      }
+      if (pipe_ == INVALID_HANDLE_VALUE) {
+        *error = "pipe_unavailable";
+        if (*error_code == ERROR_SUCCESS) *error_code = ERROR_SEM_TIMEOUT;
+        return false;
+      }
+      DWORD mode = PIPE_READMODE_MESSAGE;
+      if (!SetNamedPipeHandleState(pipe_, &mode, nullptr, nullptr)) {
+        *error_code = GetLastError();
+        *error = "pipe_connect_failed";
+        Reset();
+        return false;
+      }
+      event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+      if (event_ == nullptr) {
+        *error_code = GetLastError();
+        *error = "pipe_connect_failed";
+        Reset();
+        return false;
+      }
+      connected_name_ = name;
+      return true;
+    };
+
+    const bool reused = (pipe_ != INVALID_HANDLE_VALUE);
+    if (!reused && !connect()) return false;
+
+    DWORD transferred = 0;
+    if (!Transfer(pipe_, event_, true, const_cast<char*>(command.data()),
+                  static_cast<DWORD>(command.size()), deadline, &transferred,
+                  error_code) ||
+        transferred != command.size()) {
+      const DWORD write_err = *error_code;
+      Reset();
+      // Safe to reconnect once only when the write failed on a stale reused handle.
+      if (reused && (write_err == ERROR_BROKEN_PIPE ||
+                     write_err == ERROR_NO_DATA ||
+                     write_err == ERROR_PIPE_NOT_CONNECTED) &&
+          Remaining(deadline) > 0 && connect() &&
+          Transfer(pipe_, event_, true, const_cast<char*>(command.data()),
+                   static_cast<DWORD>(command.size()), deadline, &transferred,
+                   error_code) &&
+          transferred == command.size()) {
+        // Proceed to read response on the fresh connection.
+      } else {
+        *error = "pipe_write_failed";
+        return false;
+      }
+    }
+
+    uint8_t stack_chunk[4096];
+    std::vector<uint8_t> heap_chunk;
+    uint8_t* chunk_ptr = stack_chunk;
+    DWORD chunk_size = static_cast<DWORD>(sizeof(stack_chunk));
+    while (true) {
+      const bool complete = Transfer(pipe_, event_, false, chunk_ptr,
+                                     chunk_size, deadline, &transferred,
+                                     error_code);
+      if (!complete && *error_code != ERROR_MORE_DATA) {
+        response->clear();
+        Reset();
+        *error = "pipe_read_failed";
+        return false;
+      }
+      response->insert(response->end(), chunk_ptr, chunk_ptr + transferred);
+      if (complete) return true;
+      if (heap_chunk.empty()) {
+        heap_chunk.resize(64 * 1024);
+        chunk_ptr = heap_chunk.data();
+        chunk_size = static_cast<DWORD>(heap_chunk.size());
+      }
+    }
+  }
+
+ private:
+  HANDLE pipe_ = INVALID_HANDLE_VALUE;
+  HANDLE event_ = nullptr;
+  std::wstring connected_name_;
+};
 
 }  // namespace crossdesk
 

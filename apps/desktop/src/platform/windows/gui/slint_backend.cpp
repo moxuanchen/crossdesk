@@ -2,8 +2,12 @@
 
 #include <slint.h>
 #include <windows.h>
+#include <dxgi.h>
+#include <winternl.h>
 
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <memory>
 #include <sstream>
@@ -26,6 +30,92 @@ std::string ErrorCode(DWORD code) {
   std::ostringstream text;
   text << "0x" << std::hex << std::uppercase << code;
   return text.str();
+}
+
+std::string ProbeCacheKey(SlintBackendPreference preference) {
+  std::ostringstream key;
+  key << "v1|" << static_cast<int>(preference);
+  using GetVersion = LONG(WINAPI*)(PRTL_OSVERSIONINFOW);
+  const auto get_version = reinterpret_cast<GetVersion>(
+      GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+  RTL_OSVERSIONINFOW version{};
+  version.dwOSVersionInfoSize = sizeof(version);
+  if (get_version && get_version(&version) == 0) {
+    key << "|os=" << version.dwMajorVersion << '.' << version.dwMinorVersion
+        << '.' << version.dwBuildNumber;
+  }
+  IDXGIFactory1* factory = nullptr;
+  if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),
+                                   reinterpret_cast<void**>(&factory))) &&
+      factory) {
+    IDXGIAdapter1* adapter = nullptr;
+    if (SUCCEEDED(factory->EnumAdapters1(0, &adapter)) && adapter) {
+      DXGI_ADAPTER_DESC1 desc{};
+      if (SUCCEEDED(adapter->GetDesc1(&desc))) {
+        key << "|gpu=" << std::hex << desc.VendorId << ':' << desc.DeviceId
+            << ':' << desc.Revision << std::dec;
+      }
+      LARGE_INTEGER driver{};
+      if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),
+                                                   &driver))) {
+        key << "|drv=" << driver.QuadPart;
+      }
+      adapter->Release();
+    }
+    factory->Release();
+  }
+  wchar_t exe[MAX_PATH]{};
+  const DWORD len = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  if (len > 0 && len < MAX_PATH) {
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    if (GetFileAttributesExW(exe, GetFileExInfoStandard, &info)) {
+      key << "|exe=" << info.nFileSizeHigh << ':' << info.nFileSizeLow << ':'
+          << info.ftLastWriteTime.dwHighDateTime << ':'
+          << info.ftLastWriteTime.dwLowDateTime;
+    }
+  }
+  return key.str();
+}
+
+std::filesystem::path ProbeCachePath() {
+  wchar_t base[MAX_PATH]{};
+  const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+  if (len == 0 || len >= MAX_PATH) return {};
+  return std::filesystem::path(base) / L"CrossDesk" / L"slint_probe_cache.txt";
+}
+
+bool TryReadProbeCache(const std::string& key, std::string* error_out) {
+  const auto path = ProbeCachePath();
+  if (path.empty()) return false;
+  std::ifstream in(path);
+  if (!in.is_open()) return false;
+  std::string cached_key;
+  std::string cached_status;
+  std::string cached_error;
+  if (!std::getline(in, cached_key) || !std::getline(in, cached_status))
+    return false;
+  if (cached_key != key) return false;
+  if (cached_status == "ok") {
+    error_out->clear();
+    return true;
+  }
+  if (cached_status == "software") {
+    std::getline(in, cached_error);
+    *error_out = cached_error.empty() ? "Cached software fallback" : cached_error;
+    return true;
+  }
+  return false;
+}
+
+void WriteProbeCache(const std::string& key, const std::string& error) {
+  const auto path = ProbeCachePath();
+  if (path.empty()) return;
+  std::error_code ec;
+  std::filesystem::create_directories(path.parent_path(), ec);
+  std::ofstream out(path, std::ios::trunc);
+  if (!out.is_open()) return;
+  out << key << '\n' << (error.empty() ? "ok" : "software") << '\n';
+  if (!error.empty()) out << error << '\n';
 }
 
 std::string ProbeSlintRenderer(DWORD timeout_ms, SlintBackendPreference preference) {
@@ -126,10 +216,17 @@ SlintBackendSelection ConfigureWindowsSlintBackend(SlintBackendPreference prefer
       return {true, backend, "Using saved Slint backend"};
   }
 
-  // Slint creates its own GL context. A successful SDL/WGL capability check
-  // cannot validate it, and a Rust panic cannot be caught by C++ exceptions.
-  // Exercise Slint in a separate process without touching GL in this process.
-  const std::string error = ProbeSlintRenderer(probe_timeout_ms, preference);
+  // Cache successful/fallback probe results keyed by OS, GPU, driver, and EXE
+  // metadata so repeat launches skip spawning a child probe process.
+  const std::string cache_key = ProbeCacheKey(preference);
+  std::string error;
+  if (!TryReadProbeCache(cache_key, &error)) {
+    // Slint creates its own GL context. A successful SDL/WGL capability check
+    // cannot validate it, and a Rust panic cannot be caught by C++ exceptions.
+    // Exercise Slint in a separate process without touching GL in this process.
+    error = ProbeSlintRenderer(probe_timeout_ms, preference);
+    WriteProbeCache(cache_key, error);
+  }
   if (error.empty()) {
     return {true, preference == SlintBackendPreference::gpu ? backend : "default",
             "Slint renderer probe rendered successfully"};

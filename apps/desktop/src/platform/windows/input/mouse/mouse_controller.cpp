@@ -130,8 +130,8 @@ bool PlatformMouseController::InjectSingleFinger(HSYNTHETICPOINTERDEVICE device,
   info.ptPixelLocation = {position.x - virtual_origin.x, position.y - virtual_origin.y};
   const bool changed = position.x != stroke.last.x || position.y != stroke.last.y;
   if (phase == TouchPhase::up && stroke.dragging) {
-    // A final move can arrive only in the lift packet. Explorer must see
-    // the drag position for one input frame before the contact disappears.
+    // A final move can arrive only in the lift packet. Deliver it before the
+    // lift without blocking the single input dispatcher thread with a sleep.
     if (changed) {
       auto move = pointer;
       move.touchInfo.pointerInfo.pointerFlags =
@@ -139,7 +139,6 @@ bool PlatformMouseController::InjectSingleFinger(HSYNTHETICPOINTERDEVICE device,
       if (!InjectPointers(device, &move, 1)) return false;
       stroke.last_move = Clock::now();
     }
-    std::this_thread::sleep_until(stroke.last_move + std::chrono::milliseconds(16));
   }
   if (!InjectPointers(device, &pointer, 1)) return false;
   if (phase == TouchPhase::move && changed) stroke.last_move = Clock::now();
