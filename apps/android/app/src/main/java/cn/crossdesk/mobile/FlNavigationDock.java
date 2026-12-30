@@ -59,8 +59,19 @@ final class FlNavigationDock extends FrameLayout {
     private float dragStartX;
     private int dragHoverIndex = -1;
 
-    private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::invalidateBackdrop;
+    private final RectF drawnRect = new RectF();
+    private int lastBackdropScrollY = Integer.MIN_VALUE;
+    private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::invalidateBackdropOnScroll;
     private ViewTreeObserver attachedObserver;
+
+    private void invalidateBackdropOnScroll() {
+        View src = backdropSource;
+        if (src == null) return;
+        int sy = src.getScrollY();
+        if (lastBackdropScrollY != Integer.MIN_VALUE && Math.abs(sy - lastBackdropScrollY) < 2) return;
+        lastBackdropScrollY = sy;
+        invalidateBackdrop();
+    }
 
     FlNavigationDock(MobileUi ui, String[] iconNames, String[] titles, int initial, IntConsumer onSelect) {
         super(ui.context);
@@ -120,20 +131,20 @@ final class FlNavigationDock extends FrameLayout {
                 if (!lensRect.isEmpty()) {
                     float growX = ui.dp(2.5f) * lift;
                     float growY = ui.dp(1.2f) * lift;
-                    RectF drawn = new RectF(
+                    drawnRect.set(
                             Math.max(getPaddingLeft() - ui.dp(1), lensRect.left - growX),
                             Math.max(getPaddingTop() - ui.dp(1), lensRect.top - growY),
                             Math.min(getWidth() - getPaddingRight() + ui.dp(1), lensRect.right + growX),
                             Math.min(getHeight() - getPaddingBottom() + ui.dp(1), lensRect.bottom + growY));
                     if (ui.liquidGlass) {
-                        FlLiquidGlass.drawGlassLens(canvas, drawn, lensPath, ui.dark, lift, ui.density,
+                        FlLiquidGlass.drawGlassLens(canvas, drawnRect, lensPath, ui.dark, lift, ui.density,
                                 lensPaint, lensRimPaint);
                     } else {
                         lensPaint.setShader(null);
                         lensPaint.setColor(ui.dockPlatter);
                         SuperellipseDrawable.buildSuperellipsePath(
-                                lensPath, drawn, drawn.height() * 0.5f, drawn.height() * 0.5f,
-                                drawn.height() * 0.5f, drawn.height() * 0.5f);
+                                lensPath, drawnRect, drawnRect.height() * 0.5f, drawnRect.height() * 0.5f,
+                                drawnRect.height() * 0.5f, drawnRect.height() * 0.5f);
                         canvas.drawPath(lensPath, lensPaint);
                     }
                 }

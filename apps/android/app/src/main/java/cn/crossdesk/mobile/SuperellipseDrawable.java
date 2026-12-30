@@ -220,7 +220,10 @@ final class SuperellipseDrawable extends Drawable {
     static final class Shadow extends Drawable {
         enum Level { E1, E2 }
 
+        private static final float SHADOW_SCALE = 0.5f;
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Rect srcRect = new Rect();
+        private final Rect dstRect = new Rect();
         private final float radiusPx;
         private final Level level;
         private final boolean dark;
@@ -238,35 +241,44 @@ final class SuperellipseDrawable extends Drawable {
 
         @Override
         protected void onBoundsChange(Rect bounds) {
+            Bitmap previous = bitmap;
             bitmap = null;
+            if (previous != null && !previous.isRecycled()) previous.recycle();
             if (bounds.isEmpty() || bounds.width() > 4096 || bounds.height() > 4096) return;
-            int bw = bounds.width() + pad * 2;
-            int bh = bounds.height() + pad * 2;
-            if (bw <= 0 || bh <= 0) return;
+            // Render blurred shadow at 0.5x resolution (75% less RAM/texture bandwidth).
+            int fullW = bounds.width() + pad * 2;
+            int fullH = bounds.height() + pad * 2;
+            int bw = Math.max(1, Math.round(fullW * SHADOW_SCALE));
+            int bh = Math.max(1, Math.round(fullH * SHADOW_SCALE));
+            float sPad = pad * SHADOW_SCALE;
+            float sW = bounds.width() * SHADOW_SCALE;
+            float sH = bounds.height() * SHADOW_SCALE;
+            float sRadius = radiusPx * SHADOW_SCALE;
+            float sDensity = density * SHADOW_SCALE;
             bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
             bitmap.setDensity(Bitmap.DENSITY_NONE);
             Canvas c = new Canvas(bitmap);
             Path p = new Path();
-            RectF rect = new RectF(pad, pad, pad + bounds.width(), pad + bounds.height());
-            buildSuperellipsePath(p, rect, radiusPx, radiusPx, radiusPx, radiusPx);
+            RectF rect = new RectF(sPad, sPad, sPad + sW, sPad + sH);
+            buildSuperellipsePath(p, rect, sRadius, sRadius, sRadius, sRadius);
 
             Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             paint.setColor(0xFF000000);
             if (level == Level.E1) {
                 if (dark) {
-                    drawLayer(c, p, paint, 1f * density, 2f * density, 0x52000000);
-                    drawLayer(c, p, paint, 8f * density, 16f * density, 0x66000000);
+                    drawLayer(c, p, paint, 1f * sDensity, 2f * sDensity, 0x52000000);
+                    drawLayer(c, p, paint, 8f * sDensity, 16f * sDensity, 0x66000000);
                 } else {
-                    drawLayer(c, p, paint, 1f * density, 2f * density, 0x0C000000);
-                    drawLayer(c, p, paint, 6f * density, 16f * density, 0x16000000);
+                    drawLayer(c, p, paint, 1f * sDensity, 2f * sDensity, 0x0C000000);
+                    drawLayer(c, p, paint, 6f * sDensity, 16f * sDensity, 0x16000000);
                 }
             } else {
                 if (dark) {
-                    drawLayer(c, p, paint, 2f * density, 4f * density, 0x66000000);
-                    drawLayer(c, p, paint, 12f * density, 24f * density, 0x8C000000);
+                    drawLayer(c, p, paint, 2f * sDensity, 4f * sDensity, 0x66000000);
+                    drawLayer(c, p, paint, 12f * sDensity, 24f * sDensity, 0x8C000000);
                 } else {
-                    drawLayer(c, p, paint, 2f * density, 4f * density, 0x12000000);
-                    drawLayer(c, p, paint, 10f * density, 24f * density, 0x22000000);
+                    drawLayer(c, p, paint, 2f * sDensity, 4f * sDensity, 0x12000000);
+                    drawLayer(c, p, paint, 10f * sDensity, 24f * sDensity, 0x22000000);
                 }
             }
             // [custom] Punch out the interior fill so translucent glass surfaces above never
@@ -275,6 +287,8 @@ final class SuperellipseDrawable extends Drawable {
             cutout.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
             cutout.setColor(0xFF000000);
             c.drawPath(p, cutout);
+            srcRect.set(0, 0, bw, bh);
+            dstRect.set(bounds.left - pad, bounds.top - pad, bounds.right + pad, bounds.bottom + pad);
         }
 
         private void drawLayer(Canvas c, Path p, Paint paint, float dy, float blur, int color) {
@@ -284,8 +298,8 @@ final class SuperellipseDrawable extends Drawable {
 
         @Override
         public void draw(Canvas canvas) {
-            if (bitmap != null) {
-                canvas.drawBitmap(bitmap, getBounds().left - pad, getBounds().top - pad, bitmapPaint);
+            if (bitmap != null && !bitmap.isRecycled()) {
+                canvas.drawBitmap(bitmap, srcRect, dstRect, bitmapPaint);
             }
         }
 

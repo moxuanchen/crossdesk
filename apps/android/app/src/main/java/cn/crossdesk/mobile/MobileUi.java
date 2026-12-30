@@ -334,6 +334,7 @@ final class MobileUi {
     @android.annotation.SuppressLint("ViewConstructor")
     static class Icon extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path scratch = new Path();
         private String name;
         private boolean filled;
 
@@ -377,7 +378,9 @@ final class MobileUi {
             paint.setStrokeJoin(Paint.Join.ROUND);
             switch (name) {
                 case "settings":
-                    Path gear = new Path();
+                    Path gear = scratch;
+                    gear.reset();
+                    gear.setFillType(Path.FillType.WINDING);
                     float[] toothAngles = {-17, -10, 10, 17};
                     for (int tooth = 0; tooth < 8; tooth++) {
                         for (int corner = 0; corner < 4; corner++) {
@@ -559,7 +562,8 @@ final class MobileUi {
                     path(c, 12, 17, 12, 21);
                     path(c, 7, 21, 17, 21);
                     if (name.equals("display")) break;
-                    Path eye = new Path();
+                    Path eye = scratch;
+                    eye.reset();
                     eye.setFillType(Path.FillType.EVEN_ODD);
                     eye.moveTo(5, 10);
                     eye.quadTo(12, 2, 19, 10);
@@ -648,7 +652,9 @@ final class MobileUi {
                     c.drawCircle(12, 12, 3, paint);
                     break;
                 case "eye_off":
-                    Path hiddenEye = new Path();
+                    Path hiddenEye = scratch;
+                    hiddenEye.reset();
+                    hiddenEye.setFillType(Path.FillType.WINDING);
                     hiddenEye.moveTo(10, 5);
                     hiddenEye.cubicTo(15, 4, 19, 8, 22, 12);
                     hiddenEye.quadTo(20.4f, 14.7f, 18, 17);
@@ -669,7 +675,9 @@ final class MobileUi {
         }
 
         private void path(Canvas c, float... values) {
-            Path p = new Path();
+            Path p = scratch;
+            p.reset();
+            p.setFillType(Path.FillType.WINDING);
             p.moveTo(values[0], values[1]);
             for (int i = 2; i < values.length; i += 2) p.lineTo(values[i], values[i + 1]);
             c.drawPath(p, paint);

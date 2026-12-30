@@ -22,6 +22,7 @@ final class AboutPages {
     private LinearLayout updateRow;
     private FlSpinnerView updateSpinner;
     private View updateProgressTrack, updateProgressFill;
+    private int lastDownloadButtonState = -1;
 
     AboutPages(MainActivity activity, MobileUi ui, Runnable settings, AppUpdateChecker updates, AppUpdateInstaller installer) {
         this.activity = activity;
@@ -90,7 +91,9 @@ final class AboutPages {
         SuperellipseDrawable.clipView(progressBox, ui.dp(4));
         updateProgressFill = new View(activity);
         updateProgressFill.setBackground(ui.background(ui.primaryFill, 4));
-        progressBox.addView(updateProgressFill, new android.widget.FrameLayout.LayoutParams(0, -1));
+        updateProgressFill.setPivotX(0f);
+        updateProgressFill.setScaleX(0f);
+        progressBox.addView(updateProgressFill, new android.widget.FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams progLp = ui.size(-1, 6);
         progLp.bottomMargin = ui.dp(10);
         updateCard.addView(progressBox, progLp);
@@ -138,37 +141,36 @@ final class AboutPages {
             updateProgressTrack.setVisibility(downloading ? View.VISIBLE : View.GONE);
             if (downloading) {
                 int pct = Math.max(0, Math.min(100, installer.progress));
-                updateProgressTrack.post(() -> {
-                    int w = updateProgressTrack.getWidth();
-                    if (w > 0) {
-                        android.view.ViewGroup.LayoutParams lp = updateProgressFill.getLayoutParams();
-                        lp.width = Math.round(w * pct / 100f);
-                        updateProgressFill.setLayoutParams(lp);
-                    }
-                });
+                updateProgressFill.setPivotX(0f);
+                updateProgressFill.setScaleX(pct / 100f);
             }
         }
 
+        int buttonState = downloading ? 1 : verifying ? 2 : ready ? 3 : 0;
         if (downloading) {
             downloadButton.setText(L10n.format("取消下载（{0}%）", installer.progress));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.destructive, ui.dp(22), true, ui.dark));
-            downloadButton.setTextColor(Color.WHITE);
-            downloadButton.setEnabled(true);
         } else if (verifying) {
             downloadButton.setText(L10n.tr("正在校验安装包…"));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.inset, ui.dp(22), false, ui.dark));
-            downloadButton.setTextColor(ui.secondary);
-            downloadButton.setEnabled(false);
         } else if (ready) {
             downloadButton.setText(L10n.tr("立即覆盖安装"));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(22), true, ui.dark));
-            downloadButton.setTextColor(Color.WHITE);
-            downloadButton.setEnabled(true);
         } else {
             downloadButton.setText(L10n.tr("下载并覆盖安装"));
-            downloadButton.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(22), true, ui.dark));
-            downloadButton.setTextColor(Color.WHITE);
-            downloadButton.setEnabled(true);
+        }
+        if (buttonState != lastDownloadButtonState) {
+            lastDownloadButtonState = buttonState;
+            if (downloading) {
+                downloadButton.setBackground(FlPressEffect.inkDrawable(ui.destructive, ui.dp(22), true, ui.dark));
+                downloadButton.setTextColor(Color.WHITE);
+                downloadButton.setEnabled(true);
+            } else if (verifying) {
+                downloadButton.setBackground(FlPressEffect.inkDrawable(ui.inset, ui.dp(22), false, ui.dark));
+                downloadButton.setTextColor(ui.secondary);
+                downloadButton.setEnabled(false);
+            } else {
+                downloadButton.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(22), true, ui.dark));
+                downloadButton.setTextColor(Color.WHITE);
+                downloadButton.setEnabled(true);
+            }
         }
         String status;
         boolean isError = false;

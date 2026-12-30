@@ -44,7 +44,6 @@ final class FlSwitch extends View {
         this.ui = ui;
         setClickable(true);
         setFocusable(true);
-        setLayerType(LAYER_TYPE_SOFTWARE, null);
     }
 
     boolean isChecked() {
@@ -167,10 +166,17 @@ final class FlSwitch extends View {
 
         int offThumb = ui.dark ? 0xFFB0B4BD : 0xFF7D8088;
         int thumbColor = lift > 0.1f ? Color.WHITE : blendColor(offThumb, Color.WHITE, p);
+        // Hardware-safe soft drop shadow without LAYER_TYPE_SOFTWARE CPU bitmap uploads.
+        float shadowAlpha = (0.10f + 0.12f * lift) * (isEnabled() ? 1f : 0.4f);
+        thumbPaint.clearShadowLayer();
+        thumbPaint.setColor(Color.argb(Math.round(shadowAlpha * 255), 0, 0, 0));
+        float shadowDy = ui.dp(1.2f + 0.8f * lift);
+        thumbRect.offset(0f, shadowDy);
+        canvas.drawRoundRect(thumbRect, thumbH * 0.5f, thumbH * 0.5f, thumbPaint);
+        thumbRect.offset(0f, -shadowDy);
+
         thumbPaint.setColor(thumbColor);
         thumbPaint.setAlpha(isEnabled() ? 255 : 140);
-        float shadowAlpha = (0.12f + 0.14f * lift) * (isEnabled() ? 1f : 0.4f);
-        thumbPaint.setShadowLayer(ui.dp(2f + 1.5f * lift), 0f, ui.dp(1f), Color.argb(Math.round(shadowAlpha * 255), 0, 0, 0));
         canvas.drawRoundRect(thumbRect, thumbH * 0.5f, thumbH * 0.5f, thumbPaint);
     }
 

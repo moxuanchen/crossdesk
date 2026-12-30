@@ -36,12 +36,14 @@ final class RemoteNetworkStatistics {
         String resolution(){return width>0&&height>0?width+" × "+height:"—";}
     }
     private static final class Frame {
-        final double time,latency;Frame(double time,double latency){this.time=time;this.latency=latency;}
+        final double time,latency;final int count;
+        Frame(double time,double latency,int count){this.time=time;this.latency=latency;this.count=count;}
     }
     private Report report;
     private String remoteEncoder="", host="—", captureMethod="";
     private double reportTime,rttTime,averageRtt=Double.NaN;
     private long lastFrameId;
+    private boolean resetPending;
     private int width,height;
     private final ArrayDeque<Frame> frames=new ArrayDeque<>();
     static double now(){return System.nanoTime()/1_000_000_000.0;}
@@ -59,17 +61,20 @@ final class RemoteNetworkStatistics {
         averageRtt=Double.isFinite(averageRtt)&&now-rttTime<3?averageRtt+.25*(value.rtt-averageRtt):value.rtt;rttTime=now;
     }
     synchronized void frame(long id,double latency,int width,int height,double now){
-        if(id<=lastFrameId||width<=0||height<=0)return;lastFrameId=id;this.width=width;this.height=height;
+        if(id<=lastFrameId||width<=0||height<=0)return;
+        // Count skipped native frame IDs so throttled JNI stats still report true FPS.
+        int delta=(lastFrameId>0&&!resetPending)?(int)Math.min(id-lastFrameId,240L):1;
+        resetPending=false;lastFrameId=id;this.width=width;this.height=height;
         // Native code validates clock calibration before adding local decode/render waits.
         // A valid but slow frame must not disappear just because its delay exceeds 5 s.
-        prune(now);frames.addLast(new Frame(now,Double.isFinite(latency)&&latency>=0?latency:Double.NaN));
+        prune(now);frames.addLast(new Frame(now,Double.isFinite(latency)&&latency>=0?latency:Double.NaN,Math.max(1,delta)));
         while(frames.size()>240)frames.removeFirst();
     }
-    synchronized void resetVideo(){frames.clear();width=height=0;}
+    synchronized void resetVideo(){frames.clear();width=height=0;resetPending=true;}
     synchronized Snapshot snapshot(double now){
-        prune(now);double total=0;int count=0;
-        for(Frame frame:frames)if(Double.isFinite(frame.latency)){total+=frame.latency;count++;}
-        return new Snapshot(now-reportTime<3?report:null,frames.size(),width,height,count==0?Double.NaN:total/count,now-rttTime<3?averageRtt:Double.NaN,remoteEncoder,report==null?"":report.decoder,host,captureMethod);
+        prune(now);double total=0;int count=0;int fps=0;
+        for(Frame frame:frames){fps+=frame.count;if(Double.isFinite(frame.latency)){total+=frame.latency;count++;}}
+        return new Snapshot(now-reportTime<3?report:null,fps,width,height,count==0?Double.NaN:total/count,now-rttTime<3?averageRtt:Double.NaN,remoteEncoder,report==null?"":report.decoder,host,captureMethod);
     }
     private void prune(double now){while(!frames.isEmpty()&&now-frames.peekFirst().time>=1)frames.removeFirst();}
     static String bitrate(long value){return value<0?"—":value>=1_000_000?String.format(Locale.ROOT,"%.1f Mbps",value/1_000_000.0):value>=1000?String.format(Locale.ROOT,"%.0f Kbps",value/1000.0):value+" bps";}

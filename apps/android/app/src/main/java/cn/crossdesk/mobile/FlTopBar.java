@@ -2,30 +2,23 @@ package cn.crossdesk.mobile;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.Shader;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 
 /**
- * [custom] Immersive frosted-glass top bar overlaid above scrollable page content:
- * - Transparent at scrollY == 0; fades in live RenderNode backdrop blur (API 31+) or frosted scrim,
- *   top specular sheen, and bottom hairline as content scrolls beneath it.
- * - Keeps the page title and top controls strictly above scrolled cards while allowing content
- *   to glide behind the header and status-bar region.
+ * [custom] FlClash top bar with collapsing large title and crisp scroll-edge fade.
+ * Per FlClash ios-measurements.md ("Top bar scroll edge"), avoids a full-width live blur
+ * band on scroll — saving an entire page-tree redraw + GPU blur pass every frame.
  */
 @android.annotation.SuppressLint("ViewConstructor")
 final class FlTopBar extends FrameLayout {
     private final MobileUi ui;
     private final int barHeightPx;
-    private final FlLiquidGlass.BackdropCapturer backdropCapturer;
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint sheenPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hairlinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    private View backdropSource;
     private View scrollInnerContent;
     private View expandedHeading;
     private View compactHeading;
@@ -38,10 +31,9 @@ final class FlTopBar extends FrameLayout {
         super(ui.context);
         this.ui = ui;
         this.barHeightPx = ui.dp(barHeightDp);
-        this.backdropCapturer = ui.liquidGlass ? new FlLiquidGlass.BackdropCapturer(ui.dark, ui.density, 18f) : null;
 
         setWillNotDraw(false);
-        setClickable(true);
+        setClickable(false);
         setSoundEffectsEnabled(false);
 
         FrameLayout slot = new FrameLayout(ui.context) {
@@ -58,7 +50,6 @@ final class FlTopBar extends FrameLayout {
     }
 
     void attachScroll(View backdropSource, View scrollView, View scrollInnerContent, int topGapPx) {
-        this.backdropSource = backdropSource;
         this.scrollInnerContent = scrollInnerContent;
         this.contentTopGapPx = topGapPx;
         applyContentTopPadding();
@@ -94,7 +85,6 @@ final class FlTopBar extends FrameLayout {
         if (compactHeading != null) {
             compactHeading.setAlpha(next);
             expandedHeading.setAlpha(1f - next);
-            if (isClickable() != (next > 0f)) setClickable(next > 0f);
             int compactAccess = next >= 1f ? IMPORTANT_FOR_ACCESSIBILITY_AUTO : IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS;
             int expandedAccess = next >= 1f ? IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS : IMPORTANT_FOR_ACCESSIBILITY_AUTO;
             if (compactHeading.getImportantForAccessibility() != compactAccess) {
@@ -102,10 +92,13 @@ final class FlTopBar extends FrameLayout {
                 expandedHeading.setImportantForAccessibility(expandedAccess);
             }
         }
+        boolean shouldClick = compactHeading != null && next > 0.05f;
+        if (isClickable() != shouldClick) setClickable(shouldClick);
         if (clamped != lastScrollY || Math.abs(next - scrollFraction) > 0.001f) {
+            boolean visualChanged = Math.abs(next - scrollFraction) > 0.004f;
             lastScrollY = clamped;
             scrollFraction = next;
-            invalidate();
+            if (visualChanged) invalidate();
         }
     }
 
@@ -123,44 +116,16 @@ final class FlTopBar extends FrameLayout {
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
-        if (scrollFraction > 0.001f && getWidth() > 0 && getHeight() > 0) {
+        if (scrollFraction > 0.004f && getWidth() > 0 && getHeight() > 0) {
             int w = getWidth();
             int h = getHeight();
             float f = scrollFraction;
-            boolean live = ui.liquidGlass
-                    && backdropCapturer != null
-                    && backdropSource != null
-                    && backdropCapturer.drawBackdrop(canvas, this, backdropSource, null, ui.background);
-
-            int topColor;
-            int botColor;
-            if (ui.liquidGlass && live) {
-                topColor = scaleAlpha(ui.dark ? 0xC216181D : 0xCCFAFBFD, f);
-                botColor = scaleAlpha(ui.dark ? 0xA8121316 : 0xB2EFEFF2, f);
-            } else if (ui.liquidGlass) {
-                topColor = scaleAlpha(ui.dark ? 0xEE181A20 : 0xF2F7F8FB, f);
-                botColor = scaleAlpha(ui.dark ? 0xE0121316 : 0xE4EFEFF2, f);
-            } else {
-                int flat = scaleAlpha(ui.dark ? 0xF5121316 : 0xF5EFEFF2, f);
-                topColor = flat;
-                botColor = flat;
-            }
-            fillPaint.setShader(new LinearGradient(
-                    0f, 0f, 0f, h,
-                    new int[]{topColor, botColor}, null, Shader.TileMode.CLAMP));
+            int base = ui.dark ? 0xEB121316 : 0xEBEFEFF2;
+            fillPaint.setColor(scaleAlpha(base, f));
             canvas.drawRect(0f, 0f, w, h, fillPaint);
 
-            if (ui.liquidGlass) {
-                float sheenBottom = Math.min(h * 0.55f, topInset + 28f * ui.density);
-                int sheenTop = scaleAlpha(ui.dark ? 0x14FFFFFF : 0x2CFFFFFF, f);
-                sheenPaint.setShader(new LinearGradient(
-                        0f, 0f, 0f, sheenBottom,
-                        new int[]{sheenTop, 0x00FFFFFF}, null, Shader.TileMode.CLAMP));
-                canvas.drawRect(0f, 0f, w, sheenBottom, sheenPaint);
-            }
-
             float hairlinePx = Math.max(1f, 0.5f * ui.density);
-            hairlinePaint.setColor(scaleAlpha(ui.dark ? 0x22FFFFFF : 0x16000000, f));
+            hairlinePaint.setColor(scaleAlpha(ui.dividerColor, f));
             canvas.drawRect(0f, h - hairlinePx, w, h, hairlinePaint);
         }
         super.dispatchDraw(canvas);

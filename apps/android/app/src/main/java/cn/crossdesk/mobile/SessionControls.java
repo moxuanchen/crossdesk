@@ -87,6 +87,9 @@ final class SessionControls extends FrameLayout {
         if (remoteList != null) remoteList.receive(event);
     }
     private String menuPage="controls";
+    private int lastPrivacyButtonState = -1;
+    private int lastMenuViewportW = -1, lastMenuViewportH = -1;
+    private boolean menuMeasureDirty = true;
     private RemoteNetworkStatistics.Snapshot network=new RemoteNetworkStatistics().snapshot(0);
     private RemoteVideoSettings settings=new RemoteVideoSettings(1);
     private final java.util.List<SettingRow> settingRows=new java.util.ArrayList<>();
@@ -457,6 +460,8 @@ final class SessionControls extends FrameLayout {
         boolean firstOpen = menu == null;
         cancelMouseInput();
         closeMenu(false);menuPage=page;
+        lastPrivacyButtonState = -1;
+        menuMeasureDirty = true;
         shield=new View(getContext());
         // [custom] Subtle scrim separates the floating menu cleanly from bright remote desktops.
         shield.setBackgroundColor(0x38000000);
@@ -700,13 +705,17 @@ final class SessionControls extends FrameLayout {
         }
         if(privacyButton==null)return;
         boolean enabled=privacy.enabled(now);String action=privacy.active()?L10n.tr("关闭隐私屏"):L10n.tr("开启隐私屏");
+        int privacyState = enabled ? 1 : 0;
         privacyIcon.setName(enabled?"eye_off":"eye");
         privacyIcon.setColor(enabled ? Color.WHITE : ui.ink);
         privacyIcon.setFilled(enabled);
         privacyCaption.setText(privacy.buttonTitle(now));
         privacyCaption.setTextColor(enabled ? Color.WHITE : ui.ink);
-        privacyButton.setBackground(FlPressEffect.inkDrawable(
-                enabled ? ui.primaryFill : (ui.dark ? ui.inset : ui.block), ui.dp(16), enabled, ui.dark));
+        if (privacyState != lastPrivacyButtonState) {
+            lastPrivacyButtonState = privacyState;
+            privacyButton.setBackground(FlPressEffect.inkDrawable(
+                    enabled ? ui.primaryFill : (ui.dark ? ui.inset : ui.block), ui.dp(16), enabled, ui.dark));
+        }
         privacyButton.setSelected(enabled);
         privacyButton.setContentDescription(action+"，"+privacy.status(now));
         privacyButton.setEnabled(privacy.canToggle(now));privacyButton.setAlpha(privacyButton.isEnabled()?1f:.45f);
@@ -1010,11 +1019,17 @@ final class SessionControls extends FrameLayout {
         super.onMeasure(widthSpec,heightSpec);
         boolean resized=false;
         if(menu!=null){
-            // Use this traversal's viewport, including rotation/inset changes, before drawing.
-            ViewGroup.LayoutParams p=menu.getLayoutParams();int width=panelWidth(getMeasuredWidth()),height=panelHeight(getMeasuredHeight());
-            // panelHeight performed an unconstrained measurement; always
-            // measure again with the final cap, even when it did not change.
-            p.width=width;p.height=height;resized=true;
+            int mw = getMeasuredWidth(), mh = getMeasuredHeight();
+            if (menuMeasureDirty || mw != lastMenuViewportW || mh != lastMenuViewportH) {
+                menuMeasureDirty = false;
+                lastMenuViewportW = mw;
+                lastMenuViewportH = mh;
+                ViewGroup.LayoutParams p=menu.getLayoutParams();
+                int width=panelWidth(mw),height=panelHeight(mh);
+                if (p.width != width || p.height != height) {
+                    p.width=width;p.height=height;resized=true;
+                }
+            }
         }
         if(keyboard.isOpen()){
             LayoutParams p=(LayoutParams)keyboard.getLayoutParams();

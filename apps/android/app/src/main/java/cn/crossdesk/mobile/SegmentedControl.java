@@ -29,6 +29,7 @@ final class SegmentedControl extends LinearLayout {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path thumbPath = new Path();
+    private final RectF lastThumbBounds = new RectF();
     private final RectF highlight = new RectF(), destination = new RectF();
     private final float radius;
     private final IntConsumer changed;
@@ -202,7 +203,10 @@ final class SegmentedControl extends LinearLayout {
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (!highlight.isEmpty()) {
-            SuperellipseDrawable.buildSuperellipsePath(thumbPath, highlight, radius, radius, radius, radius);
+            if (!highlight.equals(lastThumbBounds)) {
+                lastThumbBounds.set(highlight);
+                SuperellipseDrawable.buildSuperellipsePath(thumbPath, highlight, radius, radius, radius, radius);
+            }
             canvas.drawPath(thumbPath, paint);
         }
         super.dispatchDraw(canvas);

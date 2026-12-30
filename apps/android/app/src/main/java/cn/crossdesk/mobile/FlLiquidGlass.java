@@ -86,6 +86,7 @@ final class FlLiquidGlass {
 
         @TargetApi(31)
         private static final class Api31Impl {
+            private static final float CAPTURE_SCALE = 0.25f;
             private static boolean capturing;
             private final RenderNode node;
             private final int[] targetLoc = new int[2];
@@ -95,7 +96,9 @@ final class FlLiquidGlass {
                 node = new RenderNode("FlLiquidGlassBackdrop");
                 ColorMatrix cm = new ColorMatrix();
                 cm.setSaturation(dark ? 1.48f : 1.56f);
-                RenderEffect blur = RenderEffect.createBlurEffect(blurRadiusPx, blurRadiusPx, Shader.TileMode.CLAMP);
+                // Scale blur radius proportionally with the 0.25x downsampled capture (~16x cheaper GPU pass).
+                float scaledBlur = Math.max(1f, blurRadiusPx * CAPTURE_SCALE);
+                RenderEffect blur = RenderEffect.createBlurEffect(scaledBlur, scaledBlur, Shader.TileMode.CLAMP);
                 RenderEffect vibrancy = RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(cm));
                 node.setRenderEffect(RenderEffect.createChainEffect(vibrancy, blur));
             }
@@ -108,12 +111,15 @@ final class FlLiquidGlass {
                     source.getLocationInWindow(sourceLoc);
                     int dx = targetLoc[0] - sourceLoc[0];
                     int dy = targetLoc[1] - sourceLoc[1];
-                    int rw = target.getWidth() + pad * 2;
-                    int rh = target.getHeight() + pad * 2;
-                    if (rw <= 0 || rh <= 0 || rw > 4096 || rh > 4096) return false;
+                    int fullW = target.getWidth() + pad * 2;
+                    int fullH = target.getHeight() + pad * 2;
+                    if (fullW <= 0 || fullH <= 0 || fullW > 4096 || fullH > 4096) return false;
+                    int rw = Math.max(1, Math.round(fullW * CAPTURE_SCALE));
+                    int rh = Math.max(1, Math.round(fullH * CAPTURE_SCALE));
                     node.setPosition(0, 0, rw, rh);
                     RecordingCanvas rc = node.beginRecording(rw, rh);
                     try {
+                        rc.scale(CAPTURE_SCALE, CAPTURE_SCALE);
                         if (backgroundFillColor != 0) rc.drawColor(backgroundFillColor);
                         rc.translate(pad - dx, pad - dy);
                         source.draw(rc);
@@ -127,6 +133,7 @@ final class FlLiquidGlass {
                         canvas.clipRect(0, 0, target.getWidth(), target.getHeight());
                     }
                     canvas.translate(-pad, -pad);
+                    canvas.scale(1f / CAPTURE_SCALE, 1f / CAPTURE_SCALE);
                     canvas.drawRenderNode(node);
                     canvas.restoreToCount(save);
                     return true;
@@ -138,6 +145,23 @@ final class FlLiquidGlass {
             }
         }
     }
+
+    private static final float[] BODY_STOPS = {0f, 0.52f, 1f};
+    private static final float[] SHEEN_STOPS = {0f, 0.45f, 1f};
+    private static final float[] RIM_STOPS = {0f, 0.28f, 0.62f, 1f};
+    private static final float[] LENS_FILL_STOPS = {0f, 0.55f, 1f};
+    private static final int[] DARK_SHEEN_COLORS = {0x2CFFFFFF, 0x0AFFFFFF, 0x00FFFFFF};
+    private static final int[] LIGHT_SHEEN_COLORS = {0x68FFFFFF, 0x1AFFFFFF, 0x00FFFFFF};
+    private static final int[] DARK_RIM_COLORS = {0x7AFFFFFF, 0x26FFFFFF, 0x0EFFFFFF, 0x4EFFFFFF};
+    private static final int[] LIGHT_RIM_COLORS = {0xFAFFFFFF, 0x78FFFFFF, 0x1C000000, 0xCEFFFFFF};
+    private static final int[] DARK_BODY_LIVE = {0xB42E323D, 0x941E2129, 0xA8282C36};
+    private static final int[] DARK_BODY_SOLID = {0xF22D313B, 0xEA22252E, 0xF02A2E38};
+    private static final int[] LIGHT_BODY_LIVE = {0xC8FFFFFF, 0x92F2F5FC, 0xB8FFFFFF};
+    private static final int[] LIGHT_BODY_SOLID = {0xF6FFFFFF, 0xEEF3F5FA, 0xF4FAFBFD};
+    private static final int[] DARK_LENS_RIM = {0x66FFFFFF, 0x18FFFFFF, 0x3AFFFFFF};
+    private static final int[] LIGHT_LENS_RIM = {0xF4FFFFFF, 0x44FFFFFF, 0xAAFFFFFF};
+    private static final RectF SCRATCH_RIM = new RectF();
+    private static final RectF SCRATCH_LENS_RIM = new RectF();
 
     /**
      * Paints the multi-layer optical Liquid Glass overlay:
@@ -165,46 +189,36 @@ final class FlLiquidGlass {
                     Color.argb(botAlpha, r, g, b)
             };
         } else if (dark) {
-            bodyColors = liveBackdrop
-                    ? new int[]{0xB42E323D, 0x941E2129, 0xA8282C36}
-                    : new int[]{0xF22D313B, 0xEA22252E, 0xF02A2E38};
+            bodyColors = liveBackdrop ? DARK_BODY_LIVE : DARK_BODY_SOLID;
         } else {
-            bodyColors = liveBackdrop
-                    ? new int[]{0xC8FFFFFF, 0x92F2F5FC, 0xB8FFFFFF}
-                    : new int[]{0xF6FFFFFF, 0xEEF3F5FA, 0xF4FAFBFD};
+            bodyColors = liveBackdrop ? LIGHT_BODY_LIVE : LIGHT_BODY_SOLID;
         }
         fillPaint.setShader(new LinearGradient(
                 rect.left, rect.top, rect.left, rect.bottom,
-                bodyColors, new float[]{0f, 0.52f, 1f}, Shader.TileMode.CLAMP));
+                bodyColors, BODY_STOPS, Shader.TileMode.CLAMP));
         canvas.drawPath(shapePath, fillPaint);
 
         // 2. Convex top dome specular highlight band
         int save = canvas.save();
         canvas.clipPath(shapePath);
         float sheenBottom = rect.top + Math.min(rect.height() * 0.52f, 36f * density);
-        int[] sheenColors = dark
-                ? new int[]{0x2CFFFFFF, 0x0AFFFFFF, 0x00FFFFFF}
-                : new int[]{0x68FFFFFF, 0x1AFFFFFF, 0x00FFFFFF};
         sheenPaint.setShader(new LinearGradient(
                 rect.left, rect.top, rect.left, sheenBottom,
-                sheenColors, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                dark ? DARK_SHEEN_COLORS : LIGHT_SHEEN_COLORS, SHEEN_STOPS, Shader.TileMode.CLAMP));
         canvas.drawRect(rect.left, rect.top, rect.right, sheenBottom, sheenPaint);
         canvas.restoreToCount(save);
 
         // 3. Diagonal Fresnel specular bevel rim
         float rimWidth = Math.max(1.5f, 1.25f * density);
         float inset = rimWidth * 0.5f;
-        RectF rimRect = new RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
+        SCRATCH_RIM.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset);
         float rimRadius = Math.max(0f, radiusPx - inset);
-        SuperellipseDrawable.buildSuperellipsePath(rimPath, rimRect, rimRadius, rimRadius, rimRadius, rimRadius);
-        int[] rimColors = dark
-                ? new int[]{0x7AFFFFFF, 0x26FFFFFF, 0x0EFFFFFF, 0x4EFFFFFF}
-                : new int[]{0xFAFFFFFF, 0x78FFFFFF, 0x1C000000, 0xCEFFFFFF};
+        SuperellipseDrawable.buildSuperellipsePath(rimPath, SCRATCH_RIM, rimRadius, rimRadius, rimRadius, rimRadius);
         rimPaint.setStyle(Paint.Style.STROKE);
         rimPaint.setStrokeWidth(rimWidth);
         rimPaint.setShader(new LinearGradient(
                 rect.left, rect.top, rect.right, rect.bottom,
-                rimColors, new float[]{0f, 0.28f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+                dark ? DARK_RIM_COLORS : LIGHT_RIM_COLORS, RIM_STOPS, Shader.TileMode.CLAMP));
         canvas.drawPath(rimPath, rimPaint);
 
         // 4. Outer contrast hairline
@@ -239,22 +253,19 @@ final class FlLiquidGlass {
         fillPaint.setStyle(Paint.Style.FILL);
         fillPaint.setShader(new LinearGradient(
                 rect.left, rect.top, rect.left, rect.bottom,
-                fillColors, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                fillColors, LENS_FILL_STOPS, Shader.TileMode.CLAMP));
         canvas.drawPath(path, fillPaint);
 
         float stroke = Math.max(1f, 0.9f * density);
-        RectF rim = new RectF(rect.left + stroke * 0.5f, rect.top + stroke * 0.5f,
+        SCRATCH_LENS_RIM.set(rect.left + stroke * 0.5f, rect.top + stroke * 0.5f,
                 rect.right - stroke * 0.5f, rect.bottom - stroke * 0.5f);
-        float rr = Math.max(0f, rim.height() * 0.5f);
-        SuperellipseDrawable.buildSuperellipsePath(path, rim, rr, rr, rr, rr);
-        int[] rimColors = dark
-                ? new int[]{0x66FFFFFF, 0x18FFFFFF, 0x3AFFFFFF}
-                : new int[]{0xF4FFFFFF, 0x44FFFFFF, 0xAAFFFFFF};
+        float rr = Math.max(0f, SCRATCH_LENS_RIM.height() * 0.5f);
+        SuperellipseDrawable.buildSuperellipsePath(path, SCRATCH_LENS_RIM, rr, rr, rr, rr);
         rimPaint.setStyle(Paint.Style.STROKE);
         rimPaint.setStrokeWidth(stroke);
         rimPaint.setShader(new LinearGradient(
-                rim.left, rim.top, rim.right, rim.bottom,
-                rimColors, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                SCRATCH_LENS_RIM.left, SCRATCH_LENS_RIM.top, SCRATCH_LENS_RIM.right, SCRATCH_LENS_RIM.bottom,
+                dark ? DARK_LENS_RIM : LIGHT_LENS_RIM, LENS_FILL_STOPS, Shader.TileMode.CLAMP));
         canvas.drawPath(path, rimPaint);
     }
 

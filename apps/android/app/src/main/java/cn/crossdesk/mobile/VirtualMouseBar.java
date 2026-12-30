@@ -105,8 +105,7 @@ final class VirtualMouseBar extends LinearLayout {
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         int panelAlpha = gripPointer == MotionEvent.INVALID_POINTER_ID ? FILL_ALPHA : ACTIVE_ALPHA;
-        // Isolate SRC so each face replaces the panel fill without erasing the video.
-        int layer = canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
+        // Draw panel + non-overlapping keys directly (no saveLayer FBO over live video).
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(ui.surface);
         paint.setAlpha(panelAlpha);
@@ -121,11 +120,10 @@ final class VirtualMouseBar extends LinearLayout {
         for (int i = 0; i < keys.length; i++) {
             boolean pressed = keys[i].isPressed();
             if (i == 1 && !pressed) continue;
-            paint.setColor(pressed ? ui.primaryFill : ui.dark ? 0xFF727272 : 0xFFC2C2C2);
+            paint.setColor(pressed ? ui.primaryFill : ui.dark ? ui.inset : ui.block);
             paint.setAlpha(pressed ? ACTIVE_ALPHA : panelAlpha);
             canvas.drawPath(faces[i], paint);
         }
-        canvas.restoreToCount(layer);
     }
 
     void setPinned(boolean pinned) {

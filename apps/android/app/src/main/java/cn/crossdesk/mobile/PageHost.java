@@ -133,7 +133,6 @@ final class PageHost extends FrameLayout {
             case SESSION_OUT -> current.setAlpha(value);
             default -> {}
         }
-        notifyFrameChanged();
     }
 
     void finish() {
