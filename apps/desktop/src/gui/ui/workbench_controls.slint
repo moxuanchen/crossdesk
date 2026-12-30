@@ -107,8 +107,8 @@ export component WorkbenchButton inherits FlatSurface {
         : root.primary
         ? (touch.pressed ? ButtonStyle.selected-pressed : touch.has-hover ? ButtonStyle.selected-hover : ButtonStyle.selected)
         : (touch.pressed ? root.pressed-background : touch.has-hover ? root.hover-background : root.quiet ? transparent : root.normal-background);
-    opacity: root.enabled ? (touch.pressed && !UiTheme.dark ? 0.78 : 1.0) : 0.4;
-    animate background, opacity { duration: 180ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+    opacity: root.enabled ? 1.0 : 0.4;
+    animate background { duration: 180ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     forward-focus: button-focus;
     accessible-role: button;
     accessible-label: root.tooltip != "" ? root.tooltip : root.text;
@@ -230,7 +230,8 @@ export component WorkbenchCard inherits FlatSurface {
     background: WorkbenchStyle.surface;
     outline-enabled: false;
     border-radius: UiRadius.xl;
-    drop-shadow-blur: 22px;
-    drop-shadow-offset-y: 6px;
+    // Omit heavy FBO blur shadows in dark mode and keep light shadow crisp for FemtoVG.
+    drop-shadow-blur: UiTheme.dark ? 0px : 10px;
+    drop-shadow-offset-y: 3px;
     drop-shadow-color: UiTheme.card-shadow;
 }

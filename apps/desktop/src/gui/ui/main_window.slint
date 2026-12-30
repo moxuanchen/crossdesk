@@ -365,7 +365,7 @@ component ServicePromptDialog inherits DialogSurface {
     callback primary-action;
     callback secondary-action;
     height: min(root.available-height, content.preferred-height + 113px);
-    background: UiTheme.panel;
+    background: UiTheme.modal-page;
     outline-color: UiSurface.edge;
     TouchArea { scroll-event(event) => { accept } }
     ScrollView {
@@ -492,12 +492,12 @@ export component MainWindow inherits Window {
     title: root.window-title;
     out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
     icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
-    preferred-width: root.minimum-window-width;
-    preferred-height: root.minimum-window-height;
+    preferred-width: root.gallery-mode ? root.minimum-window-width : 820px;
+    preferred-height: root.gallery-mode ? root.minimum-window-height : 580px;
     min-width: root.minimum-window-width;
-    max-width: root.gallery-mode ? 16384px : root.minimum-window-width;
+    max-width: root.gallery-mode ? 16384px : 1120px;
     min-height: root.minimum-window-height;
-    max-height: root.gallery-mode ? 16384px : root.minimum-window-height;
+    max-height: root.gallery-mode ? 16384px : 820px;
     no-frame: root.custom-titlebar;
     background: root.custom-titlebar ? transparent : UiTheme.page;
     default-font-size: ImGuiFontStyle.base;
@@ -606,7 +606,7 @@ export component MainWindow inherits Window {
         root.custom-titlebar && !root.gallery-fullscreen ? LinuxTitlebarStyle.height : 0px;
     // FlClash desktop host layout with collapsible sidebar + dual-column dashboard.
     private property <bool> sidebar-expanded: true;
-    private property <length> sidebar-width: root.gallery-mode ? 0px : (root.sidebar-expanded ? 184px : 60px);
+    private property <length> sidebar-width: root.gallery-mode ? 0px : (root.sidebar-expanded ? 168px : 60px);
     animate sidebar-width { duration: 250ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     private property <int> active-nav: (root.settings-open || root.about-open) ? 1 : 0;
     out property <length> minimum-window-width: root.gallery-mode ? 640px : 760px;
@@ -1726,7 +1726,7 @@ export component MainWindow inherits Window {
             x: root.sidebar-width; y: 0px;
             width: parent.width - root.sidebar-width;
             height: parent.height - 32px;
-            visible: !root.gallery-mode;
+            visible: !root.gallery-mode && root.active-nav == 0;
 
             // Hero Local Address Card
             local-card := WorkbenchCard {
@@ -1994,11 +1994,11 @@ export component MainWindow inherits Window {
                         spacing: 4px; z: 1;
                         private property <length> icon-button-width: 30px;
                         Rectangle {
-                            width: 30px; height: 30px; y: 1px;
-                            border-radius: UiRadius.full; background: UiTheme.inset;
+                            width: 28px; height: 28px; y: 2px;
+                            border-radius: 8px; background: UiTheme.glyph-connection-plate;
                             Text {
                                 text: FontAwesomeIcons.key; font-family: "Font Awesome 6 Free"; font-weight: 900;
-                                font-size: 12px; color: UiTheme.on-surface-variant;
+                                font-size: 12px; color: UiTheme.glyph-connection-ink;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
@@ -2102,7 +2102,7 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                // Right Card: Read-Only Host Protection & Session Status Overview
+                // Right Card: Interactive Host Protection & Trusted Devices
                 WorkbenchCard {
                     x: password-card.width + 16px; y: 0px;
                     width: password-card.width; height: parent.height;
@@ -2111,11 +2111,11 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         x: 18px; y: 18px; width: parent.width - 36px; height: 32px; spacing: 10px;
                         Rectangle {
-                            width: 30px; height: 30px; y: 1px;
-                            border-radius: UiRadius.full; background: UiTheme.inset;
+                            width: 28px; height: 28px; y: 2px;
+                            border-radius: 8px; background: UiTheme.glyph-data-plate;
                             Text {
                                 text: FontAwesomeIcons.shield-halved; font-family: "Font Awesome 6 Free"; font-weight: 900;
-                                font-size: 13px; color: UiTheme.on-surface-variant;
+                                font-size: 12px; color: UiTheme.glyph-data-ink;
                                 horizontal-alignment: center; vertical-alignment: center;
                             }
                         }
@@ -2129,39 +2129,43 @@ export component MainWindow inherits Window {
 
                     VerticalLayout {
                         x: 18px; y: 62px; width: parent.width - 36px; height: 96px; spacing: 8px;
-                        // Privacy screen status row (read-only)
+                        // Privacy screen quick toggle
                         Rectangle {
-                            height: 42px; border-radius: UiRadius.control; background: UiTheme.block;
+                            height: 44px; border-radius: UiRadius.control; background: UiTheme.block;
                             HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; spacing: 8px;
+                                padding-left: 12px; padding-right: 10px; spacing: 8px;
                                 Text {
                                     horizontal-stretch: 1; min-width: 0px;
                                     text: UiStrings.privacy-on-connect;
-                                    font-size: 12px; font-weight: 500; color: UiTheme.on-surface;
+                                    font-size: 12px; font-weight: 500;
+                                    color: root.privacy-setting-available ? UiTheme.on-surface : UiTheme.disabled-text;
                                     vertical-alignment: center; overflow: elide;
                                 }
-                                Rectangle {
-                                    y: (parent.height - 8px) / 2;
-                                    width: 8px; height: 8px; border-radius: 4px;
-                                    background: root.privacy-on-connect-enabled ? UiTheme.success : UiTheme.on-surface-variant;
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked <=> root.privacy-on-connect-enabled;
+                                    enabled: root.privacy-setting-available;
+                                    toggled(_) => { root.save-settings(); }
                                 }
                             }
                         }
-                        // Auto lock on disconnect status row (read-only)
+                        // Auto lock on disconnect quick toggle
                         Rectangle {
-                            height: 42px; border-radius: UiRadius.control; background: UiTheme.block;
+                            height: 44px; border-radius: UiRadius.control; background: UiTheme.block;
                             HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; spacing: 8px;
+                                padding-left: 12px; padding-right: 10px; spacing: 8px;
                                 Text {
                                     horizontal-stretch: 1; min-width: 0px;
                                     text: UiStrings.lock-on-disconnect;
-                                    font-size: 12px; font-weight: 500; color: UiTheme.on-surface;
+                                    font-size: 12px; font-weight: 500;
+                                    color: root.lock-on-disconnect-available ? UiTheme.on-surface : UiTheme.disabled-text;
                                     vertical-alignment: center; overflow: elide;
                                 }
-                                Rectangle {
-                                    y: (parent.height - 8px) / 2;
-                                    width: 8px; height: 8px; border-radius: 4px;
-                                    background: root.lock-on-disconnect-enabled ? UiTheme.success : UiTheme.on-surface-variant;
+                                ToggleSwitch {
+                                    y: (parent.height - self.height) / 2;
+                                    checked <=> root.lock-on-disconnect-enabled;
+                                    enabled: root.lock-on-disconnect-available;
+                                    toggled(_) => { root.save-settings(); }
                                 }
                             }
                         }
@@ -2169,13 +2173,13 @@ export component MainWindow inherits Window {
 
                     WorkbenchButton {
                         x: 18px; y: parent.height - 54px; width: parent.width - 36px; height: 36px;
-                        icon: FontAwesomeIcons.sliders;
-                        text: UiStrings.settings;
+                        icon: FontAwesomeIcons.shield-halved;
+                        text: TrustStrings.title;
                         text-size: 13px;
                         normal-background: UiTheme.block;
                         clicked => {
-                            root.about-open = false;
-                            root.settings-open = true;
+                            root.trusted-devices-open = true;
+                            root.trust-action("open", "", "");
                         }
                     }
                 }
@@ -2936,7 +2940,7 @@ export component MainWindow inherits Window {
         DialogSurface {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: min(parent.width - 24px, 410px); height: notice-layout.preferred-height;
-            background: UiTheme.panel; border-radius: UiRadius.surface;
+            background: UiTheme.modal-page; border-radius: UiRadius.surface;
             notice-layout := VerticalLayout {
                 padding: 18px; spacing: 10px;
                 Text {
@@ -3332,13 +3336,18 @@ export component MainWindow inherits Window {
                         spacing: 14px;
                         SettingsGroup {
                             title: GalleryStrings.texts[114];
-                            rows: 2 + (root.slint-backend-options.length > 0 ? 1 : 0) + (root.immersive-fullscreen-available ? 1 : 0);
                             SettingsRow {
                                 label: UiStrings.language; divider: true;
+                                icon-glyph: FontAwesomeIcons.tags;
+                                icon-plate: UiTheme.glyph-settings-plate;
+                                icon-ink: UiTheme.glyph-settings-ink;
                                 SettingsSelect { x: parent.width - 196px; y: (parent.height - self.height) / 2; width: 180px; model: root.language-options; current-index <=> root.language-index; }
                             }
                             SettingsRow {
                                 label: UiStrings.theme-mode;
+                                icon-glyph: FontAwesomeIcons.sliders;
+                                icon-plate: UiTheme.glyph-accent-plate;
+                                icon-ink: UiTheme.glyph-accent-ink;
                                 divider: root.immersive-fullscreen-available || root.slint-backend-options.length > 0;
                                 label-reserve: theme-select.width + 32px;
                                 theme-select := SettingsSelect {
@@ -3350,6 +3359,9 @@ export component MainWindow inherits Window {
                             }
                             if root.immersive-fullscreen-available: SettingsHintToggleRow {
                                 label: UiStrings.immersive-fullscreen;
+                                icon-glyph: FontAwesomeIcons.expand;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 divider: root.slint-backend-options.length > 0;
                                 checked <=> root.immersive-fullscreen;
                                 hover-changed(show, px, py) => {
@@ -3362,6 +3374,9 @@ export component MainWindow inherits Window {
                                 }
                                 SettingsRow {
                                     width: parent.width; label: UiStrings.slint-backend; divider: false;
+                                    icon-glyph: FontAwesomeIcons.layer-group;
+                                    icon-plate: UiTheme.glyph-system-plate;
+                                    icon-ink: UiTheme.glyph-system-ink;
                                     label-reserve: backend-select.width + 32px;
                                     backend-select := SettingsSelect {
                                         x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; width: 160px;
@@ -3375,9 +3390,11 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[115];
-                            rows: 4 + (root.auto-virtual-display-available ? 1 : 0);
                             SettingsRow {
                                 label: UiStrings.codec; enabled: !root.settings-session-active;
+                                icon-glyph: FontAwesomeIcons.play;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 label-reserve: codec-select.width + 32px;
                                 codec-select := SettingsSelect {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; width: 112px;
@@ -3388,6 +3405,9 @@ export component MainWindow inherits Window {
                             }
                             SettingsHintToggleRow {
                                 label: UiStrings.desktop-rate-control;
+                                icon-glyph: FontAwesomeIcons.sliders;
+                                icon-plate: UiTheme.glyph-settings-plate;
+                                icon-ink: UiTheme.glyph-settings-ink;
                                 checked <=> root.desktop-realtime-rate-control;
                                 hover-changed(show, px, py) => {
                                     root.update-toggle-hint(UiStrings.desktop-rate-control-hint, show, px, py);
@@ -3395,6 +3415,9 @@ export component MainWindow inherits Window {
                             }
                             SettingsHintToggleRow {
                                 label: UiStrings.pause-video-when-minimized;
+                                icon-glyph: FontAwesomeIcons.minus;
+                                icon-plate: UiTheme.glyph-system-plate;
+                                icon-ink: UiTheme.glyph-system-ink;
                                 checked <=> root.pause-video-when-minimized;
                                 hover-changed(show, px, py) => {
                                     root.update-toggle-hint(UiStrings.pause-video-when-minimized-hint, show, px, py);
@@ -3402,19 +3425,27 @@ export component MainWindow inherits Window {
                             }
                             SettingsToggleRow {
                                 label: UiStrings.use-remote-cursor;
+                                icon-glyph: FontAwesomeIcons.computer-mouse;
+                                icon-plate: UiTheme.glyph-accent-plate;
+                                icon-ink: UiTheme.glyph-accent-ink;
                                 checked <=> root.use-remote-cursor;
                                 divider: root.auto-virtual-display-available;
                             }
                             if root.auto-virtual-display-available: SettingsToggleRow {
                                 label: UiStrings.auto-virtual-display; divider: false;
+                                icon-glyph: FontAwesomeIcons.display;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 checked <=> root.auto-virtual-display;
                             }
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[116];
-                            rows: 5 + (root.proxy-mode-index > 0 ? (proxy-row.stacked ? 3 : 2) : 0) + (root.proxy-check-result != "" ? 2 : 0) + (root.proxy-mode-index == 2 ? (root.proxy-username != "" ? 4 : 2) : 0) + (root.can-change-ip-only ? 0 : 2);
                             SettingsRow {
                                 label: GalleryStrings.texts[257]; label-reserve: mode-select.width + 32px;
+                                icon-glyph: FontAwesomeIcons.signal;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 mode-select := SettingsSelect {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; width: 180px;
                                     accessible-label: GalleryStrings.texts[257]; enabled: root.network-mode-editable;
@@ -3436,21 +3467,33 @@ export component MainWindow inherits Window {
                             }
                             SettingsToggleRow {
                                 label: GalleryStrings.texts[206];
+                                icon-glyph: FontAwesomeIcons.layer-group;
+                                icon-plate: UiTheme.glyph-data-plate;
+                                icon-ink: UiTheme.glyph-data-ink;
                                 checked <=> root.lan-listen-all-draft;
                                 enabled: root.ip-direct-enabled-draft;
                             }
                             if root.proxy-mode-index == 0 || root.proxy-mode-index == 3: SettingsToggleRow {
                                 label: UiStrings.force-relay;
+                                icon-glyph: FontAwesomeIcons.rotate;
+                                icon-plate: UiTheme.glyph-settings-plate;
+                                icon-ink: UiTheme.glyph-settings-ink;
                                 checked <=> root.force-relay-enabled;
                                 enabled: !root.settings-session-active && !root.ip-only-draft;
                             }
                             if root.proxy-mode-index == 1 || root.proxy-mode-index == 2: SettingsToggleRow {
                                 label: UiStrings.force-relay;
+                                icon-glyph: FontAwesomeIcons.rotate;
+                                icon-plate: UiTheme.glyph-settings-plate;
+                                icon-ink: UiTheme.glyph-settings-ink;
                                 checked: true;
                                 enabled: false;
                             }
                             SettingsRow {
                                 label: UiStrings.signal-server-label; label-reserve: 248px;
+                                icon-glyph: FontAwesomeIcons.code;
+                                icon-plate: UiTheme.glyph-system-plate;
+                                icon-ink: UiTheme.glyph-system-ink;
                                 SettingsSelect {
                                     x: server-manage.x - self.width - 8px; y: (parent.height - self.height) / 2;
                                     width: max(120px, server-manage.x - 148px); maximum-popup-height: 230px;
@@ -3467,6 +3510,10 @@ export component MainWindow inherits Window {
                             }
                             SettingsRow {
                                 label: UiStrings.network-proxy; label-reserve: 216px;
+                                icon-glyph: FontAwesomeIcons.sliders;
+                                icon-plate: UiTheme.glyph-accent-plate;
+                                icon-ink: UiTheme.glyph-accent-ink;
+                                divider: root.proxy-mode-index != 0;
                                 SettingsSelect {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; width: 180px;
                                     enabled: !root.settings-session-active && !root.ip-only-draft;
@@ -3479,7 +3526,7 @@ export component MainWindow inherits Window {
                                 private property <bool> editable: root.proxy-mode-index >= 2 && !root.settings-session-active && !root.ip-only-draft;
                                 private property <length> field-width: max(180px, proxy-hint-metrics.preferred-width + 24px);
                                 private property <bool> stacked: proxy-label.preferred-width + self.field-width + 44px > self.width;
-                                height: !self.visible ? 0px : self.stacked ? 88px : 44px;
+                                height: !self.visible ? 0px : self.stacked ? 88px : 50px;
                                 proxy-label := Text {
                                     x: 16px; y: parent.stacked ? 8px : 0px;
                                     width: parent.width - 32px - (parent.stacked ? 0px : parent.field-width + 12px);
@@ -3493,14 +3540,14 @@ export component MainWindow inherits Window {
                                 }
                                 if root.proxy-mode-index == 1: Text {
                                     x: parent.width - self.width - 16px; y: parent.stacked ? 42px : (parent.height - self.height) / 2;
-                                    width: parent.stacked ? parent.width - 32px : parent.field-width; height: 30px;
+                                    width: parent.stacked ? parent.width - 32px : parent.field-width; height: 32px;
                                     text: root.system-proxy-display; font-size: 12px;
                                     color: UiTheme.on-surface-variant;
                                     vertical-alignment: center; overflow: elide;
                                 }
                                 if root.proxy-mode-index != 1: RoundedLineEdit {
                                     x: parent.width - self.width - 16px; y: parent.stacked ? 42px : (parent.height - self.height) / 2;
-                                    width: parent.stacked ? parent.width - 32px : parent.field-width; height: 30px;
+                                    width: parent.stacked ? parent.width - 32px : parent.field-width; height: 32px;
                                     tint-opacity: 0.25;
                                     text <=> root.signaling-proxy; enabled: parent.editable;
                                     placeholder-text: root.proxy-mode-index == 3 ? "http://proxy:8080" : "socks5://proxy:1080";
@@ -3508,13 +3555,13 @@ export component MainWindow inherits Window {
                             }
                             if root.proxy-mode-index == 2: SettingsRow {
                                 label: UiStrings.proxy-user; label-reserve: 192px;
-                                RoundedLineEdit { x: parent.width - 176px; y: (parent.height - self.height) / 2; width: 160px; height: 30px;
+                                RoundedLineEdit { x: parent.width - 176px; y: (parent.height - self.height) / 2; width: 160px; height: 32px;
                                     enabled: !root.settings-session-active && !root.ip-only-draft;
                                     text <=> root.proxy-username; }
                             }
                             if root.proxy-mode-index == 2: SettingsRow {
                                 label: UiStrings.proxy-password; label-reserve: 192px;
-                                RoundedLineEdit { x: parent.width - 176px; y: (parent.height - self.height) / 2; width: 160px; height: 30px;
+                                RoundedLineEdit { x: parent.width - 176px; y: (parent.height - self.height) / 2; width: 160px; height: 32px;
                                     enabled: !root.settings-session-active && !root.ip-only-draft;
                                     placeholder-text: root.proxy-has-password ? "••••••••" : "";
                                     input-type: InputType.password; text <=> root.proxy-password; }
@@ -3526,6 +3573,7 @@ export component MainWindow inherits Window {
                                     text: UiStrings.proxy-credential-hint; color: UiTheme.on-surface-variant; }
                             }
                             if root.proxy-mode-index != 0: SettingsRow {
+                                divider: root.proxy-check-result != "";
                                 SettingsButton {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; height: 30px;
                                     width: self.label-width + 16px; text: UiStrings.proxy-check;
@@ -3542,21 +3590,28 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[120];
-                            rows: 6 + (root.privacy-mode-options.length > 0 ? 1 : 0) + (root.mute-local-audio-available ? 1 : 0)
-                                + (root.capture-all-audio-outputs-available ? 1 : 0)
-                                + (root.vb-cable-setup-visible ? 1 : 0)
-                                + (root.mac-permission-settings-visible ? 1 : 0)
-                                + (root.portable-service-settings-visible ? 1 : 0);
                             SettingsHintToggleRow {
                                 label: UiStrings.clipboard-sync;
+                                icon-glyph: FontAwesomeIcons.clipboard;
+                                icon-plate: UiTheme.glyph-data-plate;
+                                icon-ink: UiTheme.glyph-data-ink;
                                 checked <=> root.clipboard-sync-enabled;
                                 hover-changed(show, px, py) => {
                                     root.update-toggle-hint(UiStrings.clipboard-sync-hint, show, px, py);
                                 }
                             }
-                            if root.mute-local-audio-available: SettingsToggleRow { label: UiStrings.mute-local-audio; checked <=> root.mute-local-audio; }
+                            if root.mute-local-audio-available: SettingsToggleRow {
+                                label: UiStrings.mute-local-audio;
+                                icon-glyph: FontAwesomeIcons.volume-xmark;
+                                icon-plate: UiTheme.glyph-accent-plate;
+                                icon-ink: UiTheme.glyph-accent-ink;
+                                checked <=> root.mute-local-audio;
+                            }
                             if root.capture-all-audio-outputs-available: SettingsHintToggleRow {
                                 label: UiStrings.capture-all-audio-outputs;
+                                icon-glyph: FontAwesomeIcons.volume-high;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 checked <=> root.capture-all-audio-outputs;
                                 hover-changed(show, px, py) => {
                                     root.update-toggle-hint(UiStrings.capture-all-audio-outputs-hint, show, px, py);
@@ -3564,6 +3619,9 @@ export component MainWindow inherits Window {
                             }
                             if root.vb-cable-setup-visible: SettingsRow {
                                 label: UiStrings.receive-microphone;
+                                icon-glyph: FontAwesomeIcons.microphone;
+                                icon-plate: UiTheme.glyph-settings-plate;
+                                icon-ink: UiTheme.glyph-settings-ink;
                                 label-reserve: cable-setup.width + 32px;
                                 cable-setup := SettingsButton {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2;
@@ -3573,9 +3631,18 @@ export component MainWindow inherits Window {
                                     clicked => { root.prepare-vb-cable(); }
                                 }
                             }
-                            SettingsToggleRow { label: UiStrings.privacy-on-connect; checked <=> root.privacy-on-connect-enabled; enabled: root.privacy-setting-available; }
+                            SettingsToggleRow {
+                                label: UiStrings.privacy-on-connect;
+                                icon-glyph: FontAwesomeIcons.eye-slash;
+                                icon-plate: UiTheme.glyph-system-plate;
+                                icon-ink: UiTheme.glyph-system-ink;
+                                checked <=> root.privacy-on-connect-enabled; enabled: root.privacy-setting-available;
+                            }
                             if root.privacy-mode-options.length > 0: SettingsRow {
                                 label: UiStrings.privacy-mode;
+                                icon-glyph: FontAwesomeIcons.user-secret;
+                                icon-plate: UiTheme.glyph-settings-plate;
+                                icon-ink: UiTheme.glyph-settings-ink;
                                 label-reserve: privacy-select.width + 32px;
                                 privacy-select := SettingsSelect {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; width: 228px;
@@ -3585,11 +3652,32 @@ export component MainWindow inherits Window {
                                     current-index <=> root.privacy-mode-index;
                                 }
                             }
-                            SettingsToggleRow { label: UiStrings.privacy-local-unlock; checked <=> root.privacy-local-unlock-allowed; enabled: root.privacy-setting-available; }
-                            SettingsToggleRow { label: UiStrings.lock-on-disconnect; checked <=> root.lock-on-disconnect-enabled; enabled: root.lock-on-disconnect-available; }
-                            SettingsToggleRow { label: TrustStrings.only; checked <=> root.trusted-devices-only; }
+                            SettingsToggleRow {
+                                label: UiStrings.privacy-local-unlock;
+                                icon-glyph: FontAwesomeIcons.eye;
+                                icon-plate: UiTheme.glyph-accent-plate;
+                                icon-ink: UiTheme.glyph-accent-ink;
+                                checked <=> root.privacy-local-unlock-allowed; enabled: root.privacy-setting-available;
+                            }
+                            SettingsToggleRow {
+                                label: UiStrings.lock-on-disconnect;
+                                icon-glyph: FontAwesomeIcons.lock;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
+                                checked <=> root.lock-on-disconnect-enabled; enabled: root.lock-on-disconnect-available;
+                            }
+                            SettingsToggleRow {
+                                label: TrustStrings.only;
+                                icon-glyph: FontAwesomeIcons.shield-halved;
+                                icon-plate: UiTheme.glyph-data-plate;
+                                icon-ink: UiTheme.glyph-data-ink;
+                                checked <=> root.trusted-devices-only;
+                            }
                             SettingsRow {
                                 label: TrustStrings.title; divider: root.mac-permission-settings-visible || root.portable-service-settings-visible;
+                                icon-glyph: FontAwesomeIcons.key;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 SettingsButton {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2;
                                     width: max(108px, self.label-width); height: 30px;
@@ -3599,6 +3687,9 @@ export component MainWindow inherits Window {
                             }
                             if root.mac-permission-settings-visible: SettingsRow {
                                 label: UiStrings.system-permissions; divider: false;
+                                icon-glyph: FontAwesomeIcons.gear;
+                                icon-plate: UiTheme.glyph-system-plate;
+                                icon-ink: UiTheme.glyph-system-ink;
                                 label-reserve: permissions-button.width + 32px;
                                 permissions-button := SettingsButton {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2;
@@ -3609,6 +3700,9 @@ export component MainWindow inherits Window {
                             }
                             if root.portable-service-settings-visible: SettingsRow {
                                 label: UiStrings.service-settings-label; divider: false;
+                                icon-glyph: FontAwesomeIcons.gear;
+                                icon-plate: UiTheme.glyph-system-plate;
+                                icon-ink: UiTheme.glyph-system-ink;
                                 label-reserve: service-button.width + 32px;
                                 service-button := SettingsButton {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2;
@@ -3621,24 +3715,40 @@ export component MainWindow inherits Window {
                             }
                         }
                         SettingsGroup {
-                            title: GalleryStrings.texts[122]; rows: 2;
-                            SettingsToggleRow { label: UiStrings.save-remote-previews; checked <=> root.save-remote-previews; }
+                            title: GalleryStrings.texts[122];
+                            SettingsToggleRow {
+                                label: UiStrings.save-remote-previews;
+                                icon-glyph: FontAwesomeIcons.file-lines;
+                                icon-plate: UiTheme.glyph-data-plate;
+                                icon-ink: UiTheme.glyph-data-ink;
+                                checked <=> root.save-remote-previews;
+                            }
                             SettingsRow {
                                 label: UiStrings.file-save-path; enabled: !root.settings-session-active; divider: false;
-                                SettingsButton { x: parent.width - 132px; y: (parent.height - self.height) / 2; width: 116px; height: 30px; text: root.file-save-path == "" ? UiStrings.default-desktop : root.file-save-path; enabled: !root.settings-session-active; clicked => { root.browse-save-path(); } }
+                                icon-glyph: FontAwesomeIcons.folder-open;
+                                icon-plate: UiTheme.glyph-accent-plate;
+                                icon-ink: UiTheme.glyph-accent-ink;
+                                label-reserve: save-path-btn.width + 32px;
+                                save-path-btn := SettingsButton {
+                                    width: min(240px, max(136px, self.label-width)); height: 30px;
+                                    x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2;
+                                    text: root.file-save-path == "" ? UiStrings.default-desktop : root.file-save-path;
+                                    enabled: !root.settings-session-active;
+                                    clicked => { root.browse-save-path(); }
+                                }
                             }
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[123];
-                            rows: 2 + (root.keep-awake-options.length > 0 ? 1 : 0)
-                                + (root.auto-download-updates-supported ? 1 : 0)
-                                + (root.auto-install-updates-supported ? 1 : 0);
                             if root.keep-awake-options.length > 0: SettingsHintArea {
                                 hover-changed(show, px, py) => {
                                     root.update-toggle-hint(UiStrings.keep-awake-hint, show, px, py);
                                 }
                                 SettingsRow {
                                     width: parent.width; label: UiStrings.keep-awake;
+                                    icon-glyph: FontAwesomeIcons.hourglass-half;
+                                    icon-plate: UiTheme.glyph-accent-plate;
+                                    icon-ink: UiTheme.glyph-accent-ink;
                                     label-reserve: awake-select.width + 32px;
                                     awake-select := SettingsSelect {
                                         x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; width: 196px;
@@ -3649,16 +3759,34 @@ export component MainWindow inherits Window {
                                     }
                                 }
                             }
-                            if !root.autostart-system-managed: SettingsToggleRow { label: UiStrings.autostart; checked <=> root.autostart-enabled; enabled: root.autostart-available && !root.settings-session-active; }
+                            if !root.autostart-system-managed: SettingsToggleRow {
+                                label: UiStrings.autostart;
+                                icon-glyph: FontAwesomeIcons.play;
+                                icon-plate: UiTheme.glyph-data-plate;
+                                icon-ink: UiTheme.glyph-data-ink;
+                                checked <=> root.autostart-enabled; enabled: root.autostart-available && !root.settings-session-active;
+                            }
                             if root.autostart-system-managed: SettingsToggleRow {
                                 label: UiStrings.autostart;
+                                icon-glyph: FontAwesomeIcons.play;
+                                icon-plate: UiTheme.glyph-data-plate;
+                                icon-ink: UiTheme.glyph-data-ink;
                                 checked: root.autostart-status == AutostartStatus.enabled;
                                 toggle-on-click: false;
                                 clicked => { root.autostart-guide-open = true; }
                             }
-                            SettingsToggleRow { label: UiStrings.daemon; checked <=> root.daemon-enabled; enabled: !root.settings-session-active; divider: root.auto-download-updates-supported; }
+                            SettingsToggleRow {
+                                label: UiStrings.daemon;
+                                icon-glyph: FontAwesomeIcons.gear;
+                                icon-plate: UiTheme.glyph-system-plate;
+                                icon-ink: UiTheme.glyph-system-ink;
+                                checked <=> root.daemon-enabled; enabled: !root.settings-session-active; divider: root.auto-download-updates-supported;
+                            }
                             if root.auto-download-updates-supported: SettingsHintToggleRow {
                                 label: UiStrings.auto-download-updates;
+                                icon-glyph: FontAwesomeIcons.circle-arrow-up;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 checked <=> root.auto-download-updates;
                                 divider: root.auto-install-updates-supported;
                                 hover-changed(show, px, py) => {
@@ -3667,6 +3795,9 @@ export component MainWindow inherits Window {
                             }
                             if root.auto-install-updates-supported: SettingsHintToggleRow {
                                 label: UiStrings.auto-install-updates;
+                                icon-glyph: FontAwesomeIcons.check;
+                                icon-plate: UiTheme.glyph-data-plate;
+                                icon-ink: UiTheme.glyph-data-ink;
                                 checked <=> root.auto-install-updates;
                                 divider: false;
                                 hover-changed(show, px, py) => {
@@ -3683,6 +3814,8 @@ export component MainWindow inherits Window {
                             AboutNavigationRow {
                                 grouped: true;
                                 icon: FontAwesomeIcons.circle-info;
+                                icon-plate: UiTheme.glyph-connection-plate;
+                                icon-ink: UiTheme.glyph-connection-ink;
                                 title: UiStrings.about;
                                 detail: root.update-available ? UiStrings.new-version : root.current-version;
                                 clicked => { root.about-open = true; }
@@ -3817,7 +3950,7 @@ export component MainWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(parent.width - 32px, 424px); height: 384px;
-            border-radius: UiRadius.surface; outline-color: UiSurface.edge; background: UiTheme.panel;
+            border-radius: UiRadius.surface; outline-color: UiSurface.edge; background: UiTheme.modal-page;
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
                 x: 18px; y: 16px; width: parent.width - 36px; height: 24px;

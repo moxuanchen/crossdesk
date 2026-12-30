@@ -54,6 +54,8 @@ export component AboutNavigationRow inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
     in property <string> icon;
+    in property <color> icon-plate: UiTheme.glyph-system-plate;
+    in property <color> icon-ink: UiTheme.glyph-system-ink;
     in property <image> logo;
     private property <bool> has-logo: root.logo.width > 0;
     in property <string> detail;
@@ -82,12 +84,12 @@ export component AboutNavigationRow inherits Rectangle {
     }
     if !root.has-logo && root.icon != "": Rectangle {
         x: 16px; y: (parent.height - self.height) / 2;
-        width: 30px; height: 30px;
-        border-radius: UiRadius.full;
-        background: UiTheme.inset;
+        width: 28px; height: 28px;
+        border-radius: 8px;
+        background: root.icon-plate;
         Text {
             text: root.icon; font-family: "Font Awesome 6 Free"; font-weight: 900;
-            font-size: 13px; color: UiTheme.on-surface-variant;
+            font-size: 12px; color: root.icon-ink;
             horizontal-alignment: center; vertical-alignment: center;
             accessible-role: none;
         }

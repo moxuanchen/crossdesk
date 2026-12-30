@@ -135,7 +135,7 @@ export component TrustedDevicesDialog inherits Rectangle {
         height: min(440px, parent.height - 36px);
         min-width: 0px; max-width: parent.width - 36px;
         min-height: 0px; max-height: parent.height - 36px;
-        background: UiTheme.page;
+        background: UiTheme.modal-page;
         title: TrustStrings.title; close-label: TrustStrings.close;
         close => { root.close(); }
         ScrollView {
@@ -151,7 +151,7 @@ export component TrustedDevicesDialog inherits Rectangle {
                 width: max(0px, parent.visible-width - dialog.scrollbar-gutter); height: self.preferred-height;
                 spacing: 16px; padding: 0px; alignment: start;
                 Rectangle {
-                    background: UiTheme.card; border-radius: UiRadius.xl;
+                    background: UiTheme.modal-card; border-radius: UiRadius.xl;
                     height: add-content.preferred-height;
                     add-content := VerticalLayout {
                         width: parent.width; height: self.preferred-height; padding: 16px; spacing: 10px;

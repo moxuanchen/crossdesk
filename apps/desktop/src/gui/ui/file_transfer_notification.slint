@@ -33,6 +33,9 @@ export component FileTransferNotification inherits Window {
         width: parent.width; height: parent.height;
         background: UiTheme.floating-surface;
         border-radius: UiRadius.lg;
+        drop-shadow-blur: 0px;
+        border-width: 1px;
+        border-color: UiTheme.divider;
         if root.can-open: TouchArea {
             width: parent.width; height: parent.height;
             mouse-cursor: pointer;

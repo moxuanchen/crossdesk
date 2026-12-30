@@ -1,11 +1,10 @@
 import { UiTheme } from "ui_theme.slint";
 import { FlatSurface, UiSurface } from "ui_surface.slint";
-import { LineEdit } from "std-widgets.slint";
 import { UiRadius } from "ui_radius.slint";
-import { ControlStyle } from "common.slint";
 
-// [custom] FlClash filled input: neutral block fill, zero resting border, 2px primary focus ring.
-export component RoundedLineEdit inherits Rectangle {
+// [custom] Pure Slint FlClash filled input: block fill, zero resting border,
+// 2px primary focus ring. Replaces Fluent LineEdit masking to eliminate corner artifacts.
+export component RoundedLineEdit inherits FlatSurface {
     in-out property <string> text;
     in property <string> placeholder-text;
     in property <InputType> input-type: InputType.text;
@@ -13,46 +12,48 @@ export component RoundedLineEdit inherits Rectangle {
     in property <length> font-size: 13px;
     in property <color> normal-outline-color: transparent;
     in property <float> tint-opacity: 1;
-    in property <brush> surrounding-background: UiTheme.card;
+    in property <brush> surrounding-background: transparent;
     callback accepted();
     callback edited();
-    height: 34px;
+
+    height: 36px;
     border-radius: UiRadius.control;
     background: UiTheme.block;
+    outline-enabled: editor.has-focus || root.normal-outline-color.alpha > 0;
+    outline-focused: editor.has-focus;
+    outline-color: editor.has-focus ? UiSurface.focus : root.normal-outline-color;
+    opacity: root.enabled ? 1.0 : 0.45;
     clip: true;
     forward-focus: editor;
+    animate outline-color { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
-    editor := LineEdit {
-        x: -2px; y: -2px;
-        width: parent.width + 4px; height: parent.height + 4px;
-        text <=> root.text;
-        placeholder-text: root.placeholder-text;
-        input-type: root.input-type;
-        enabled: root.enabled;
+    if root.text == "" && root.placeholder-text != "": Text {
+        x: 12px;
+        width: max(0px, parent.width - 24px);
+        height: parent.height;
+        text: root.placeholder-text;
         font-size: root.font-size;
+        color: UiTheme.subtle-text(#5f636b);
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+
+    editor := TextInput {
+        x: 12px;
+        y: 0px;
+        width: max(0px, parent.width - 24px);
+        height: parent.height;
+        text <=> root.text;
+        input-type: root.input-type;
+        read-only: !root.enabled;
+        font-size: root.font-size;
+        color: root.enabled ? UiTheme.on-surface : UiTheme.disabled-text;
+        selection-foreground-color: UiTheme.on-primary;
+        selection-background-color: UiTheme.primary;
+        single-line: true;
+        vertical-alignment: center;
         accepted => { root.accepted(); }
         edited => { root.edited(); }
-    }
-    Rectangle {
-        width: parent.width; height: parent.height;
-        opacity: root.tint-opacity;
-        background: !root.enabled ? transparent
-            : editor.has-focus ? ControlStyle.input-focus-tint : ControlStyle.input-tint;
-    }
-    Rectangle {
-        x: -root.border-radius; y: -root.border-radius;
-        width: parent.width + 2 * root.border-radius;
-        height: parent.height + 2 * root.border-radius;
-        border-width: root.border-radius;
-        border-radius: 2 * root.border-radius;
-        border-color: root.surrounding-background;
-    }
-    FlatSurface {
-        width: parent.width; height: parent.height;
-        border-radius: root.border-radius;
-        clip: true;
-        outline-color: editor.has-focus ? UiSurface.focus : root.normal-outline-color;
-        outline-focused: editor.has-focus;
-        background: transparent;
     }
 }

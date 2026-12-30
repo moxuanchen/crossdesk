@@ -371,15 +371,14 @@ export component CompactComboBox inherits FlatSurface {
         close-policy: close-on-click-outside;
 
         Rectangle {
-            y: (1.0 - root.popup-progress) * -8px;
+            y: (1.0 - root.popup-progress) * -6px;
             width: parent.width;
-            height: parent.height * root.popup-progress;
+            height: parent.height;
             opacity: root.popup-progress;
             background: UiTheme.floating-surface;
             border-radius: UiRadius.menu;
-            drop-shadow-blur: 24px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: UiTheme.float-shadow;
+            border-width: 1px;
+            border-color: UiTheme.divider;
             clip: true;
             Flickable {
                 x: 6px; y: 6px;
@@ -501,6 +500,7 @@ export component PrimaryButton inherits FlatSurface {
     in property <length> text-size: 13px;
     in property <bool> enabled: true;
     callback clicked;
+    private property <bool> keyboard-focus: false;
 
     min-width: 84px;
     height: 36px;
@@ -508,10 +508,13 @@ export component PrimaryButton inherits FlatSurface {
               : touch.pressed ? UiTheme.primary-pressed
               : touch.has-hover ? UiTheme.primary-hover
               : UiTheme.primary;
-    opacity: root.enabled ? (touch.pressed && !UiTheme.dark ? 0.8 : 1.0) : 0.45;
-    outline-enabled: false;
+    opacity: root.enabled ? 1.0 : 0.45;
+    outline-enabled: root.keyboard-focus && btn-focus.has-focus;
+    outline-focused: root.keyboard-focus && btn-focus.has-focus;
+    outline-color: UiTheme.on-surface;
     border-radius: UiRadius.full;
-    animate background, opacity { duration: 180ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+    forward-focus: btn-focus;
+    animate background { duration: 180ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
     Text {
         text: root.text;
@@ -522,6 +525,15 @@ export component PrimaryButton inherits FlatSurface {
         vertical-alignment: center;
     }
 
+    btn-focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost => { root.keyboard-focus = false; }
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return { root.clicked(); return accept; }
+            return reject;
+        }
+    }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
@@ -534,16 +546,20 @@ export component SecondaryButton inherits FlatSurface {
     in property <length> text-size: 13px;
     in property <bool> enabled: true;
     callback clicked;
+    private property <bool> keyboard-focus: false;
 
     min-width: 84px;
     height: 36px;
     background: !root.enabled ? ControlStyle.disabled
               : touch.pressed ? ButtonStyle.pressed
               : touch.has-hover ? ButtonStyle.hover : ButtonStyle.surface;
-    opacity: root.enabled ? (touch.pressed && !UiTheme.dark ? 0.78 : 1.0) : 0.45;
-    outline-enabled: false;
+    opacity: root.enabled ? 1.0 : 0.45;
+    outline-enabled: root.keyboard-focus && btn-focus.has-focus;
+    outline-focused: root.keyboard-focus && btn-focus.has-focus;
+    outline-color: UiSurface.focus;
     border-radius: UiRadius.full;
-    animate background, opacity { duration: 180ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
+    forward-focus: btn-focus;
+    animate background { duration: 180ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
 
     Text {
         text: root.text;
@@ -554,6 +570,15 @@ export component SecondaryButton inherits FlatSurface {
         vertical-alignment: center;
     }
 
+    btn-focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost => { root.keyboard-focus = false; }
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return { root.clicked(); return accept; }
+            return reject;
+        }
+    }
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
@@ -587,9 +612,9 @@ export component ToggleSwitch inherits Rectangle {
         height: root.thumb-height;
         border-radius: self.height / 2;
         background: root.checked || switch-touch.pressed ? white : UiTheme.pick(#7c7f88, #a3a7b0);
-        drop-shadow-blur: switch-touch.pressed ? 8px : 4px;
-        drop-shadow-offset-y: 2px;
-        drop-shadow-color: #00000033;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000028;
         animate x { duration: 280ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1.0); }
         animate width, height { duration: 150ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
         animate background { duration: 200ms; }
@@ -621,7 +646,7 @@ export component DialogSurface inherits FlatSurface {
     border-radius: UiRadius.alert;
     border-width: root.border-radius > 0px ? 1px : 0px;
     border-color: UiTheme.glass-rim;
-    drop-shadow-blur: 36px;
-    drop-shadow-offset-y: 12px;
+    drop-shadow-blur: UiTheme.dark ? 0px : 24px;
+    drop-shadow-offset-y: 8px;
     drop-shadow-color: UiTheme.float-shadow;
 }

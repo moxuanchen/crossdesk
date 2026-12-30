@@ -15,9 +15,25 @@ export global UiTheme {
     out property <color> block: pick(#efeff2, #323439);
     out property <color> inset: pick(#e3e4e8, #404348);
     out property <color> chrome-surface: pick(#e3e4e8, #1b1c20);
-    // [custom] Frosted translucent floating glass fill + specular rim for modals and overlays.
-    out property <color> floating-surface: pick(#fafafce8, #2a2d36e2);
-    out property <color> glass-rim: pick(#ffffffcc, #ffffff28);
+    // [custom] Opaque floating & elevated modal surfaces (FlClash non-shader rule:
+    // floating = card light / block dark; dark modal lifts every level up by one step).
+    out property <color> floating-surface: pick(#fafafc, #323439);
+    out property <color> modal-page: pick(#efeff2, #24262a);
+    out property <color> modal-card: pick(#fafafc, #323439);
+    out property <color> modal-block: pick(#efeff2, #404348);
+    out property <color> glass-rim: pick(#1a1b1e14, #ffffff1f);
+
+    // FlClash semantic GlyphBadge palettes (plate + ink, avoiding error hue).
+    out property <color> glyph-connection-plate: pick(#dceeff, #1e334d);
+    out property <color> glyph-connection-ink: pick(#007aff, #5ca9ff);
+    out property <color> glyph-data-plate: pick(#dbf4e3, #1a3827);
+    out property <color> glyph-data-ink: pick(#1d8348, #63d18d);
+    out property <color> glyph-settings-plate: pick(#ebe5ff, #2f264c);
+    out property <color> glyph-settings-ink: pick(#5b4bdb, #a796ff);
+    out property <color> glyph-accent-plate: pick(#ffedd9, #452e16);
+    out property <color> glyph-accent-ink: pick(#c46b00, #ffb057);
+    out property <color> glyph-system-plate: pick(#e6e8ee, #2d313a);
+    out property <color> glyph-system-ink: pick(#4c5566, #b4bccb);
 
     // FlClash Vivid primary (#007AFF light, +3 tones lifted in dark)
     out property <color> primary: pick(#007aff, #2e8eff);
