@@ -156,11 +156,11 @@ final class RemoteViewport {
         return true;
     }
 
-    void panForPointer(float nextX, float nextY, float inset) {
-        if (!canPanForPointer() || baseHeight == 0) return;
+    boolean panForPointer(float nextX, float nextY, float inset) {
+        if (!canPanForPointer() || baseHeight == 0) return false;
         int visibleHeight = visibleHeight();
-        if (visibleHeight == 0) return;
-        panTowardPointer(left() + nextX * width(), top() + nextY * height(), visibleHeight, inset);
+        if (visibleHeight == 0) return false;
+        return panTowardPointer(left() + nextX * width(), top() + nextY * height(), visibleHeight, inset);
     }
 
     boolean panForAbsolutePointer(float x, float y, float inset) {
