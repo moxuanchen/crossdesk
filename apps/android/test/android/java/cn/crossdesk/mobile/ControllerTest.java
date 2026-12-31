@@ -178,4 +178,23 @@ public class ControllerTest {
         }
     }
 
+    @Test public void windowsInteractiveStageTreatsSecureDesktopAsLocked(){
+        // The secure desktop hides the host desktop like the lock screen does,
+        // so the unlock controls have to stay available there.
+        assertTrue(WindowsInteractiveStage.isLocked(WindowsInteractiveStage.LOCK_SCREEN));
+        assertTrue(WindowsInteractiveStage.isLocked(WindowsInteractiveStage.CREDENTIAL_UI));
+        assertTrue(WindowsInteractiveStage.isLocked(WindowsInteractiveStage.SECURE_DESKTOP));
+        assertFalse(WindowsInteractiveStage.isLocked(WindowsInteractiveStage.USER_DESKTOP));
+        assertFalse(WindowsInteractiveStage.isLocked(""));
+        assertTrue(WindowsInteractiveStage.isUnlocked(WindowsInteractiveStage.USER_DESKTOP));
+        assertFalse(WindowsInteractiveStage.isUnlocked(WindowsInteractiveStage.SECURE_DESKTOP));
+        assertTrue(WindowsInteractiveStage.isCredentialPrompt(WindowsInteractiveStage.CREDENTIAL_UI));
+        assertFalse(WindowsInteractiveStage.isCredentialPrompt(WindowsInteractiveStage.SECURE_DESKTOP));
+        assertFalse(WindowsInteractiveStage.isDesktopVisible(WindowsInteractiveStage.LOCK_SCREEN));
+        assertFalse(WindowsInteractiveStage.isDesktopVisible(WindowsInteractiveStage.CREDENTIAL_UI));
+        assertFalse(WindowsInteractiveStage.isDesktopVisible(WindowsInteractiveStage.SECURE_DESKTOP));
+        assertTrue(WindowsInteractiveStage.isDesktopVisible(WindowsInteractiveStage.USER_DESKTOP));
+        assertTrue(WindowsInteractiveStage.isDesktopVisible(""));
+    }
+
 }

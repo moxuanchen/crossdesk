@@ -85,6 +85,12 @@ int main() {
       ReadFile(repo_root / "apps/desktop/src/platform/windows/service/service_host.h");
   const std::string session_helper =
       ReadFile(repo_root / "apps/desktop/src/platform/windows/service/session_helper_main.cpp");
+  const std::string native_session =
+      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/NativeSession.java");
+  const std::string remote_privacy_screen =
+      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/RemotePrivacyScreen.java");
+  const std::string android_stage =
+      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/WindowsInteractiveStage.java");
 
   bool ok = true;
   ok &= ExpectTrue(
@@ -142,6 +148,32 @@ int main() {
                        "desktop_switch_event)");
   ok &= ExpectContains("session_helper_main.cpp", session_helper,
                        "crossdesk::IsSecureInputDesktop(");
+  // Every controller refreshes the interactive stage on its own schedule. A
+  // shared broadcast flag starves a controller that connects later and lets
+  // the lock state go stale on an idle desktop.
+  ok &= ExpectContains("windows_service_runtime.cpp", windows_service_runtime,
+                       "kWindowsServiceStatusBroadcastIntervalMs = 1000");
+  ok &= ExpectContains("windows_service_runtime.cpp", windows_service_runtime,
+                       "windows_service_status_delivered_");
+  ok &= ExpectNotContains("windows_service_runtime.cpp", windows_service_runtime,
+                          "static std::string last_broadcast_msg");
+  // A transient status failure must not blank the published stage: the
+  // controller reads an empty stage as "no lock".
+  ok &= ExpectContains("windows_service_runtime.cpp", windows_service_runtime,
+                       "broadcast_status.interactive_stage = local_interactive_stage_");
+  // The controller freshness window has to outlive the host refresh.
+  ok &= ExpectContains("NativeSession.java", native_session,
+                       "interactiveStageAt < 3000");
+  // One shared stage reading for the lock state and the privacy screen.
+  ok &= ExpectContains("WindowsInteractiveStage.java", android_stage,
+                       "SECURE_DESKTOP.equals(stage)");
+  ok &= ExpectContains("NativeSession.java", native_session,
+                       "WindowsInteractiveStage.isLocked(interactiveStage)");
+  ok &= ExpectContains("RemotePrivacyScreen.java", remote_privacy_screen,
+                       "WindowsInteractiveStage.isDesktopVisible(stage)");
+  ok &= ExpectNotContains("NativeSession.java", native_session, "\"secure-desktop\"");
+  ok &= ExpectNotContains("RemotePrivacyScreen.java", remote_privacy_screen,
+                          "\"lock-screen\"");
 #ifdef _WIN32
   ok &= ExpectTrue("only access denial implies an inaccessible secure desktop",
                    crossdesk::IsSecureInputDesktop(false, "", ERROR_ACCESS_DENIED) &&

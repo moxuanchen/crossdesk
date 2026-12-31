@@ -118,7 +118,19 @@ struct PlatformIntegrationState {
   std::string local_interactive_stage_;
   uint32_t last_local_secure_input_block_log_tick_ = 0;
   uint32_t last_windows_service_status_tick_ = 0;
+  uint32_t last_windows_service_status_warn_tick_ = 0;
   uint32_t optimistic_windows_secure_desktop_until_tick_ = 0;
+  // What each controller already received for the Windows service status.
+  // The broadcast is tracked per controller: a shared flag would starve a
+  // controller that connects after another one and would let the lock state
+  // go stale on an idle desktop.
+  struct WindowsServiceStatusDelivery {
+    std::string message;
+    uint64_t tick = 0;
+  };
+  mutable std::mutex windows_service_status_mutex_;
+  std::unordered_map<std::string, WindowsServiceStatusDelivery>
+      windows_service_status_delivered_;
 #if CROSSDESK_PORTABLE
   enum class PortableServiceInstallState {
     idle,

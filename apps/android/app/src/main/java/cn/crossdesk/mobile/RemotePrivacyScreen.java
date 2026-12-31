@@ -16,8 +16,7 @@ final class RemotePrivacyScreen {
     private boolean sawFailureAtRevision;
 
     void setInteractiveStage(String stage) {
-        desktopAvailable = !"lock-screen".equals(stage) &&
-                !"credential-ui".equals(stage) && !"secure-desktop".equals(stage);
+        desktopAvailable = WindowsInteractiveStage.isDesktopVisible(stage);
     }
 
     void receive(JSONObject message, long now) {

@@ -35,6 +35,10 @@ struct WindowsServiceInteractiveStatus {
 };
 
 constexpr uint32_t kWindowsServiceStatusIntervalMs = 250;
+// The controller treats a stage older than its own freshness window as
+// unknown, so the host refreshes the stage at least this often. Keep the
+// controller window larger than this interval.
+constexpr ULONGLONG kWindowsServiceStatusBroadcastIntervalMs = 1000;
 constexpr uint32_t kWindowsServiceSasSecureDesktopGraceMs = 2000;
 constexpr DWORD kWindowsServiceQueryTimeoutMs = 500;
 constexpr DWORD kWindowsServiceSasTimeoutMs = 500;
@@ -255,7 +259,6 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
   if (status.available) {
     if (keep_optimistic_secure_desktop) {
       local_interactive_stage_ = "secure-desktop";
-      broadcast_status.interactive_stage = local_interactive_stage_;
     } else {
       local_interactive_stage_ = status.interactive_stage;
       optimistic_windows_secure_desktop_until_tick_ = 0;
@@ -267,6 +270,10 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
     local_interactive_stage_ = status.interactive_stage;
     optimistic_windows_secure_desktop_until_tick_ = 0;
   }
+  // Publish the stage this runtime actually holds. A transient status failure
+  // must not blank it: the controller reads an empty stage as "no lock" and
+  // drops the lock state it is still showing.
+  broadcast_status.interactive_stage = local_interactive_stage_;
 
   if (status_ok) {
     const bool availability_changed =
@@ -307,20 +314,48 @@ void GuiRuntime::HandleWindowsServiceIntegration() {
   RemoteAction remote_action =
       BuildWindowsServiceStatusAction(broadcast_status);
   std::string msg = remote_action.to_json();
-  // Broadcast only when status changes or on a slow 5 s keepalive heartbeat.
-  static std::string last_broadcast_msg;
-  static ULONGLONG last_broadcast_tick = 0;
+  // Every controller refreshes the stage on its own schedule. A controller
+  // treats a stage older than its freshness window as unknown, so a shared
+  // "already broadcast" flag would starve a controller that connects later
+  // and would let the lock state go stale on an idle desktop.
   const ULONGLONG now_tick = GetTickCount64();
-  if (msg == last_broadcast_msg && (now_tick - last_broadcast_tick) < 5000) {
-    return;
-  }
-  last_broadcast_msg = msg;
-  last_broadcast_tick = now_tick;
-  for (const auto& id : ConnectedControllers()) {
+  const std::vector<std::string> controllers = ConnectedControllers();
+  for (const auto& id : controllers) {
     if (UsesHostMirror(id)) continue;
+    {
+      std::lock_guard lock(windows_service_status_mutex_);
+      const auto delivered = windows_service_status_delivered_.find(id);
+      if (delivered != windows_service_status_delivered_.end() &&
+          delivered->second.message == msg &&
+          now_tick - delivered->second.tick <
+              kWindowsServiceStatusBroadcastIntervalMs) {
+        continue;
+      }
+    }
     const int ret = SendControllerData(id, msg.data(), msg.size(),
                                        control_data_label_.c_str());
-    if (ret != 0) LOG_WARN("Windows service status send failed, ret={}", ret);
+    if (ret != 0) {
+      // A failing controller must not flood the log on every UI tick.
+      if (now - last_windows_service_status_warn_tick_ >= 5000) {
+        last_windows_service_status_warn_tick_ = now;
+        LOG_WARN("Windows service status send failed, ret={}", ret);
+      }
+      continue;
+    }
+    std::lock_guard lock(windows_service_status_mutex_);
+    windows_service_status_delivered_[id] = {msg, now_tick};
+  }
+  {
+    std::lock_guard lock(windows_service_status_mutex_);
+    for (auto it = windows_service_status_delivered_.begin();
+         it != windows_service_status_delivered_.end();) {
+      if (std::find(controllers.begin(), controllers.end(), it->first) ==
+          controllers.end()) {
+        it = windows_service_status_delivered_.erase(it);
+      } else {
+        ++it;
+      }
+    }
   }
 #endif
 }
@@ -338,6 +373,10 @@ void GuiRuntime::ResetLocalWindowsServiceState(bool clear_pending_sas) {
   windows_consent_ui_.store(false);
   local_interactive_stage_.clear();
   optimistic_windows_secure_desktop_until_tick_ = 0;
+  {
+    std::lock_guard lock(windows_service_status_mutex_);
+    windows_service_status_delivered_.clear();
+  }
   PublishWindowsInputStage();
 }
 #endif

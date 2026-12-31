@@ -88,15 +88,17 @@ final class NativeSession implements AutoCloseable {
     private long interactiveStageAt;
     private boolean credentialFillSupported;
     boolean isRemoteLocked() {
-        return "lock-screen".equals(interactiveStage) || "credential-ui".equals(interactiveStage);
+        return WindowsInteractiveStage.isLocked(interactiveStage);
     }
-    boolean isRemoteLockWallpaper() { return "lock-screen".equals(interactiveStage); }
-    boolean isRemoteDesktopUnlocked() { return "user-desktop".equals(interactiveStage); }
+    boolean isRemoteDesktopUnlocked() { return WindowsInteractiveStage.isUnlocked(interactiveStage); }
     boolean hasCurrentCredentialPrompt() {
-        return "credential-ui".equals(interactiveStage) && hasCurrentDesktopStage();
+        return WindowsInteractiveStage.isCredentialPrompt(interactiveStage) && hasCurrentDesktopStage();
     }
     boolean hasCurrentDesktopStage() {
-        return interactiveStageAt != 0 && android.os.SystemClock.elapsedRealtime() - interactiveStageAt < 2000;
+        // The host refreshes the interactive stage about once per second. Keep a
+        // wider window so one delayed packet does not invalidate a stage the
+        // host already confirmed.
+        return interactiveStageAt != 0 && android.os.SystemClock.elapsedRealtime() - interactiveStageAt < 3000;
     }
     boolean supportsCredentialFill() { return credentialFillSupported; }
 
@@ -631,8 +633,13 @@ final class NativeSession implements AutoCloseable {
                         } else if(event.optInt("type",-1)==5){
                             JSONObject service=event.optJSONObject("service_status");
                             String stage = service==null?"":service.optString("interactive_stage","");
+                            boolean confirmed = service!=null && service.optBoolean("available", false);
                             interactiveStage = stage;
-                            interactiveStageAt = stage.isEmpty() ? 0 : android.os.SystemClock.elapsedRealtime();
+                            // An unconfirmed sample keeps the last known stage but
+                            // expires its freshness: the lock state must not
+                            // flicker when the host cannot be queried.
+                            interactiveStageAt = confirmed && !stage.isEmpty()
+                                    ? android.os.SystemClock.elapsedRealtime() : 0;
                             privacyScreen.setInteractiveStage(stage);
                             listener.privacyChanged();
                         }
