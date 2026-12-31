@@ -365,7 +365,8 @@ SecureDesktopServiceStatus ReadSecureDesktopServiceStatus() {
   if (ShouldNormalizeUnlockToUserDesktop(
           json.value("interactive_lock_screen_visible", false),
           json.value("interactive_stage", std::string()),
-          json.value("session_locked", false),
+          json.value("interactive_session_locked",
+                     json.value("session_locked", false)),
           json.value("interactive_logon_ui_visible", false),
           json.value("interactive_secure_desktop_active",
                      json.value("secure_desktop_active", false)),

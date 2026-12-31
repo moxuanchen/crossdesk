@@ -76,7 +76,7 @@ final class RemotePrivacyScreen {
         return "";
     }
     String feedback(long now) {
-        if (!desktopAvailable) return "";
+        if (!desktopAvailable && !active()) return "";
         if (failure.isEmpty() && (pending || fresh(now) && (state == 2 || state == 4))) return "";
         if (failure.isEmpty() && fresh(now) && supported) {
             if (enabled(now)) return physicalDisplaysOff ? "" : L10n.tr("物理熄屏未确认");
@@ -90,7 +90,8 @@ final class RemotePrivacyScreen {
         return detail.isEmpty() ? status : status + "：" + detail;
     }
     boolean canToggle(long now) {
-        return desktopAvailable && !pending && fresh(now) && state != 4 && (active() || supported && state == 1);
+        return (desktopAvailable || active()) && !pending && fresh(now) && state != 4
+                && (active() || supported && state == 1);
     }
     boolean canLock(long now) {
         return desktopAvailable && !pending && fresh(now) && supported;

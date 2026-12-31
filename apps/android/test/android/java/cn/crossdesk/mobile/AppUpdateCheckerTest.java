@@ -4,7 +4,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.core.app.ActivityScenario;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.platform.app.InstrumentationRegistry;
-import android.app.Dialog;
 import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
@@ -75,6 +74,15 @@ public class AppUpdateCheckerTest {
         assertNull(NativeSession.nCheckMobileUpdate("1.6.0", "{\"version\":\"99.0.0\"}".getBytes(StandardCharsets.UTF_8)));
     }
 
+    @Test public void releaseLabelsIgnoreBuildDatesAndPatchOrder() {
+        assertEquals("1.7.11-12", AppUpdateChecker.releaseLabel("1.7.11-12-20260101"));
+        assertEquals("1.7.11-12", AppUpdateChecker.releaseLabel("1.7.11-20260101-12"));
+        assertEquals("1.7.11-12", AppUpdateChecker.releaseLabel("v1.7.11-12"));
+        assertEquals("1.7.11", AppUpdateChecker.releaseLabel("1.7.11-20260101"));
+        assertEquals("1.7.11", AppUpdateChecker.releaseLabel("1.7.11"));
+        assertEquals("", AppUpdateChecker.releaseLabel("not-a-version"));
+    }
+
     @Test public void settingsAndAboutReflectUpdatesWithoutReopeningThePage() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         var preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE);
@@ -115,7 +123,7 @@ public class AppUpdateCheckerTest {
         }
     }
 
-    @Test public void activityVisitsAndConnectionTeardownTriggerChecks() {
+    @Test public void activityVisitsAndConnectionTeardownDoNotTriggerAutomaticChecks() {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         var preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE);
         boolean hadConsent = preferences.contains("networkConsent");
@@ -124,30 +132,29 @@ public class AppUpdateCheckerTest {
         Fixture f = new Fixture();
         try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(activity -> {
-                ((Dialog)field(activity, "privacyDialog")).dismiss();
                 try {
                     var field = MainActivity.class.getDeclaredField("appUpdates");
                     field.setAccessible(true); field.set(activity, f.checker);
                 } catch (Exception error) { throw new AssertionError(error); }
             });
             scenario.moveToState(Lifecycle.State.CREATED);
-            preferences.edit().putBoolean("networkConsent", true).commit();
             scenario.moveToState(Lifecycle.State.RESUMED);
             scenario.onActivity(activity -> {
-                assertEquals(1, f.replies.size()); f.reply("1.7.0");
+                assertEquals("Resuming must not check automatically", 0, f.replies.size());
                 endConnection(activity);
-                assertEquals(2, f.replies.size()); f.reply(null);
+                assertEquals("Ending a connection must not check automatically", 0, f.replies.size());
+                invoke(activity, "checkAppUpdates");
+                assertEquals("Manual check starts one request", 1, f.replies.size());
+                f.reply("1.7.0");
                 assertTrue(f.checker.updateAvailable());
-                endConnection(activity);
-                assertEquals(3, f.replies.size()); f.reply("");
-                assertFalse(f.checker.updateAvailable());
             });
             scenario.moveToState(Lifecycle.State.CREATED);
             scenario.onActivity(activity -> {
-                endConnection(activity); assertEquals(3, f.replies.size());
+                endConnection(activity);
+                assertEquals("Background teardown must not check automatically", 1, f.replies.size());
             });
             scenario.moveToState(Lifecycle.State.RESUMED);
-            scenario.onActivity(activity -> assertEquals(4, f.replies.size()));
+            scenario.onActivity(activity -> assertEquals("Returning must not check automatically", 1, f.replies.size()));
         } finally {
             if (hadConsent) preferences.edit().putBoolean("networkConsent", consent).commit();
             else preferences.edit().remove("networkConsent").commit();

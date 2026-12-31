@@ -27,11 +27,11 @@ public class PrivacyConsentTest {
     @Before public void prepare(){
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         preferences=context.getSharedPreferences("settings",Context.MODE_PRIVATE);saved=preferences.getAll();
-        preferences.edit().remove("networkConsent").putString("host","127.0.0.1").putInt("port",1).commit();
+        preferences.edit().remove("networkConsent").putBoolean("ipDirectOnly",false).putString("host","127.0.0.1").putInt("port",1).commit();
     }
     @After public void restore(){
         SharedPreferences.Editor edit=preferences.edit();
-        for(String key:new String[]{"networkConsent","host","port"}){
+        for(String key:new String[]{"networkConsent","ipDirectOnly","host","port"}){
             edit.remove(key);Object value=saved.get(key);
             if(value instanceof Boolean)edit.putBoolean(key,(Boolean)value);
             else if(value instanceof String)edit.putString(key,(String)value);
@@ -79,6 +79,16 @@ public class PrivacyConsentTest {
             });
             scenario.onActivity(activity->assertNull(field(activity,"privacyDialog")));
         }finally{identities.edit().putString(scope,previous).commit();}
+    }
+    @Test public void ipDirectModeSkipsOfficialNetworkConsentPrompt(){
+        preferences.edit().putBoolean("ipDirectOnly",true).remove("networkConsent").commit();
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            scenario.onActivity(activity->{
+                assertNull(field(activity,"privacyDialog"));
+                assertTrue(activity.hasNetworkConsent());
+                assertNull(field(activity,"signaling"));
+            });
+        }
     }
     @Test public void refusalPromptsOnBackgroundReturnButNotTransientInactivity(){
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){

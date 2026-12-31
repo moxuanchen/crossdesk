@@ -26,15 +26,20 @@ final class AppUpdateInstaller {
     private static final long MAX_APK_BYTES = 512L * 1024 * 1024;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable changed;
+    // Serializes generation changes, connection ownership and staged-file
+    // replacement between the main thread and download workers.
+    private final Object stateLock = new Object();
 
     Status status = Status.IDLE;
     int progress = 0;
     String downloadedVersion = "";
     String error = "";
 
-    private long generation = 0;
+    private volatile long generation = 0;
     private volatile boolean cancelled = false;
     private volatile HttpsURLConnection activeConnection = null;
+    private File activePartial = null;
+    private Context appContext = null;
     private boolean pendingInstallAfterPermission = false;
 
     AppUpdateInstaller(Runnable changed) {
@@ -73,17 +78,32 @@ final class AppUpdateInstaller {
     }
 
     void cancel() {
-        cancelled = true;
-        ++generation;
-        pendingInstallAfterPermission = false;
-        HttpsURLConnection connection = activeConnection;
-        activeConnection = null;
+        HttpsURLConnection connection;
+        File partial;
+        boolean wasBusy = isBusy();
+        synchronized (stateLock) {
+            cancelled = true;
+            ++generation;
+            pendingInstallAfterPermission = false;
+            connection = activeConnection;
+            activeConnection = null;
+            partial = activePartial;
+            activePartial = null;
+        }
+        if (partial != null) {
+            //noinspection ResultOfMethodCallIgnored
+            partial.delete();
+        }
+        if (wasBusy && appContext != null) {
+            //noinspection ResultOfMethodCallIgnored
+            UpdateFileProvider.stagedApk(appContext).delete();
+        }
         if (connection != null) {
             Thread closer = new Thread(connection::disconnect, "CrossDesk update disconnect");
             closer.setDaemon(true);
             closer.start();
         }
-        if (isBusy()) {
+        if (wasBusy) {
             status = Status.IDLE;
             progress = 0;
             error = "";
@@ -100,8 +120,17 @@ final class AppUpdateInstaller {
             return;
         }
         final Context appContext = context.getApplicationContext();
-        final long token = ++generation;
-        cancelled = false;
+        final long token;
+        final File partial;
+        synchronized (stateLock) {
+            token = ++generation;
+            cancelled = false;
+            cleanup(appContext);
+            this.appContext = appContext;
+            partial = new File(new File(appContext.getCacheDir(), "updates"),
+                    "update-" + token + ".apk.part");
+            activePartial = partial;
+        }
         pendingInstallAfterPermission = false;
         status = Status.DOWNLOADING;
         progress = 0;
@@ -109,26 +138,25 @@ final class AppUpdateInstaller {
         error = "";
         changed.run();
 
-        Thread worker = new Thread(() -> downloadWorker(appContext, pkg, token, onReady),
+        Thread worker = new Thread(() -> downloadWorker(appContext, pkg, token, partial, onReady),
                 "CrossDesk APK download");
         worker.setDaemon(true);
         worker.start();
     }
 
     private void downloadWorker(Context context, AppUpdateChecker.ReleasePackage pkg,
-                                long token, Runnable onReady) {
-        File dir = new File(context.getCacheDir(), "updates");
-        File partial = new File(dir, "update.apk.part");
+                                long token, File partial, Runnable onReady) {
         File staged = UpdateFileProvider.stagedApk(context);
         HttpsURLConnection connection = null;
         try {
-            cleanup(context);
-            if (!dir.exists() && !dir.mkdirs()) {
+            if (!partial.getParentFile().exists() && !partial.getParentFile().mkdirs()) {
                 throw new IllegalStateException("Cannot create update cache directory");
             }
             connection = RemoteVersionCheck.openFollowingHttpsRedirects(pkg.url, 15000, 30000);
-            if (cancelled || token != generation) return;
-            activeConnection = connection;
+            synchronized (stateLock) {
+                if (cancelled || token != generation) return;
+                activeConnection = connection;
+            }
 
             int code = connection.getResponseCode();
             if (code != 200) {
@@ -186,15 +214,25 @@ final class AppUpdateInstaller {
             if (!actualHash.equals(pkg.sha256)) {
                 throw new IllegalStateException("SHA-256 checksum mismatch");
             }
-            if (staged.exists() && !staged.delete()) {
-                throw new IllegalStateException("Cannot replace old staged APK");
-            }
-            if (!partial.renameTo(staged)) {
-                throw new IllegalStateException("Cannot stage verified APK");
+            synchronized (stateLock) {
+                if (cancelled || token != generation) {
+                    //noinspection ResultOfMethodCallIgnored
+                    partial.delete();
+                    return;
+                }
+                if (staged.exists() && !staged.delete()) {
+                    throw new IllegalStateException("Cannot replace old staged APK");
+                }
+                if (!partial.renameTo(staged)) {
+                    throw new IllegalStateException("Cannot stage verified APK");
+                }
             }
             main.post(() -> {
                 if (token != generation || cancelled) return;
-                activeConnection = null;
+                synchronized (stateLock) {
+                    activeConnection = null;
+                    activePartial = null;
+                }
                 status = Status.READY;
                 progress = 100;
                 downloadedVersion = pkg.version;
@@ -205,13 +243,20 @@ final class AppUpdateInstaller {
         } catch (Exception failure) {
             //noinspection ResultOfMethodCallIgnored
             partial.delete();
-            //noinspection ResultOfMethodCallIgnored
-            staged.delete();
+            synchronized (stateLock) {
+                if (token == generation && !cancelled) {
+                    //noinspection ResultOfMethodCallIgnored
+                    staged.delete();
+                }
+            }
             if (cancelled || token != generation) return;
             final String detail = failure.getMessage();
             main.post(() -> {
                 if (token != generation || cancelled) return;
-                activeConnection = null;
+                synchronized (stateLock) {
+                    activeConnection = null;
+                    activePartial = null;
+                }
                 status = Status.FAILED;
                 progress = 0;
                 downloadedVersion = "";
@@ -219,7 +264,10 @@ final class AppUpdateInstaller {
                 changed.run();
             });
         } finally {
-            activeConnection = null;
+            synchronized (stateLock) {
+                if (activeConnection == connection) activeConnection = null;
+                if (activePartial == partial) activePartial = null;
+            }
             if (connection != null) connection.disconnect();
         }
     }

@@ -580,7 +580,7 @@ final class SessionControls extends FrameLayout {
                 visibleControls.add(new ControlTile(L10n.tr("文件传输"), "folder", false, false, () -> openMenu("files")));
             }
             visibleControls.add(new ControlTile(L10n.tr("网络状态"), "chart", false, false, () -> openMenu("network")));
-            if (!viewOnly && privacy.desktopAvailable) {
+            if (!viewOnly && (privacy.desktopAvailable || privacy.active())) {
                 visibleControls.add(new ControlTile(L10n.tr("隐私屏"), "eye", false, true, actions::togglePrivacy));
             }
             menuColumns=controlColumns();
@@ -687,7 +687,7 @@ final class SessionControls extends FrameLayout {
     void openRemoteKeyboard() { if (!keyboard.isOpen()) toggleKeyboard(); }
     private void renderPrivacy(){
         refreshUnlockPill();
-        boolean showPrivacy = privacy.desktopAvailable && (gameSession == null || !gameSession.isViewOnly());
+        boolean showPrivacy = (privacy.desktopAvailable || privacy.active()) && (gameSession == null || !gameSession.isViewOnly());
         if (menu != null && menuPage.equals("controls") && (privacyButton != null) != showPrivacy) {
             openMenu("controls");return;
         }

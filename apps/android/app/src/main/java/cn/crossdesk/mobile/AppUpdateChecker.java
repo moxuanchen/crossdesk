@@ -132,31 +132,65 @@ final class AppUpdateChecker {
         return !tag.isEmpty() && !tag.equals(".") && !tag.equals("..") && tag.matches("[0-9A-Za-z._-]+");
     }
 
+    // Build dates are not part of the release identity. Normalize both the
+    // native label (1.7.11-12) and the manifest version (1.7.11-12-20260101)
+    // to the same base+patch form before comparing them.
+    static String releaseLabel(String version) {
+        if (version == null) return "";
+        String value = version.trim();
+        if (value.startsWith("v") || value.startsWith("V")) value = value.substring(1);
+        int end = 0;
+        while (end < value.length()) {
+            char c = value.charAt(end);
+            if ((c >= '0' && c <= '9') || c == '.') end++;
+            else break;
+        }
+        String base = value.substring(0, end);
+        if (!base.matches("[0-9]+(?:\\.[0-9]+)*") || base.endsWith(".")) return "";
+        String suffix = value.substring(end);
+        if (!suffix.isEmpty() && suffix.charAt(0) != '-' && suffix.charAt(0) != '+') return "";
+        int patch = 0;
+        for (String token : suffix.split("[-+]")) {
+            if (token.isEmpty()) continue;
+            if (!token.matches("[0-9A-Za-z]+")) return "";
+            if (token.matches("[0-9]{8}")) continue;
+            if (token.matches("[0-9]{1,4}")) {
+                patch = Integer.parseInt(token);
+                break;
+            }
+        }
+        return patch > 0 ? base + "-" + patch : base;
+    }
+
     private static ReleasePackage parseVerifiedPackage(String manifestText, String expectedVersion) {
         try {
+            String expectedLabel = releaseLabel(expectedVersion);
+            if (expectedLabel.isEmpty()) return null;
             JSONObject manifest = new JSONObject(manifestText);
             JSONObject downloads = manifest.optJSONObject("downloads");
             if (downloads == null) return null;
             JSONObject entry = downloads.optJSONObject("android-arm64");
             if (entry == null) return null;
+            if (!expectedLabel.equals(releaseLabel(entry.optString("version", "")))) return null;
 
+            // Updates are fail-closed: a missing or malformed key must never
+            // fall back to an unsigned manifest.
             String publicKey = BuildConfig.UPDATE_PUBLIC_KEY;
-            JSONObject source = entry;
-            if (publicKey != null && publicKey.matches("[0-9a-f]{64}")) {
-                JSONObject envelope = entry.optJSONObject("update");
-                if (envelope == null) return null;
-                String payload = envelope.optString("payload", "");
-                String signature = envelope.optString("signature", "");
-                if (payload.isEmpty() || !signature.matches("[0-9a-f]{128}")) return null;
-                byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
-                if (!NativeSession.nVerifyEd25519(payloadBytes, signature, publicKey)) {
-                    return null;
-                }
-                source = new JSONObject(payload);
-                if (source.optInt("schema", 0) != 1
-                        || !"android-arm64".equals(source.optString("platform", ""))) {
-                    return null;
-                }
+            if (publicKey == null || !publicKey.matches("[0-9a-f]{64}")) return null;
+            JSONObject envelope = entry.optJSONObject("update");
+            if (envelope == null) return null;
+            String payload = envelope.optString("payload", "");
+            String signature = envelope.optString("signature", "");
+            if (payload.isEmpty() || !signature.matches("[0-9a-f]{128}")) return null;
+            byte[] payloadBytes = payload.getBytes(StandardCharsets.UTF_8);
+            if (!NativeSession.nVerifyEd25519(payloadBytes, signature, publicKey)) {
+                return null;
+            }
+            JSONObject source = new JSONObject(payload);
+            if (source.optInt("schema", 0) != 1
+                    || !"android-arm64".equals(source.optString("platform", ""))
+                    || !expectedLabel.equals(releaseLabel(source.optString("version", "")))) {
+                return null;
             }
 
             String url = source.optString("url", "");

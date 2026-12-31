@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -210,6 +211,40 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(result["releaseName"], "Desktop release")
         self.assertEqual(result["tagName"], "v1.6.1-20261002")
         self.assertNotIn("platforms", result)
+
+    def test_require_signature_rejects_unsigned_signable_artifact(self):
+        with mock.patch.dict(os.environ, {
+                "CROSSDESK_UPDATE_PRIVATE_KEY": "",
+                "CROSSDESK_UPDATE_PUBLIC_KEY": ""}):
+            self.files("crossdesk-win-x64-v1.6.1-20261002.exe")
+            source = self.root / "current.json"
+            notes = self.root / "notes.md"
+            output = self.root / "version.json"
+            source.write_text(json.dumps(self.current), encoding="utf-8")
+            notes.write_text("notes", encoding="utf-8")
+            argv = [manifest.__file__, "--current", str(source), "--output", str(output),
+                    "--artifacts", str(self.artifacts), "--tag", "v1.6.1-20261002",
+                    "--name", "Desktop", "--notes", str(notes), "--require-signature"]
+            with mock.patch.object(sys, "argv", argv):
+                with self.assertRaises(ValueError):
+                    manifest.main()
+
+    def test_require_signature_accepts_unsigned_android_apk(self):
+        with mock.patch.dict(os.environ, {
+                "CROSSDESK_UPDATE_PRIVATE_KEY": "",
+                "CROSSDESK_UPDATE_PUBLIC_KEY": ""}):
+            self.files("crossdesk-android-arm64-unsigned-v1.6.0-20261002.apk")
+            source = self.root / "current.json"
+            notes = self.root / "notes.md"
+            output = self.root / "version.json"
+            source.write_text(json.dumps(self.current), encoding="utf-8")
+            notes.write_text("notes", encoding="utf-8")
+            argv = [manifest.__file__, "--current", str(source), "--output", str(output),
+                    "--artifacts", str(self.artifacts), "--tag", "android-v1.6.0-20261002",
+                    "--name", "Android", "--notes", str(notes), "--require-signature"]
+            with mock.patch.object(sys, "argv", argv):
+                manifest.main()
+            self.assertIn("android-arm64", json.loads(output.read_text(encoding="utf-8"))["downloads"])
 
     def test_independent_windows_and_android_patch_releases_coexist(self):
         # Windows publishes windows-v1.7.11-3 independently.

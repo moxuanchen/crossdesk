@@ -101,6 +101,13 @@ def release_order(metadata):
     return numbers + (0,) * (4 - len(numbers)) + (patch,)
 
 
+def is_signable_artifact(platform, filename):
+    return (
+        (platform.startswith(("windows-", "macos-", "linux-")) and "portable" not in platform)
+        or (platform == "android-arm64" and "-unsigned-" not in filename)
+    )
+
+
 def artifact_downloads(directory, download_base=DOWNLOAD_BASE):
     if not download_base.endswith("/"):
         download_base += "/"
@@ -132,11 +139,7 @@ def artifact_downloads(directory, download_base=DOWNLOAD_BASE):
                 digest = hasher.hexdigest()
             downloads[key].update(size=path.stat().st_size, sha256=digest)
             # [custom] Sign both desktop installers and signed Android release APKs with Ed25519.
-            signable = (
-                (key.startswith(("windows-", "macos-", "linux-")) and "portable" not in key)
-                or (key == "android-arm64" and "-unsigned-" not in path.name)
-            )
-            if private_key and signable:
+            if private_key and is_signable_artifact(key, path.name):
                 payload = json.dumps({
                     "schema": 1, "platform": key, "version": metadata["version"],
                     "url": download_base + path.name, "filename": path.name,
@@ -231,6 +234,8 @@ def main():
                         help="Optional GitHub Release tag name stored in tagName (defaults to --tag)")
     parser.add_argument("--verify-downloads", action="store_true",
                         help="Check public download availability and file sizes before writing the manifest")
+    parser.add_argument("--require-signature", action="store_true",
+                        help="Fail unless every signable release artifact has an Ed25519 signature")
     parser.add_argument("--tag")
     parser.add_argument("--name")
     parser.add_argument("--notes", type=Path)
@@ -250,6 +255,13 @@ def main():
     current_text = args.current.read_text(encoding="utf-8")
     current = json.loads(current_text)
     downloads = artifact_downloads(args.artifacts, args.download_base)
+    if args.require_signature:
+        missing = [key for key, download in downloads.items()
+                   if is_signable_artifact(key, download["filename"]) and "update" not in download]
+        if missing:
+            raise ValueError(
+                "Missing Ed25519 signature for " + ", ".join(missing) +
+                "; set CROSSDESK_UPDATE_PRIVATE_KEY and CROSSDESK_UPDATE_PUBLIC_KEY")
     result = merge_release(current, tag, name, notes, downloads, published_date, args.release_tag)
     if args.verify_downloads:
         verify_downloads(downloads)

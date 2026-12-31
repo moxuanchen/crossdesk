@@ -64,8 +64,14 @@ final class RecentConnections {
     }
     String password(String server,String id)throws Exception {
         JSONObject item=find(list(server),id);
-        if(!id.contains(":") || !NativeSession.isDomainEndpoint(id)) return secrets.get(credential(server,id));
-        if(item==null || !item.optBoolean("remember") || item.optString("credentialRef").isEmpty())return "";
+        if(!id.contains(":")) return secrets.get(credential(server,id));
+        if(item==null || !item.optBoolean("remember") || item.optString("credentialRef").isEmpty()){
+            // Drop legacy unpinned direct passwords; the user re-enters once so
+            // the credential can be bound to the host certificate fingerprint.
+            secrets.remove(credential(server,id));
+            return "";
+        }
+        secrets.remove(credential(server,id));
         String key=fingerprint(server,id);
         String value=secrets.get(boundCredential(server,id,item.getString("credentialRef")));
         return !key.isEmpty() && value.startsWith(key+":") && value.substring(65).matches("[A-Za-z0-9]{6}")
@@ -95,7 +101,7 @@ final class RecentConnections {
                     return L10n.tr("访问密码必须为 6 位英文字母或数字，区分大小写。");
                 if (blank || !password.matches("[A-Za-z0-9]{1,6}"))
                     return L10n.tr("请输入 1–6 位英文字母或数字密码");
-                if (direct && NativeSession.isDomainEndpoint(id)) {
+                if (direct) {
                     String pin = item.optString("spki"), ref = item.optString("credentialRef");
                     if (ref.isEmpty() || !pin.matches("[0-9a-f]{64}"))
                         return L10n.tr("请先通过此域名连接并勾选「保存密码」，以确认设备身份。");
@@ -223,16 +229,17 @@ final class RecentConnections {
     }
     void save(String server,String id,String name,String platform,boolean remember,String password,String pin)throws Exception{
         if(remember&&password.isEmpty())throw new IllegalArgumentException("Cannot remember an empty password");
-        boolean domain=id.contains(":") && NativeSession.isDomainEndpoint(id);
-        if(domain && remember && !pin.matches("[0-9a-f]{64}"))throw new IllegalStateException("Missing peer key");
-        if(!domain){if(remember)secrets.put(credential(server,id),password);else secrets.remove(credential(server,id));}
+        boolean direct=id.contains(":");
+        if(direct && remember && !pin.matches("[0-9a-f]{64}"))throw new IllegalStateException("Missing peer key");
+        if(!direct){if(remember)secrets.put(credential(server,id),password);else secrets.remove(credential(server,id));}
+        else secrets.remove(credential(server,id));
         JSONArray old = list(server);
         JSONObject item = find(old, id);
         if (item == null) item = new JSONObject().put("id", id).put("name", id);
         String oldRef=item.optString("credentialRef");
         String oldPin=item.optString("spki");
         String newRef = "";
-        if (domain && remember) {
+        if (direct && remember) {
             newRef = java.util.UUID.randomUUID().toString();
             secrets.put(boundCredential(server, id, newRef), pin + ":" + password);
             item.put("credentialRef", newRef).put("spki", pin);
@@ -251,7 +258,7 @@ final class RecentConnections {
             if (!newRef.isEmpty()) secrets.remove(boundCredential(server, id, newRef));
             throw new IllegalStateException("Cannot save recent connection");
         }
-        if (domain && !oldPin.isEmpty() && !pin.isEmpty() && !oldPin.equals(pin))
+        if (direct && !oldPin.isEmpty() && !pin.isEmpty() && !oldPin.equals(pin))
             secrets.remove(unlockKey(server, id));
         if (!oldRef.isEmpty()) secrets.remove(boundCredential(server, id, oldRef));
         for (int i = 0; i < old.length(); i++) {

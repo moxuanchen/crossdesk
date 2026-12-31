@@ -162,16 +162,17 @@ jobs:
       - name: Build Windows x64 binaries
         shell: pwsh
         run: |
+          if ($env:CROSSDESK_UPDATE_PUBLIC_KEY -notmatch '^[0-9a-f]{64}$') {
+            throw 'CROSSDESK_UPDATE_PUBLIC_KEY must be 64 lowercase hex characters'
+          }
           $xmakeArgs = @(
             "f", "-v", "-p", "windows", "-a", "x64", "-m", "release",
             "--CROSSDESK_VERSION=$env:VERSION_NUM",
             "--CROSSDESK_PORTABLE=false",
+            "--CROSSDESK_UPDATE_PUBLIC_KEY=$env:CROSSDESK_UPDATE_PUBLIC_KEY",
             "--USE_CUDA=$env:USE_CUDA",
             "--AMD_AMF_SDK_DIR=$env:AMD_AMF_SDK_DIR"
           )
-          if (![string]::IsNullOrEmpty($env:CROSSDESK_UPDATE_PUBLIC_KEY)) {
-            $xmakeArgs += "--CROSSDESK_UPDATE_PUBLIC_KEY=$env:CROSSDESK_UPDATE_PUBLIC_KEY"
-          }
           $xmakeArgs += "-y"
           & xmake @xmakeArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -324,7 +325,8 @@ jobs:
             --tag "${VERSION_NUM}" \
             --release-tag "${RELEASE_TAG}" \
             --name "CrossDesk Windows ${VERSION_LABEL}" \
-            --notes release-notes.md
+            --notes release-notes.md \
+            --require-signature
           cat release-assets/version.json
 
       - name: Publish GitHub Release

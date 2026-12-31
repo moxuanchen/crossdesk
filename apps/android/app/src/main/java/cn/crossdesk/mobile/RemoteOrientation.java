@@ -85,25 +85,17 @@ final class RemoteOrientation {
 
     void rotateManually(Activity activity) {
         if (activity == null) return;
-        boolean currentlyLandscape = isLandscape(activity);
-        if (currentlyLandscape) {
-            if (querySystemAutoRotate(activity)) {
-                ensureObserver(activity);
-                manualTarget = TARGET_PORTRAIT;
-                alignedSamples = 0;
-                setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
-                startSensorWatch(activity);
-            } else {
-                // With system auto-rotate OFF, FULL_USER naturally returns to portrait.
-                reset(activity);
-            }
+        ensureObserver(activity);
+        if (isLandscape(activity)) {
+            manualTarget = TARGET_PORTRAIT;
+            alignedSamples = 0;
+            setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
         } else {
-            ensureObserver(activity);
             manualTarget = TARGET_LANDSCAPE;
             alignedSamples = 0;
             setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-            startSensorWatch(activity);
         }
+        startSensorWatch(activity);
     }
 
     void apply(Activity activity, boolean fullScreenPhone) {
@@ -116,13 +108,9 @@ final class RemoteOrientation {
             setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             startSensorWatch(activity);
         } else if (manualTarget == TARGET_PORTRAIT) {
-            if (querySystemAutoRotate(activity)) {
-                ensureObserver(activity);
-                setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
-                startSensorWatch(activity);
-            } else {
-                reset(activity);
-            }
+            ensureObserver(activity);
+            setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
+            startSensorWatch(activity);
         } else {
             stopSensorWatch();
             setOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_FULL_USER);

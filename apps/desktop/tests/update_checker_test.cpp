@@ -30,7 +30,7 @@ bool Complete(UpdateChecker& checker, TimePoint now) {
   return Expect("worker finishes without blocking UI polling", false);
 }
 
-bool TestAsyncAndSchedule() {
+bool TestManualRequests() {
   std::promise<void> release;
   const auto gate = release.get_future().share();
   std::promise<void> started;
@@ -45,37 +45,25 @@ bool TestAsyncAndSchedule() {
   });
   const TimePoint now{};
   bool ok = Expect("initial state has no result", !checker.latest());
-  checker.Poll(now);
-  ok &= Expect("startup check starts asynchronously",
-               checker.status() == Status::Checking &&
-                   started_future.wait_for(5s) == std::future_status::ready);
-  ok &= Expect("manual request shares running startup check",
+  ok &= Expect("poll without request does nothing", !checker.Poll(now));
+  ok &= Expect("manual request starts asynchronously", checker.RequestCheck(now));
+  ok &= Expect("request is checking", checker.status() == Status::Checking);
+  ok &= Expect("worker starts", started_future.wait_for(5s) == std::future_status::ready);
+  ok &= Expect("second manual request shares the running check",
                !checker.RequestCheck(now));
-  checker.Poll(now + 8h);
-  ok &= Expect("overdue timer cannot overlap active request", calls == 1);
+  ok &= Expect("poll before completion does not consume", !checker.Poll(now));
   release.set_value();
   ok &= Complete(checker, now);
-  ok &= Expect(
-      "successful current version result",
-      checker.status() == Status::UpToDate && !checker.update_available());
-  checker.Poll(now + 6h - 1ms);
-  ok &=
-      Expect("no check before six hours", checker.status() == Status::UpToDate);
-  checker.Poll(now + 6h);
+  ok &= Expect("successful current version result",
+               checker.status() == Status::UpToDate && !checker.update_available());
+  ok &= Expect("poll after completion does nothing", !checker.Poll(now + 6h));
+  ok &= Expect("manual request after completion starts another check",
+               checker.RequestCheck(now + 6h));
   ok &= Complete(checker, now + 6h);
-  ok &= Expect("periodic check runs once", calls == 2);
-  // Simulate the process receiving no ticks while the machine is asleep.
-  checker.Poll(now + 20h);
-  ok &= Complete(checker, now + 20h);
-  ok &= Expect("wake starts one overdue check without replaying missed checks",
-               calls == 3);
-  ok &= Expect("manual check bypasses six-hour interval",
-               checker.RequestCheck(now + 20h + 1min));
-  ok &= Complete(checker, now + 20h + 1min);
+  ok &= Expect("each manual request runs once", calls == 2);
   checker.Stop();
-  checker.Poll(now + 48h);
   ok &= Expect("stopped checker cannot restart",
-               !checker.RequestCheck(now + 48h) && calls == 4);
+               !checker.RequestCheck(now + 7h) && calls == 2);
   return ok;
 }
 
@@ -84,7 +72,7 @@ bool TestRetryAndCachedResult() {
   UpdateChecker checker(
       "1.3.5-1-20260529", [&]() -> crossdesk::UpdateCheckResult {
         ++calls;
-        if (calls <= 4 || calls == 7) {
+        if (calls <= 4) {
           return crossdesk::UpdateCheckError::Failed;
         }
         if (calls == 5) {
@@ -97,23 +85,23 @@ bool TestRetryAndCachedResult() {
         return VersionInfo{"1.3.5", "", "", "", 1};
       });
   TimePoint now{};
-  checker.Poll(now);
-  bool ok = Complete(checker, now);
-  ok &= Expect("startup failure is not up to date",
+  bool ok = Expect("first manual request starts", checker.RequestCheck(now));
+  ok &= Complete(checker, now);
+  ok &= Expect("failed check is not up to date",
                checker.status() == Status::Failed && !checker.latest());
-  for (const auto delay : {5min, 30min, 60min, 60min}) {
-    checker.Poll(now + delay - 1ms);
-    ok &= Expect("failure does not retry early",
-                 checker.status() == Status::Failed);
-    now += delay;
-    checker.Poll(now);
+  ok &= Expect("failure is not retried without a request", !checker.Poll(now));
+  for (int attempt = 2; attempt <= 4; ++attempt) {
+    ok &= Expect("manual retry starts", checker.RequestCheck(now));
     ok &= Complete(checker, now);
+    ok &= Expect("manual retry failure keeps failed state",
+                 checker.status() == Status::Failed && calls == attempt);
   }
+  ok &= Expect("manual retry after failures starts", checker.RequestCheck(now));
+  ok &= Complete(checker, now);
   ok &= Expect("metadata patch detects update after retries",
                checker.status() == Status::Available &&
                    checker.update_available() && calls == 5);
-  checker.RequestCheck(now + 1min);
-  now += 1min;
+  ok &= Expect("manual check after success starts", checker.RequestCheck(now));
   ok &= Complete(checker, now);
   ok &= Expect("exception is a failure and preserves previous update details",
                checker.status() == Status::Failed &&
@@ -121,20 +109,13 @@ bool TestRetryAndCachedResult() {
                    checker.latest()->release_name == "Patch release" &&
                    checker.latest()->release_notes == "Fixes" &&
                    checker.latest()->patch == 2);
-  checker.Poll(now + 5min - 1ms);
-  ok &= Expect("successful check resets backoff",
-               checker.status() == Status::Failed);
-  now += 5min;
-  checker.Poll(now);
+  ok &= Expect("final manual request starts", checker.RequestCheck(now));
   ok &= Complete(checker, now);
-  ok &= Expect("retry is due five minutes after failure", calls == 7);
-  checker.RequestCheck(now + 1min);
-  ok &= Complete(checker, now + 1min);
   ok &= Expect("new successful result replaces stale metadata",
                checker.status() == Status::UpToDate &&
                    !checker.update_available() &&
                    checker.latest()->release_notes.empty() &&
-                   checker.latest()->patch == 1);
+                   checker.latest()->patch == 1 && calls == 7);
   return ok;
 }
 
@@ -155,7 +136,7 @@ bool TestStopDuringFetch() {
 }  // namespace
 
 int main() {
-  bool ok = TestAsyncAndSchedule();
+  bool ok = TestManualRequests();
   ok &= TestRetryAndCachedResult();
   ok &= TestStopDuringFetch();
   return ok ? 0 : 1;

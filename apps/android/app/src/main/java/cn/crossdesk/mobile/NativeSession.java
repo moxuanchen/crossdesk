@@ -641,6 +641,10 @@ final class NativeSession implements AutoCloseable {
                             // previous desktop or lock-screen meaning alive.
                             interactiveStageAt = confirmed && !stage.isEmpty()
                                     ? android.os.SystemClock.elapsedRealtime() : 0;
+                            // The privacy overlay is hosted by the desktop GUI and still
+                            // works without the Windows service, so it keeps the published
+                            // stage even when the service sample is unconfirmed; the unlock
+                            // controls above fail closed.
                             privacyScreen.setInteractiveStage(stage);
                             listener.privacyChanged();
                         }

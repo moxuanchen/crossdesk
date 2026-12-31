@@ -18,11 +18,12 @@
 namespace crossdesk {
 
 // Owned and polled by the UI thread. Only the fetch function runs on a worker;
-// it returns a value and never accesses application or UI state.
+// it returns a value and never accesses application or UI state. Checks are
+// strictly manual: RequestCheck starts a worker and Poll consumes its result.
 class UpdateChecker {
  public:
-  // Wall time includes suspend time, so an overdue check runs on the first UI
-  // tick after wake, including on platforms whose steady clock pauses in sleep.
+  // The time point is retained for call-site compatibility; checks are not
+  // scheduled or retried automatically.
   using Clock = std::chrono::system_clock;
   using TimePoint = Clock::time_point;
   using Fetch = std::function<UpdateCheckResult()>;
@@ -32,10 +33,11 @@ class UpdateChecker {
                          Fetch fetch = CheckUpdate);
   ~UpdateChecker();
 
-  // Manual requests bypass the schedule, but share an already running check.
+  // Starts a manual check; returns false when stopped or a check is already
+  // running, in which case the running request is shared.
   bool RequestCheck(TimePoint now = Clock::now());
-  // Starts due checks and consumes ready results without blocking. Returns true
-  // when a result was consumed; failure leaves the last successful info intact.
+  // Consumes a ready result without blocking. Returns true when a result was
+  // consumed; failure leaves the last successful info intact.
   bool Poll(TimePoint now = Clock::now());
   void Stop();
 

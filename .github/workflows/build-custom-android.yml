@@ -165,7 +165,8 @@ jobs:
             --tag "android-${ANDROID_VERSION_NUM}" \
             --release-tag "${RELEASE_TAG}" \
             --name "CrossDesk Android ${VERSION_LABEL}" \
-            --notes release-notes.md
+            --notes release-notes.md \
+            --require-signature
           cat release-assets/version.json
 
       - name: Publish GitHub Release

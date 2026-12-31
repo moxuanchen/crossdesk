@@ -1671,6 +1671,8 @@ std::optional<uint64_t> CrossDeskServiceHost::RefreshSessionState() {
   if (active_session_id_ != previous_session_id) {
     last_session_transition_tick_ = probe_started;
     session_lock_state_known_ = false;
+    last_session_event_type_ = 0;
+    last_session_event_session_id_ = active_session_id_;
     ResetSessionHelperReportedStateLocked("session_changed", 0);
     sas_secure_desktop_until_tick_ = 0;
     sas_secure_desktop_seen_ = false;
@@ -2392,7 +2394,6 @@ void CrossDeskServiceHost::RecordSessionEvent(DWORD event_type,
   }
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
-    last_session_event_type_ = event_type;
     if (event_type == WTS_REMOTE_CONNECT || event_type == WTS_REMOTE_DISCONNECT)
       rdp_sessions_.insert(session_id);
     else if (event_type == WTS_CONSOLE_CONNECT || event_type == WTS_SESSION_LOGOFF)
@@ -2400,9 +2401,15 @@ void CrossDeskServiceHost::RecordSessionEvent(DWORD event_type,
     ++session_state_generation_;
     last_sample_tick_ = 0;
     fast_poll_until_ = GetTickCount64() + kInteractiveActivityMs;
-    last_session_event_session_id_ = session_id;
     const DWORD previous_session_id = active_session_id_;
     active_session_id_ = WTSGetActiveConsoleSessionId();
+    if (session_id == active_session_id_) {
+      last_session_event_type_ = event_type;
+      last_session_event_session_id_ = session_id;
+    } else if (active_session_id_ != previous_session_id) {
+      last_session_event_type_ = 0;
+      last_session_event_session_id_ = active_session_id_;
+    }
     if (active_session_id_ != previous_session_id) {
       ResetSessionHelperReportedStateLocked("session_changed", 0);
       sas_secure_desktop_until_tick_ = 0;
@@ -2539,7 +2546,6 @@ void CrossDeskServiceHost::SessionStateLoop() {
 void CrossDeskServiceHost::RefreshInteractiveState() {
   ReapSecureInputHelper();
   ReapSessionHelper();
-  const auto sample_started = GetTickCount64();
   const auto sample_generation = RefreshSessionState();
   EnsureSessionHelper();
   RefreshSessionHelperReportedState();
@@ -2551,7 +2557,10 @@ void CrossDeskServiceHost::RefreshInteractiveState() {
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
     if (sample_generation == session_state_generation_) {
-      last_sample_tick_ = sample_started;
+      // Freshness starts when the sample is published, not when the probe
+      // began: a slow WTS/helper query must not make a just-published sample
+      // look stale to AwaitInteractiveSample's 500 ms window.
+      last_sample_tick_ = GetTickCount64();
       sample_ready_.notify_all();
     }
     secure_input_target_session_id = active_session_id_;

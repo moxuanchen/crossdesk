@@ -407,8 +407,7 @@ SessionManager::SessionPtr SessionManager::Connect(
     throw std::runtime_error(
         "LAN password must contain exactly 6 ASCII letters or digits");
   const auto target = ParseDialEndpoint(address, port);
-  if (target.kind == DialEndpoint::DnsName &&
-      (saved_password || !expected_key.empty()) &&
+  if ((saved_password || !expected_key.empty()) &&
       !ValidFingerprint(expected_key)) {
     Wipe(password);
     throw std::runtime_error("FingerprintMissing");
