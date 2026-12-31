@@ -2492,10 +2492,10 @@ void GuiApplication::ApplyWindowThemes() {
   SetMacApplicationTheme(preference);
 #endif
   ui_theme::Apply(ui_->main, preference);
-  if (ui_->wall) ui_theme::Apply(ui_->wall, preference);
+  ui_theme::Apply(ui_->wall, preference);
 #if _WIN32
   ConfigureWindowsNativeTitlebar(ui_->main);
-  if (ui_->wall && ui_->wall->window().is_visible()) {
+  if (ui_->wall->window().is_visible()) {
     ConfigureWindowsNativeTitlebar(ui_->wall);
   }
 #endif
@@ -5200,7 +5200,7 @@ void GuiApplication::SyncMainWindow() {
 #if _WIN32
   ConfigureWindowsWindowIcons(ui_->main->window().win32_hwnd());
   ConfigureWindowsNativeTitlebar(ui_->main);
-  if (ui_->wall && ui_->wall->window().is_visible()) {
+  if (ui_->wall->window().is_visible()) {
     ConfigureWindowsNativeTitlebar(ui_->wall);
   }
 #endif
