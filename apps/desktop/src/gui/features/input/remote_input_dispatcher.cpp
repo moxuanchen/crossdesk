@@ -63,8 +63,7 @@ RemoteInputDispatcher::Result RemoteInputDispatcher::Push(
         last.queued_at = Clock::now();
         return Result::coalesced;
       }
-      if (last.action->display_id == action.display_id &&
-          last.action->m.flag == action.m.flag &&
+      if (last.action->m.flag == action.m.flag &&
           last.action->m.s == action.m.s &&
           last.action->m.wheel_delta == action.m.wheel_delta) {
         last.action->m.dx += action.m.dx;
