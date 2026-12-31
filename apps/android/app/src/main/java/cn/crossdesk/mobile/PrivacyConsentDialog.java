@@ -105,6 +105,7 @@ final class PrivacyConsentDialog extends Dialog {
         Window window = getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setWindowAnimations(0);
             window.setDimAmount(0.32f);
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         }
@@ -115,6 +116,7 @@ final class PrivacyConsentDialog extends Dialog {
         super.show();
         updateSize();
         if (ValueAnimator.areAnimatorsEnabled()) {
+            shadowWrap.animate().cancel();
             shadowWrap.setAlpha(0f);
             shadowWrap.setTranslationY(ui.dp(48));
             shadowWrap.animate().alpha(1f).translationY(0f).setDuration(320).setInterpolator(SPRING_IN).start();

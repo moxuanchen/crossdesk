@@ -60,16 +60,24 @@ final class FlNavigationDock extends FrameLayout {
     private int dragHoverIndex = -1;
 
     private final RectF drawnRect = new RectF();
+    private View backdropScrollView;
     private int lastBackdropScrollY = Integer.MIN_VALUE;
+    private long lastBackdropUpdateMs;
     private final ViewTreeObserver.OnScrollChangedListener scrollListener = this::invalidateBackdropOnScroll;
     private ViewTreeObserver attachedObserver;
 
     private void invalidateBackdropOnScroll() {
-        View src = backdropSource;
-        if (src == null) return;
-        int sy = src.getScrollY();
-        if (lastBackdropScrollY != Integer.MIN_VALUE && Math.abs(sy - lastBackdropScrollY) < 2) return;
-        lastBackdropScrollY = sy;
+        if (backdropSource == null || getVisibility() != VISIBLE) return;
+        View scrollView = backdropScrollView;
+        if (scrollView != null) {
+            int sy = scrollView.getScrollY();
+            if (lastBackdropScrollY != Integer.MIN_VALUE && Math.abs(sy - lastBackdropScrollY) < 2) return;
+            lastBackdropScrollY = sy;
+        } else {
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastBackdropUpdateMs < 16) return;
+            lastBackdropUpdateMs = now;
+        }
         invalidateBackdrop();
     }
 
@@ -122,7 +130,7 @@ final class FlNavigationDock extends FrameLayout {
             protected void dispatchDraw(Canvas canvas) {
                 if (ui.liquidGlass && !pillBounds.isEmpty()) {
                     boolean live = backdropCapturer != null
-                            && backdropCapturer.drawBackdrop(canvas, this, backdropSource, pillShapePath);
+                            && backdropCapturer.drawBackdrop(canvas, this, backdropSource, pillShapePath, ui.page);
                     FlLiquidGlass.paintGlassSurface(
                             canvas, pillBounds, pillShapePath, pillRimPath, pillBounds.height() * 0.5f,
                             ui.dark, live, ui.density, 0,
@@ -267,11 +275,18 @@ final class FlNavigationDock extends FrameLayout {
 
     void setBackdropSource(View source) {
         backdropSource = source;
+        lastBackdropScrollY = Integer.MIN_VALUE;
         invalidateBackdrop();
+    }
+
+    void setBackdropScrollView(View scrollView) {
+        backdropScrollView = scrollView;
+        lastBackdropScrollY = Integer.MIN_VALUE;
     }
 
     void invalidateBackdrop() {
         if (ui.liquidGlass && getVisibility() == VISIBLE && pill.isAttachedToWindow()) {
+            lastBackdropUpdateMs = android.os.SystemClock.uptimeMillis();
             pill.invalidate();
         }
     }

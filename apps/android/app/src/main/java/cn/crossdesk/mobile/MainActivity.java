@@ -371,19 +371,30 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             int idx = "home".equals(nextPage) ? 0 : 1;
             navigationDock.setSelectedIndex(idx, navigationDock.getVisibility() == View.VISIBLE);
             if (navigationDock.getVisibility() != View.VISIBLE) {
+                navigationDock.animate().setUpdateListener(null).setListener(null).cancel();
                 navigationDock.setVisibility(View.VISIBLE);
                 if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     navigationDock.setTranslationY(dp(24));
                     navigationDock.setAlpha(0f);
                     navigationDock.animate().translationY(0f).alpha(1f).setDuration(240)
-                            .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+                            .setInterpolator(new android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f))
+                            .setUpdateListener(a -> navigationDock.invalidateBackdrop())
+                            .setListener(new android.animation.AnimatorListenerAdapter() {
+                                @Override public void onAnimationEnd(android.animation.Animator animation) {
+                                    navigationDock.animate().setUpdateListener(null).setListener(null);
+                                    navigationDock.invalidateBackdrop();
+                                }
+                            }).start();
                 } else {
                     navigationDock.setTranslationY(0f);
                     navigationDock.setAlpha(1f);
+                    navigationDock.invalidateBackdrop();
                 }
             }
         } else {
-            navigationDock.animate().cancel();
+            navigationDock.animate().setUpdateListener(null).setListener(null).cancel();
+            navigationDock.setTranslationY(0f);
+            navigationDock.setAlpha(1f);
             navigationDock.setVisibility(View.GONE);
         }
     }
@@ -413,6 +424,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         // Remote controls own the IME inset. Android 11–14 otherwise also resize
         // the content, unlike Android 15's enforced edge-to-edge layout.
         if(Build.VERSION.SDK_INT>=30&&Build.VERSION.SDK_INT<35)getWindow().setDecorFitsSystemWindows(!sessionPage);
+        if (navigationDock != null) navigationDock.setBackdropScrollView(null);
         signalBadge=null;identitySummary=null;
         activeTopBar=null;
         aboutUpdateDot = null;
@@ -431,7 +443,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             canvas.addView(buttonBar,new FrameLayout.LayoutParams(0,0));
         }
         safeArea.setOnApplyWindowInsetsListener((view,insets)->{
-            if (view==safeArea) layoutButtonBar(insets);
+            // Ignore inset passes dispatched to an outgoing page during a PageHost transition.
+            if (view != safeArea) return insets;
+            layoutButtonBar(insets);
             if(sessionPage&&(pictureInPictureUi||isInPictureInPictureMode())){view.setPadding(0,0,0,0);return insets;}
             if(sessionPage&&Build.VERSION.SDK_INT>=30){
                 android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
@@ -539,6 +553,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
     private void attachTopBar(FlTopBar topBar, View scrollView, View scrollInnerContent, int topGapPx) {
         activeTopBar = topBar;
+        if (navigationDock != null) navigationDock.setBackdropScrollView(scrollView);
         topBar.attachScroll(root, scrollView, scrollInnerContent, topGapPx);
         safeArea.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         safeArea.setPadding(lastSafeLeft, 0, lastSafeRight, lastSafeBottom);
@@ -2008,7 +2023,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         Runnable saveAndCollapse = () -> {
             if (!saveNetworkSettings(toggle.isChecked(), address, number, proxy, sessionProxy.isChecked())) return;
             hideKeyboard();
+            fields.animate().cancel();
+            fields.setAlpha(1f);
             fields.setVisibility(View.GONE);
+            arrow.animate().cancel();
             arrow.animate().rotation(0f).setDuration(200).start();
             boolean savedCustom = !host.equals("api.crossdesk.cn") || port != 9099;
             toggle.setChecked(savedCustom);
@@ -2027,11 +2045,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if (fields.getVisibility() == View.VISIBLE) {
                 saveAndCollapse.run();
             } else {
+                fields.animate().cancel();
                 fields.setVisibility(View.VISIBLE);
                 if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
                     fields.setAlpha(0f);
                     fields.animate().alpha(1f).setDuration(220).start();
+                } else {
+                    fields.setAlpha(1f);
                 }
+                arrow.animate().cancel();
                 arrow.animate().rotation(expandedRotation).setDuration(200).start();
             }
         });

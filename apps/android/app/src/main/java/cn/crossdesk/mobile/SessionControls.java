@@ -440,8 +440,8 @@ final class SessionControls extends FrameLayout {
         if (remoteList != null) { remoteList.close(); remoteList = null; }
         if (resolutionDialog != null) { resolutionDialog.dismiss(); resolutionDialog = null; }
         resolutionButton = resolutionFeedback = null;
-        if (menu != null) { removeView(menu); menu = null; menuScroll = null; }
-        if (shield != null) { removeView(shield); shield = null; }
+        if (menu != null) { menu.animate().cancel(); removeView(menu); menu = null; menuScroll = null; }
+        if (shield != null) { shield.animate().cancel(); removeView(shield); shield = null; }
         videoFeedback = sendLabel = receiveLabel = transferButton = null;
         fileList = null;
         privacyFeedback = privacyCaption = null;

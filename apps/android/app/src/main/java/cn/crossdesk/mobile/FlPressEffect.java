@@ -48,7 +48,8 @@ final class FlPressEffect {
                 // [custom] Post restore after performClick() so clicks that disable the button
                 // (setting alpha=0.45f) are never overwritten back to 1.0f by the release animation.
                 v.post(() -> {
-                    if (!v.isEnabled()) return;
+                    if (!v.isEnabled() || !v.isAttachedToWindow()) return;
+                    v.animate().cancel();
                     if (ValueAnimator.areAnimatorsEnabled()) {
                         v.animate().alpha(1f).setDuration(250).setInterpolator(EASE_IN_OUT).start();
                     } else {

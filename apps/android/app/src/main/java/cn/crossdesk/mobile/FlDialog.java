@@ -93,12 +93,12 @@ final class FlDialog {
         final boolean[] dismissing = {false};
         FrameLayout scrim = new FrameLayout(ui.context);
         scrim.setBackgroundColor(ui.alertScrim);
+        FrameLayout shadowWrap = new FrameLayout(ui.context);
         if (cancelable) {
-            scrim.setOnClickListener(v -> dismissAnimated(dialog, scrim, null, dismissing, true));
+            scrim.setOnClickListener(v -> dismissAnimated(dialog, scrim, shadowWrap, null, dismissing, true));
         }
 
         int cornerPx = ui.dp(34);
-        FrameLayout shadowWrap = new FrameLayout(ui.context);
         shadowWrap.setClipChildren(false);
         shadowWrap.setClipToPadding(false);
         shadowWrap.setBackground(new SuperellipseDrawable.Shadow(
@@ -147,7 +147,7 @@ final class FlDialog {
             int gap = ui.dp(8);
             for (int i = 0; i < actions.size(); i++) {
                 ActionSpec spec = actions.get(i);
-                TextView btn = buildActionButton(spec, dialog, scrim, dismissing);
+                TextView btn = buildActionButton(spec, dialog, scrim, shadowWrap, dismissing);
                 LinearLayout.LayoutParams lp = sideBySide
                         ? new LinearLayout.LayoutParams(0, ui.dp(48), 1f)
                         : new LinearLayout.LayoutParams(-1, ui.dp(48));
@@ -267,7 +267,7 @@ final class FlDialog {
         });
     }
 
-    private TextView buildActionButton(ActionSpec spec, Dialog dialog, View scrim, boolean[] dismissing) {
+    private TextView buildActionButton(ActionSpec spec, Dialog dialog, View scrim, View shadowWrap, boolean[] dismissing) {
         int bg;
         int fg;
         if (spec.tone == ButtonTone.PRIMARY) {
@@ -289,7 +289,7 @@ final class FlDialog {
         FlPressEffect.attachTint(btn, ui.dark);
         btn.setOnClickListener(v -> {
             if (spec.autoDismiss) {
-                dismissAnimated(dialog, scrim, spec.callback, dismissing, false);
+                dismissAnimated(dialog, scrim, shadowWrap, spec.callback, dismissing, false);
             } else if (spec.callback != null) {
                 spec.callback.run();
             }
@@ -297,19 +297,25 @@ final class FlDialog {
         return btn;
     }
 
-    private static void dismissAnimated(Dialog dialog, View scrim, Runnable after, boolean[] dismissing, boolean cancelled) {
+    private static void dismissAnimated(Dialog dialog, View scrim, View shadowWrap, Runnable after, boolean[] dismissing, boolean cancelled) {
         if (dismissing[0]) return;
         dismissing[0] = true;
+        scrim.animate().setListener(null).cancel();
+        shadowWrap.animate().setListener(null).cancel();
         if (!ValueAnimator.areAnimatorsEnabled()) {
             if (cancelled) dialog.cancel(); else dialog.dismiss();
             if (after != null) after.run();
             return;
         }
         // FlClash rule: AlertDialog exits by fading only (holds scale 1.0).
+        boolean[] finished = {false};
         scrim.animate().alpha(0f).setDuration(180).setInterpolator(EXIT_FADE)
                 .setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
+                        if (finished[0]) return;
+                        finished[0] = true;
+                        scrim.animate().setListener(null);
                         if (dialog.isShowing()) {
                             if (cancelled) dialog.cancel(); else dialog.dismiss();
                         }

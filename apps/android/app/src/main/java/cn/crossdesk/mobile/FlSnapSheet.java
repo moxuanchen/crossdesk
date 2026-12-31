@@ -130,13 +130,7 @@ final class FlSnapSheet {
         boolean animate = ValueAnimator.areAnimatorsEnabled();
         if (animate) {
             root.setAlpha(0f);
-            shadowWrap.setAlpha(wide ? 0f : 1f);
-            if (wide) {
-                shadowWrap.setScaleX(1.12f);
-                shadowWrap.setScaleY(1.12f);
-            } else {
-                shadowWrap.setTranslationY(baseUi.dp(240));
-            }
+            shadowWrap.setAlpha(0f);
         }
         Runnable showIme = () -> {
             if (initialFocus == null || !dialog.isShowing() || !initialFocus.isAttachedToWindow()) return;
@@ -151,13 +145,37 @@ final class FlSnapSheet {
         };
         dialog.setOnShowListener(ignored -> {
             if (animate) {
-                root.animate().alpha(1f).setDuration(240).setInterpolator(SPRING_IN).start();
-                if (wide) {
-                    shadowWrap.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                            .setDuration(360).setInterpolator(SPRING_IN).start();
+                Runnable startEnter = () -> {
+                    if (dismissing[0] || !dialog.isShowing()) return;
+                    root.animate().alpha(1f).setDuration(240).setInterpolator(SPRING_IN).start();
+                    if (wide) {
+                        shadowWrap.setScaleX(1.12f);
+                        shadowWrap.setScaleY(1.12f);
+                        shadowWrap.setAlpha(0f);
+                        shadowWrap.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                                .setDuration(360).setInterpolator(SPRING_IN).start();
+                    } else {
+                        shadowWrap.setAlpha(1f);
+                        shadowWrap.setTranslationY(Math.max(baseUi.dp(240), shadowWrap.getHeight() + baseUi.dp(32)));
+                        shadowWrap.animate().translationY(0f)
+                                .setDuration(360).setInterpolator(SPRING_IN).start();
+                    }
+                };
+                if (shadowWrap.isLaidOut() && shadowWrap.getHeight() > 0) {
+                    startEnter.run();
                 } else {
-                    shadowWrap.animate().translationY(0f)
-                            .setDuration(360).setInterpolator(SPRING_IN).start();
+                    // Wait for measured sheet height so tall sheets slide in cleanly from fully off-screen.
+                    android.view.ViewTreeObserver vto = shadowWrap.getViewTreeObserver();
+                    vto.addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                        @Override
+                        public boolean onPreDraw() {
+                            android.view.ViewTreeObserver current = shadowWrap.getViewTreeObserver();
+                            if (current.isAlive()) current.removeOnPreDrawListener(this);
+                            startEnter.run();
+                            return true;
+                        }
+                    });
+                    shadowWrap.invalidate();
                 }
             }
             if (initialFocus != null) {
@@ -208,6 +226,7 @@ final class FlSnapSheet {
                     float dy = event.getRawY() - startY[0];
                     if (!dragging[0] && scroll.getScrollY() == 0 && dy > slop) {
                         dragging[0] = true;
+                        target.animate().cancel();
                         startY[0] = event.getRawY();
                         dy = 0f;
                     }
@@ -254,6 +273,7 @@ final class FlSnapSheet {
         handle.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    target.animate().cancel();
                     startY[0] = event.getRawY();
                     if (tracker[0] != null) tracker[0].recycle();
                     tracker[0] = VelocityTracker.obtain();
@@ -294,26 +314,36 @@ final class FlSnapSheet {
             if (cancelled) dialog.cancel(); else dialog.dismiss();
             return;
         }
-        scrim.animate().alpha(0f).setDuration(200).setInterpolator(EXIT_OUT).start();
+        scrim.animate().setListener(null).cancel();
+        target.animate().setListener(null).cancel();
+        boolean[] finished = {false};
+        Runnable complete = () -> {
+            if (finished[0]) return;
+            finished[0] = true;
+            scrim.animate().setListener(null);
+            target.animate().setListener(null);
+            if (dialog.isShowing()) {
+                if (cancelled) dialog.cancel(); else dialog.dismiss();
+            }
+        };
         if (!wide) {
-            target.animate().translationY(target.getHeight() + 120f).setDuration(220).setInterpolator(EXIT_OUT)
+            scrim.animate().alpha(0f).setDuration(200).setInterpolator(EXIT_OUT).start();
+            float exitY = Math.max(target.getHeight(), 1) + 120f;
+            target.animate().translationY(exitY).setDuration(220).setInterpolator(EXIT_OUT)
                     .setListener(new AnimatorListenerAdapter() {
                         @Override
                         public void onAnimationEnd(Animator animation) {
-                            if (dialog.isShowing()) {
-                                if (cancelled) dialog.cancel(); else dialog.dismiss();
-                            }
+                            complete.run();
                         }
                     }).start();
         } else {
-            scrim.animate().setListener(new AnimatorListenerAdapter() {
-                @Override
-                public void onAnimationEnd(Animator animation) {
-                    if (dialog.isShowing()) {
-                        if (cancelled) dialog.cancel(); else dialog.dismiss();
-                    }
-                }
-            });
+            scrim.animate().alpha(0f).setDuration(200).setInterpolator(EXIT_OUT)
+                    .setListener(new AnimatorListenerAdapter() {
+                        @Override
+                        public void onAnimationEnd(Animator animation) {
+                            complete.run();
+                        }
+                    }).start();
         }
     }
 }

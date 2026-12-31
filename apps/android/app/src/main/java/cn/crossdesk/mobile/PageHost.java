@@ -118,7 +118,8 @@ final class PageHost extends FrameLayout {
         pendingObserver.addOnPreDrawListener(pendingStart);
     }
 
-    private void progress(float value) {
+    private void progress(float rawValue) {
+        float value = Math.max(0f, Math.min(1f, rawValue));
         switch (motion) {
             case TAB_FADE -> {
                 if (value < TAB_FADE_SPLIT) {

@@ -101,7 +101,7 @@ final class FlToastHost extends FrameLayout {
             protected void dispatchDraw(android.graphics.Canvas canvas) {
                 if (ui.liquidGlass && !rect.isEmpty()) {
                     boolean live = backdropCapturer != null
-                            && backdropCapturer.drawBackdrop(canvas, this, backdropSource, shapePath);
+                            && backdropCapturer.drawBackdrop(canvas, this, backdropSource, shapePath, ui.page);
                     FlLiquidGlass.paintGlassSurface(canvas, rect, shapePath, rimPath, radiusPx,
                             ui.dark, live, ui.density, accentTint, fillP, sheenP, rimP, edgeP);
                 }
@@ -197,6 +197,7 @@ final class FlToastHost extends FrameLayout {
             removeView(banner);
             return;
         }
+        banner.animate().setListener(null).cancel();
         banner.animate()
                 .translationX(targetX)
                 .translationY(targetX == 0f ? -ui.dp(14) : 0f)
@@ -206,6 +207,7 @@ final class FlToastHost extends FrameLayout {
                 .setListener(new AnimatorListenerAdapter() {
                     @Override
                     public void onAnimationEnd(Animator animation) {
+                        banner.animate().setListener(null);
                         removeView(banner);
                     }
                 }).start();
@@ -217,7 +219,7 @@ final class FlToastHost extends FrameLayout {
             autoHide = null;
         }
         if (currentBanner != null) {
-            currentBanner.animate().cancel();
+            currentBanner.animate().setListener(null).cancel();
             removeView(currentBanner);
             currentBanner = null;
             currentCard = null;
