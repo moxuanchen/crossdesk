@@ -34,11 +34,8 @@ final class WindowsInteractiveStage {
         return CREDENTIAL_UI.equals(stage);
     }
 
-    /**
-     * The host desktop may be shown. An unknown stage keeps the desktop
-     * available: only a confirmed locked stage hides it.
-     */
+    /** The host desktop is confirmed available only at the ordinary user desktop. */
     static boolean isDesktopVisible(String stage) {
-        return stage == null || stage.isEmpty() || !isLocked(stage);
+        return USER_DESKTOP.equals(stage);
     }
 }

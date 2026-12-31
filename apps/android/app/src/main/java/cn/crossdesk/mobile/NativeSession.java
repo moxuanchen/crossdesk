@@ -88,9 +88,11 @@ final class NativeSession implements AutoCloseable {
     private long interactiveStageAt;
     private boolean credentialFillSupported;
     boolean isRemoteLocked() {
-        return WindowsInteractiveStage.isLocked(interactiveStage);
+        return hasCurrentDesktopStage() && WindowsInteractiveStage.isLocked(interactiveStage);
     }
-    boolean isRemoteDesktopUnlocked() { return WindowsInteractiveStage.isUnlocked(interactiveStage); }
+    boolean isRemoteDesktopUnlocked() {
+        return hasCurrentDesktopStage() && WindowsInteractiveStage.isUnlocked(interactiveStage);
+    }
     boolean hasCurrentCredentialPrompt() {
         return WindowsInteractiveStage.isCredentialPrompt(interactiveStage) && hasCurrentDesktopStage();
     }
@@ -634,10 +636,9 @@ final class NativeSession implements AutoCloseable {
                             JSONObject service=event.optJSONObject("service_status");
                             String stage = service==null?"":service.optString("interactive_stage","");
                             boolean confirmed = service!=null && service.optBoolean("available", false);
-                            interactiveStage = stage;
-                            // An unconfirmed sample keeps the last known stage but
-                            // expires its freshness: the lock state must not
-                            // flicker when the host cannot be queried.
+                            interactiveStage = confirmed && !stage.isEmpty() ? stage : "";
+                            // Unknown or unconfirmed stages must never keep the
+                            // previous desktop or lock-screen meaning alive.
                             interactiveStageAt = confirmed && !stage.isEmpty()
                                     ? android.os.SystemClock.elapsedRealtime() : 0;
                             privacyScreen.setInteractiveStage(stage);

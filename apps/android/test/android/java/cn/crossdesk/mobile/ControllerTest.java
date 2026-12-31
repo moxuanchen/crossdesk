@@ -194,7 +194,20 @@ public class ControllerTest {
         assertFalse(WindowsInteractiveStage.isDesktopVisible(WindowsInteractiveStage.CREDENTIAL_UI));
         assertFalse(WindowsInteractiveStage.isDesktopVisible(WindowsInteractiveStage.SECURE_DESKTOP));
         assertTrue(WindowsInteractiveStage.isDesktopVisible(WindowsInteractiveStage.USER_DESKTOP));
-        assertTrue(WindowsInteractiveStage.isDesktopVisible(""));
+        assertFalse(WindowsInteractiveStage.isDesktopVisible(null));
+        assertFalse(WindowsInteractiveStage.isDesktopVisible(""));
+        assertFalse(WindowsInteractiveStage.isDesktopVisible("unknown-stage"));
+    }
+
+    @Test public void remotePrivacyScreenTreatsUnknownStageAsUnavailable(){
+        RemotePrivacyScreen privacy = new RemotePrivacyScreen();
+        assertFalse(privacy.desktopAvailable);
+        privacy.setInteractiveStage(WindowsInteractiveStage.LOCK_SCREEN);
+        assertFalse(privacy.desktopAvailable);
+        privacy.setInteractiveStage(WindowsInteractiveStage.USER_DESKTOP);
+        assertTrue(privacy.desktopAvailable);
+        privacy.setInteractiveStage("unknown-stage");
+        assertFalse(privacy.desktopAvailable);
     }
 
 }
