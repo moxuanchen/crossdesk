@@ -7,6 +7,7 @@
 #ifdef _WIN32
 #include "interactive_desktop.h"
 #endif
+#include "desktop_transition_policy.h"
 #include "interactive_state.h"
 
 namespace {
@@ -96,6 +97,10 @@ int main() {
   ok &= ExpectTrue(
       "secure desktop input routing",
       crossdesk::IsSecureDesktopInteractionRequired("secure-desktop"));
+  ok &= ExpectTrue("fresh helper state accepts threshold",
+                   crossdesk::IsFreshSessionHelperState(3000));
+  ok &= ExpectTrue("stale helper state is rejected",
+                   !crossdesk::IsFreshSessionHelperState(3001));
   ok &= ExpectNotContains("windows_service_runtime.cpp",
                           windows_service_runtime, "sas_requires_lock_screen");
   ok &= ExpectContains("runtime_state.h", runtime_state_h,

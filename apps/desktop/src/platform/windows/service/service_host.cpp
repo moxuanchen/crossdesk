@@ -2334,16 +2334,19 @@ void CrossDeskServiceHost::RefreshSessionHelperReportedState() {
     ResetSessionHelperReportedStateLocked("helper_session_mismatch", 0);
     return;
   }
+  const uint64_t state_age_ms = json.value("state_age_ms", uint64_t{0});
   if (!IsCurrentDesktopSample(
           json.value("sample_started_tick", uint64_t{0}),
           last_session_transition_tick_, session_lock_state_known_,
-          session_locked_, json.value("session_locked", false))) {
+          session_locked_, json.value("session_locked", false)) ||
+      !IsFreshSessionHelperState(state_age_ms)) {
     if (session_helper_status_error_ != "stale_helper_state") {
       LOG_DEBUG("Ignoring stale helper desktop sample: sample_tick={}, "
-                "transition_tick={}, helper_locked={}, session_locked={}",
+                "transition_tick={}, state_age_ms={}, helper_locked={}, "
+                "session_locked={}",
                 json.value("sample_started_tick", uint64_t{0}),
-                last_session_transition_tick_, json.value("session_locked", false),
-                session_locked_);
+                last_session_transition_tick_, state_age_ms,
+                json.value("session_locked", false), session_locked_);
     }
     ResetSessionHelperReportedStateLocked("stale_helper_state", 0);
     return;

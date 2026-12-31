@@ -46,6 +46,12 @@ inline bool IsCurrentDesktopSample(uint64_t sample_started, uint64_t event_tick,
          (!lock_known || session_locked == sample_locked);
 }
 
+inline bool IsFreshSessionHelperState(uint64_t state_age_ms) {
+  // The helper polls once per second. Three missed samples are enough to stop
+  // trusting its cached desktop without rejecting a normal scheduling delay.
+  return state_age_ms <= 3000;
+}
+
 struct DesktopInputResult {
   bool delivered = false;
   // True only when the path explicitly refused the input before injection.
