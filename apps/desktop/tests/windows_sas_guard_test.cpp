@@ -101,6 +101,10 @@ int main() {
                    crossdesk::IsFreshSessionHelperState(3000));
   ok &= ExpectTrue("stale helper state is rejected",
                    !crossdesk::IsFreshSessionHelperState(3001));
+  ok &= ExpectContains("service_host.cpp", service_host,
+                       "const bool has_state_age = json.contains(\"state_age_ms\")");
+  ok &= ExpectContains("service_host.cpp", service_host,
+                       "if (!has_state_age || !IsCurrentDesktopSample(");
   ok &= ExpectNotContains("windows_service_runtime.cpp",
                           windows_service_runtime, "sas_requires_lock_screen");
   ok &= ExpectContains("runtime_state.h", runtime_state_h,

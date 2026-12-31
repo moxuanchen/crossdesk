@@ -2334,8 +2334,9 @@ void CrossDeskServiceHost::RefreshSessionHelperReportedState() {
     ResetSessionHelperReportedStateLocked("helper_session_mismatch", 0);
     return;
   }
+  const bool has_state_age = json.contains("state_age_ms");
   const uint64_t state_age_ms = json.value("state_age_ms", uint64_t{0});
-  if (!IsCurrentDesktopSample(
+  if (!has_state_age || !IsCurrentDesktopSample(
           json.value("sample_started_tick", uint64_t{0}),
           last_session_transition_tick_, session_lock_state_known_,
           session_locked_, json.value("session_locked", false)) ||
