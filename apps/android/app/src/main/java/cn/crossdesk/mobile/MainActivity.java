@@ -420,7 +420,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         previewSettingsLink = null;
         directPortLink = null;
         previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentGrid=null;lastRecentSignature="";
-        canvas=new FrameLayout(this);if(sessionPage)canvas.setBackgroundColor(Color.BLACK);
+        // Keep every page canvas opaque so PageHost slide/fade transitions occlude the underlying page cleanly.
+        canvas=new FrameLayout(this);canvas.setBackgroundColor(sessionPage?Color.BLACK:ui.background);
         safeArea=new FrameLayout(this);canvas.addView(safeArea,new FrameLayout.LayoutParams(-1,-1));
         root=ui.pageColumn(sessionPage?0:nextPage.equals("home")?1200:nextPage.equals("settings")?1080:720);
         safeArea.addView(root,new FrameLayout.LayoutParams(-1,-1,Gravity.TOP|Gravity.CENTER_HORIZONTAL));

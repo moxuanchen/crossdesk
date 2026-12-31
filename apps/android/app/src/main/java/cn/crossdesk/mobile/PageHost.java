@@ -6,21 +6,26 @@ import android.animation.ValueAnimator;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewTreeObserver;
+import android.view.animation.LinearInterpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 
 /**
  * Retains only the current page and, during a transition, the outgoing page.
  * [custom] Aligned with FlClash page transitions:
- * - TAB_FADE: 220ms easeInOut cross-fade for mobile NavigationDock tab switches.
+ * - TAB_FADE: 200ms sequential fade-through for mobile NavigationDock tab switches (no overlapping ghosting).
  * - PUSH/POP: 300ms smooth decelerate + -30% parallax + subtle dim on underlying page.
  * - SESSION_IN/OUT: 200ms fade above SurfaceView.
  */
 final class PageHost extends FrameLayout {
     enum Motion { NONE, TAB_FADE, PUSH, POP, SESSION_IN, SESSION_OUT }
 
+    private static final float TAB_FADE_SPLIT = 0.35f;
+    private static final LinearInterpolator LINEAR_CURVE = new LinearInterpolator();
     private static final PathInterpolator PUSH_CURVE = new PathInterpolator(0.2f, 0f, 0f, 1f);
     private static final PathInterpolator FADE_CURVE = new PathInterpolator(0.42f, 0f, 0.58f, 1f);
+    private static final PathInterpolator FADE_OUT_CURVE = new PathInterpolator(0.4f, 0f, 1f, 1f);
+    private static final PathInterpolator FADE_IN_CURVE = new PathInterpolator(0f, 0f, 0.2f, 1f);
 
     private FrameLayout current, outgoing;
     private Motion motion = Motion.NONE;
@@ -89,8 +94,8 @@ final class PageHost extends FrameLayout {
             ValueAnimator next = ValueAnimator.ofFloat(0f, 1f);
             animator = next;
             if (motion == Motion.TAB_FADE) {
-                next.setDuration(220);
-                next.setInterpolator(FADE_CURVE);
+                next.setDuration(200);
+                next.setInterpolator(LINEAR_CURVE);
             } else if (motion == Motion.SESSION_IN || motion == Motion.SESSION_OUT) {
                 next.setDuration(200);
                 next.setInterpolator(FADE_CURVE);
@@ -116,8 +121,15 @@ final class PageHost extends FrameLayout {
     private void progress(float value) {
         switch (motion) {
             case TAB_FADE -> {
-                current.setAlpha(value);
-                outgoing.setAlpha(1f - value);
+                if (value < TAB_FADE_SPLIT) {
+                    float t = FADE_OUT_CURVE.getInterpolation(value / TAB_FADE_SPLIT);
+                    outgoing.setAlpha(1f - t);
+                    current.setAlpha(0f);
+                } else {
+                    float t = FADE_IN_CURVE.getInterpolation((value - TAB_FADE_SPLIT) / (1f - TAB_FADE_SPLIT));
+                    outgoing.setAlpha(0f);
+                    current.setAlpha(t);
+                }
             }
             case PUSH -> {
                 current.setTranslationX(distance * (1f - value));
