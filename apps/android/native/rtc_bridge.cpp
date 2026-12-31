@@ -892,7 +892,7 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nControl)(
   auto* s = From(handle); if (!s) return;
   RemoteAction action{};
   if (type == display_id && value >= 0 && value < 8) {
-    { std::lock_guard<std::mutex> lock(s->render_mutex); s->display = value; ++s->video_generation; s->renderer.Clear(); s->DetachDecoderSurface(); s->width = s->height = 0; }
+    { std::lock_guard<std::timed_mutex> lock(s->render_mutex); s->display = value; ++s->video_generation; s->renderer.Clear(); s->DetachDecoderSurface(); s->width = s->height = 0; }
     action.type = display_id; action.d = value;
   } else if (type == audio_capture) {
     action.type = audio_capture; action.a = value != 0;

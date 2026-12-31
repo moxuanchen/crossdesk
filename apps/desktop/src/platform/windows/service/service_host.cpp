@@ -1544,7 +1544,7 @@ void CrossDeskServiceHost::IpcServerLoop() {
 // [custom] Dedicated persistent pipe for high-rate mouse/keyboard forwarding.
 // Keeps 250 ms status polls off the input channel and validates session ID once per connect.
 void CrossDeskServiceHost::InputIpcServerLoop() {
-  IpcSecurityAttributes security_attributes;
+  PipeSecurityAttributes security_attributes;
   SECURITY_ATTRIBUTES* pipe_attributes = nullptr;
   if (security_attributes.Initialize()) {
     pipe_attributes = security_attributes.get();

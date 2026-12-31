@@ -62,49 +62,33 @@ final class PrivacyConsentDialog extends Dialog {
         actions.setPadding(sheetUi.dp(20), sheetUi.dp(12), sheetUi.dp(20), sheetUi.dp(16));
         sheet.addView(actions);
 
-        final boolean[] policyAccepted = {false};
-        LinearLayout checkRow = sheetUi.row();
-        checkRow.setMinimumHeight(sheetUi.dp(46));
-        checkRow.setPadding(sheetUi.dp(4), sheetUi.dp(6), sheetUi.dp(4), sheetUi.dp(6));
-        FlPressEffect.attachInk(checkRow, Color.TRANSPARENT, sheetUi.dp(12), false, sheetUi.dark);
-        MobileUi.Icon checkBadge = sheetUi.icon("check", Color.TRANSPARENT);
-        int checkPad = sheetUi.dp(3);
-        checkBadge.setPadding(checkPad, checkPad, checkPad, checkPad);
-        SuperellipseDrawable ring = sheetUi.background(Color.TRANSPARENT, 11);
-        ring.setStroke(Math.max(1, sheetUi.dp(1.5f)), sheetUi.mutedIcon);
-        SuperellipseDrawable filled = sheetUi.background(sheetUi.primaryFill, 11);
-        checkBadge.setBackground(ring);
-        LinearLayout.LayoutParams checkLp = sheetUi.size(22, 22);
-        checkLp.setMarginEnd(sheetUi.dp(12));
-        checkRow.addView(checkBadge, checkLp);
-        TextView checkLabel = sheetUi.text(L10n.tr("我已阅读并同意《隐私政策》"), 14, false);
-        checkRow.addView(checkLabel, new LinearLayout.LayoutParams(0, -2, 1));
-        checkRow.setClickable(true);
-        checkRow.setFocusable(true);
-        checkRow.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
-            @Override public void onInitializeAccessibilityNodeInfo(android.view.View host, android.view.accessibility.AccessibilityNodeInfo info) {
-                super.onInitializeAccessibilityNodeInfo(host, info);
-                info.setClassName(CheckBox.class.getName());
-                info.setCheckable(true);
-                info.setChecked(policyAccepted[0]);
-            }
-        });
-        actions.addView(checkRow, sheetUi.size(-1, -2));
+        CheckBox hasReadPolicy = new CheckBox(activity);
+        hasReadPolicy.setText(L10n.tr("我已阅读并同意《隐私政策》"));
+        hasReadPolicy.setTextColor(sheetUi.ink);
+        hasReadPolicy.setTextSize(14);
+        hasReadPolicy.setMinHeight(sheetUi.dp(46));
+        hasReadPolicy.setButtonTintList(null);
+        android.graphics.drawable.StateListDrawable checkStates = new android.graphics.drawable.StateListDrawable();
+        checkStates.addState(new int[]{android.R.attr.state_checked},
+                new CircleCheckDrawable(sheetUi.dp(22), sheetUi.primaryFill, true, sheetUi.density));
+        checkStates.addState(new int[]{},
+                new CircleCheckDrawable(sheetUi.dp(22), sheetUi.mutedIcon, false, sheetUi.density));
+        hasReadPolicy.setButtonDrawable(checkStates);
+        hasReadPolicy.setPaddingRelative(sheetUi.dp(10), 0, 0, 0);
+        hasReadPolicy.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, sheetUi.dp(12), false, sheetUi.dark));
+        actions.addView(hasReadPolicy, sheetUi.size(-1, -2));
         sheetUi.gap(actions, 10);
 
         TextView agree = sheetUi.primary(L10n.tr("同意并继续"), () -> {
-            if (!policyAccepted[0] || !policy.available) return;
+            if (!hasReadPolicy.isChecked() || !policy.available) return;
             dismiss();
             accepted.run();
         });
         agree.setEnabled(false);
         agree.setAlpha(0.45f);
         actions.addView(agree, sheetUi.size(-1, 48));
-        checkRow.setOnClickListener(v -> {
-            policyAccepted[0] = !policyAccepted[0];
-            checkBadge.setColor(policyAccepted[0] ? Color.WHITE : Color.TRANSPARENT);
-            checkBadge.setBackground(policyAccepted[0] ? filled : ring);
-            boolean enabled = policyAccepted[0] && policy.available;
+        hasReadPolicy.setOnCheckedChangeListener((button, checked) -> {
+            boolean enabled = checked && policy.available;
             agree.setEnabled(enabled);
             agree.setAlpha(enabled ? 1f : 0.45f);
         });
@@ -147,5 +131,55 @@ final class PrivacyConsentDialog extends Dialog {
                     Math.min(ui.dp(760), Math.round(ui.dp(configuration.screenHeightDp) * 0.9f)));
             window.setGravity(wide ? Gravity.CENTER : Gravity.BOTTOM);
         }
+    }
+
+    private static final class CircleCheckDrawable extends android.graphics.drawable.Drawable {
+        private final int size;
+        private final int color;
+        private final boolean checked;
+        private final float density;
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path checkPath = new android.graphics.Path();
+
+        CircleCheckDrawable(int size, int color, boolean checked, float density) {
+            this.size = size;
+            this.color = color;
+            this.checked = checked;
+            this.density = density;
+        }
+
+        @Override public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            float r = Math.min(b.width(), b.height()) * 0.5f;
+            if (checked) {
+                paint.setStyle(android.graphics.Paint.Style.FILL);
+                paint.setColor(color);
+                canvas.drawCircle(cx, cy, r, paint);
+                paint.setStyle(android.graphics.Paint.Style.STROKE);
+                paint.setColor(Color.WHITE);
+                paint.setStrokeWidth(2f * density);
+                paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+                checkPath.reset();
+                checkPath.moveTo(cx - r * 0.42f, cy + r * 0.02f);
+                checkPath.lineTo(cx - r * 0.12f, cy + r * 0.34f);
+                checkPath.lineTo(cx + r * 0.44f, cy - r * 0.28f);
+                canvas.drawPath(checkPath, paint);
+            } else {
+                float stroke = Math.max(1f, 1.5f * density);
+                paint.setStyle(android.graphics.Paint.Style.STROKE);
+                paint.setStrokeWidth(stroke);
+                paint.setColor(color);
+                canvas.drawCircle(cx, cy, r - stroke * 0.5f, paint);
+            }
+        }
+
+        @Override public int getIntrinsicWidth() { return size; }
+        @Override public int getIntrinsicHeight() { return size; }
+        @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { paint.setColorFilter(cf); }
+        @Override @SuppressWarnings("deprecation") public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 }
