@@ -1,4 +1,5 @@
 #include "application/gui_application_internal.h"
+#include "fa_solid_900.h"
 
 
 namespace crossdesk {
@@ -336,6 +337,14 @@ std::string CompactPeerId(std::string id) {
 
 }  // namespace
 
+
+void RegisterFontAwesome(slint::Window& window) {
+  if (const auto error = window.window_handle().register_font_from_data(
+          fa_solid_900_ttf, fa_solid_900_ttf_len)) {
+    LOG_ERROR("Failed to register Font Awesome for Slint window: {}",
+              error->data());
+  }
+}
 
 const char* GuiApplication::AppVersion() { return CROSSDESK_VERSION; }
 

@@ -44,7 +44,6 @@
 #include <vector>
 
 #include "crossdesk_ui.h"
-#include "fa_solid_900.h"
 #include "features/about/about_catalog.h"
 #include "features/feedback/diagnostic_export.h"
 #include "features/file_transfer/transfer_notification_layout.h"
@@ -372,13 +371,7 @@ inline bool IsPreciseScrollEvent([[maybe_unused]] const slint::Window& window) {
 #endif
 }
 
-inline void RegisterFontAwesome(slint::Window& window) {
-  if (const auto error = window.window_handle().register_font_from_data(
-          fa_solid_900_ttf, fa_solid_900_ttf_len)) {
-    LOG_ERROR("Failed to register Font Awesome for Slint window: {}",
-              error->data());
-  }
-}
+void RegisterFontAwesome(slint::Window& window);
 
 inline bool CanUseGlobalPointerPosition() {
   const char* driver = SDL_GetCurrentVideoDriver();
