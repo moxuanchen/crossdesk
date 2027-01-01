@@ -46,7 +46,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private AppUpdateChecker appUpdates;
     private AppUpdateInstaller appUpdateInstaller;
     private View aboutUpdateDot;
-    private String lastRecentSignature = "";
+    private RecentConnectionsUi recentUi;
     private SettingsUi.Link aboutSettingsLink, previewSettingsLink, directPortLink;
     private int settingsScrollY;
     private boolean navigatingBack;
@@ -82,10 +82,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private boolean recreatingForTheme, skipThemeConsent;
     private RecentConnections history;
     private final RecentConnectionPresence recentPresence=new RecentConnectionPresence();
-    private LinearLayout recentGrid;
-    private TextView recentCount, recentFilterButton;
-    private String recentFilter, recentFilterServer;
-    private int recentColumns=1;
     private final Runnable presenceTick=new Runnable(){public void run(){
         if(!recentPresence.isConnected())return;
         recentPresence.maintain(android.os.SystemClock.elapsedRealtime());
@@ -182,6 +178,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         getSystemService(android.net.ConnectivityManager.class).registerDefaultNetworkCallback(signalingNetwork);
         ui=new MobileUi(this);history=new RecentConnections(this);
         windowsUnlock=new WindowsUnlockController(this,mainHandler,CREDENTIAL_IO);
+        recentUi=new RecentConnectionsUi(this,CREDENTIAL_IO);
         pageHost=new PageHost(ui);
         activityRoot=new FrameLayout(this);
         activityRoot.setClipChildren(false);
@@ -266,8 +263,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (state == null || !state.containsKey("themePage")) { home(""); return; }
         skipThemeConsent=state.getBoolean("skipThemeConsent");
         updateHomeOrientation();
-        recentFilter=state.getString("themeRecentFilter");
-        recentFilterServer=state.getString("themeServer");
+        recentUi.restoreFilter(state.getString("themeRecentFilter"), state.getString("themeServer"));
         String savedPage=state.getString("themePage", "home");
         settingsScrollY = state.getInt("settingsScrollY");
         switch (savedPage) {
@@ -308,7 +304,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if (!recreatingForTheme) return;
         state.putString("themePage",page);
         state.putString("themeServer",serverKey());
-        state.putString("themeRecentFilter",recentFilter);
+        state.putString("themeRecentFilter",recentUi.filter());
         if ("device-settings".equals(page)) state.putString("themeDevice",settingsDeviceId);
         if ("settings".equals(page)) rememberSettingsScroll();
         state.putInt("settingsScrollY", settingsScrollY);
@@ -334,6 +330,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     RemoteVideoView video(){return video;}
     String connectedRemote(){return connectedRemote;}
     boolean isResumedForUnlock(){return resumed;}
+    RecentConnectionPresence recentPresence(){return recentPresence;}
+    RemotePreviewStore previews(){return previews;}
+    java.util.List<Runnable> previewCards(){return previewCards;}
     void showToast(String value, FlToastHost.Tone tone){
         if (toastHost != null) toastHost.show(value, tone);
         else Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
@@ -408,7 +407,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         aboutSettingsLink = null;
         previewSettingsLink = null;
         directPortLink = null;
-        previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentGrid=null;lastRecentSignature="";
+        previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentUi.clearViews();
         // Keep every page canvas opaque so PageHost slide/fade transitions occlude the underlying page cleanly.
         canvas=new FrameLayout(this);canvas.setBackgroundColor(sessionPage?Color.BLACK:ui.background);
         safeArea=new FrameLayout(this);canvas.addView(safeArea,new FrameLayout.LayoutParams(-1,-1));
@@ -640,7 +639,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void updateHomeOrientation(){
         remoteOrientation.reset(this);
     }
-    private void home(String message){
+    void home(String message){
         backAction=null;updateHomeOrientation();installRoot("home",false);
         LinearLayout toolbar=row();toolbar.setPadding(dp(16),dp(10),dp(16),dp(4));
         toolbar.addView(ui.pageTitle("CrossDesk"),new LinearLayout.LayoutParams(0,-2,1));
@@ -774,16 +773,17 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         TextView recentHeading = text(L10n.tr("最近连接"), 13, true);
         recentHeading.setTextColor(ui.secondary);
         heading.addView(recentHeading, new LinearLayout.LayoutParams(0, -2, 1));
-        if(!serverKey().equals(recentFilterServer)){recentFilter=null;recentFilterServer=serverKey();}
+        recentUi.resetForServerChange(serverKey());
         if(records.length()>0){
-            recentCount=text("",12,false);recentCount.setTextColor(ui.secondary);recentCount.setFontFeatureSettings("tnum");heading.addView(recentCount);
-            recentFilterButton=text("",12,true);recentFilterButton.setTextColor(ui.blue);
+            TextView recentCount=text("",12,false);recentCount.setTextColor(ui.secondary);recentCount.setFontFeatureSettings("tnum");heading.addView(recentCount);
+            TextView recentFilterButton=text("",12,true);recentFilterButton.setTextColor(ui.blue);
             recentFilterButton.setSingleLine();recentFilterButton.setEllipsize(TextUtils.TruncateAt.END);
             recentFilterButton.setMaxWidth(dp(120));recentFilterButton.setPadding(dp(10),dp(4),dp(10),dp(4));
             recentFilterButton.setBackground(FlPressEffect.inkDrawable(ui.card, dp(14), false, ui.dark));
             recentFilterButton.setGravity(Gravity.CENTER);recentFilterButton.setOnClickListener(v->showRecentFilter());
             LinearLayout.LayoutParams flp = ui.size(-2, 28);flp.leftMargin = dp(8);
             heading.addView(recentFilterButton, flp);
+            recentUi.bindHeaderViews(recentCount, recentFilterButton);
         }
         recent.addView(heading);
         if(records.length()==0){
@@ -795,14 +795,10 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             empty.addView(ui.icon("history",ui.mutedIcon),ui.size(30,30));ui.gap(empty,10);
             TextView emptyTitle=text(L10n.tr("还没有连接记录"),15,true);emptyTitle.setGravity(Gravity.CENTER);empty.addView(emptyTitle);ui.gap(empty,6);TextView hint=text(L10n.tr("成功连接后，这里会显示最近的远程设备。"),12,false);hint.setTextColor(ui.secondary);hint.setGravity(Gravity.CENTER);empty.addView(hint);
         }else{
-            recentGrid = column();
+            LinearLayout recentGrid = column();
             recent.addView(recentGrid, new LinearLayout.LayoutParams(-1, -2));
-            recentGrid.addOnLayoutChangeListener((view,left,top,right,bottom,oldLeft,oldTop,oldRight,oldBottom)->{
-                int width=right-left;if(width<=0)return;
-                // [custom] Narrow areas (<400dp) use compact single-column cards; tablet landscape right panes (>=400dp) use 2–3 preview columns.
-                int columns = width < dp(400) ? 1 : Math.max(2, Math.min(3, (width + dp(12)) / dp(216)));
-                if(columns!=recentColumns){recentColumns=columns;view.post(()->{if(view==recentGrid)renderRecentConnections();});}
-            });renderRecentConnections();
+            recentUi.bindGrid(recentGrid);
+            renderRecentConnections();
         }
         if(!message.isEmpty())pendingConnectionMessage=message;
         showConnectionMessage();
@@ -825,345 +821,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         String target = value.replace(" ", "");
         return target.matches("[0-9]{1,9}") ? target.replaceAll("(.{3})(?=.)", "$1 ") : value;
     }
-    private void renderRecentConnections(){
-        if(recentGrid==null)return;
-        JSONArray all = history.list(serverKey());
-        if (recentFilter != null && !recentFilter.isEmpty() && !RecentConnections.availableGroups(all).contains(recentFilter)) {
-            recentFilter = null;
-        }
-        JSONArray records = recentPresence.ordered(all, android.os.SystemClock.elapsedRealtime());
-        if (recentFilter != null) {
-            JSONArray filtered = new JSONArray();
-            for (int i = 0; i < records.length(); i++) {
-                JSONObject item = records.optJSONObject(i);
-                Set<String> groups = RecentConnections.groups(item);
-                if (recentFilter.isEmpty() ? groups.isEmpty() : groups.contains(recentFilter)) filtered.put(item);
-            }
-            records = filtered;
-        }
-        long now = android.os.SystemClock.elapsedRealtime();
-        StringBuilder sig = new StringBuilder(serverKey()).append('|').append(recentColumns).append('|')
-                .append(recentFilter == null ? "\0" : recentFilter);
-        for (int i = 0; i < records.length(); i++) {
-            JSONObject item = records.optJSONObject(i);
-            if (item == null) continue;
-            String id = item.optString("id");
-            sig.append('|').append(id).append(',').append(RecentConnections.displayName(item))
-                    .append(',').append(item.optString("platform"))
-                    .append(',').append(item.optBoolean("remember") ? '1' : '0')
-                    .append(',').append(recentPresence.isOnline(id, now) ? '1' : '0')
-                    .append(',').append(TextUtils.join(";", RecentConnections.groups(item)));
-        }
-        String nextSignature = sig.toString();
-        if (nextSignature.equals(lastRecentSignature) && recentGrid.getChildCount() > 0) return;
-        lastRecentSignature = nextSignature;
-        recentCount.setText(L10n.format("{0} 台设备",records.length()));
-        recentFilterButton.setText(recentGroupLabel(recentFilter)+" ▾");
-        recentFilterButton.setContentDescription(L10n.tr("分组")+" · "+recentGroupLabel(recentFilter));
-        recentGrid.removeAllViews();previewCards.clear();
-        if(records.length()==0){
-            TextView empty=text(L10n.tr("该分组暂无近期连接"),13,false);
-            empty.setGravity(Gravity.CENTER);empty.setTextColor(ui.secondary);recentGrid.addView(empty,ui.size(-1,64));
-        }
-        if (recentColumns == 1) {
-            for (int i = 0; i < records.length(); i++) {
-                if (i > 0) ui.gap(recentGrid, 10);
-                recentGrid.addView(recentCompactCard(records.optJSONObject(i)), new LinearLayout.LayoutParams(-1, -2));
-            }
-        } else {
-            for(int i=0;i<records.length();i+=recentColumns){LinearLayout line=row();line.setGravity(Gravity.TOP);recentGrid.addView(line);for(int j=i;j<i+recentColumns;j++){View card=j<records.length()?recentCard(records.optJSONObject(j)):new View(this);LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,-2,1);if(j>i)cell.setMarginStart(dp(12));line.addView(card,cell);}ui.gap(recentGrid,12);}
-        }
-    }
-    private String recentGroupLabel(String filter) {
-        if (filter == null) return L10n.tr("全部设备");
-        return filter.isEmpty() ? L10n.tr("未分组") : filter;
-    }
-    private void showRecentFilter() {
-        String server = serverKey();
-        List<String> filters = new ArrayList<>();
-        filters.add(null);
-        filters.add("");
-        String[] groups = RecentConnections.availableGroups(history.list(server)).toArray(new String[0]);
-        java.util.Collections.addAll(filters, groups);
-        MobileUi sheetUi = ui.elevated();
-        LinearLayout body = sheetUi.column();
-        body.setPadding(dp(18), dp(6), dp(18), dp(18));
-        TextView heading = sheetUi.text(L10n.tr("分组"), 16, true);
-        heading.setPadding(dp(8), dp(4), dp(8), dp(10));
-        body.addView(heading);
-        LinearLayout list = sheetUi.column();
-        sheetUi.card(list, 20);
-        final Dialog[] holder = {null};
-        for (int i = 0; i < filters.size(); i++) {
-            String value = filters.get(i);
-            boolean active = java.util.Objects.equals(value, recentFilter);
-            if (i > 0) sheetUi.divider(list);
-            LinearLayout row = sheetUi.row();
-            row.setPadding(dp(16), dp(12), dp(16), dp(12));
-            row.setMinimumHeight(dp(48));
-            FlPressEffect.attachInk(row, Color.TRANSPARENT, 0, false, ui.dark);
-            TextView label = sheetUi.text(recentGroupLabel(value), 15, active);
-            label.setTextColor(active ? sheetUi.blue : sheetUi.ink);
-            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-            if (active) row.addView(sheetUi.icon("check", sheetUi.blue), ui.size(16, 16));
-            row.setClickable(true);
-            row.setFocusable(true);
-            row.setOnClickListener(v -> {
-                if (holder[0] != null) holder[0].dismiss();
-                if (!server.equals(serverKey())) return;
-                recentFilter = value;
-                renderRecentConnections();
-            });
-            list.addView(row);
-        }
-        body.addView(list);
-        if (groups.length > 0) {
-            ui.gap(body, 12);
-            TextView deleteGroupBtn = sheetUi.tonalButton(L10n.tr("删除分组"), sheetUi.destructive, () -> {
-                if (holder[0] != null) holder[0].dismiss();
-                showDeleteGroupPicker(server, groups);
-            });
-            body.addView(deleteGroupBtn, ui.size(-1, 44));
-        }
-        holder[0] = FlSnapSheet.show(ui, body, true, true, false, null);
-    }
-    private void showDeleteGroupPicker(String server, String[] groups) {
-        MobileUi sheetUi = ui.elevated();
-        LinearLayout body = sheetUi.column();
-        body.setPadding(dp(18), dp(6), dp(18), dp(18));
-        TextView heading = sheetUi.text(L10n.tr("删除分组"), 16, true);
-        heading.setPadding(dp(8), dp(4), dp(8), dp(10));
-        body.addView(heading);
-        LinearLayout list = sheetUi.column();
-        sheetUi.card(list, 20);
-        final Dialog[] holder = {null};
-        for (int i = 0; i < groups.length; i++) {
-            String group = groups[i];
-            if (i > 0) sheetUi.divider(list);
-            TextView row = sheetUi.action(group, sheetUi.destructive, () -> {
-                if (holder[0] != null) holder[0].dismiss();
-                confirmDeleteGroup(server, group);
-            });
-            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            row.setTypeface(Typeface.DEFAULT);
-            row.setPadding(dp(16), 0, dp(16), 0);
-            FlPressEffect.attachInk(row, Color.TRANSPARENT, 0, false, ui.dark);
-            list.addView(row, ui.size(-1, 48));
-        }
-        body.addView(list);
-        holder[0] = FlSnapSheet.show(ui, body, true, true, false, null);
-    }
-    private void confirmDeleteGroup(String server, String group) {
-        new FlDialog(ui)
-                .title(group)
-                .message(L10n.tr("组内设备和连接记录将保留。"))
-                .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
-                .action(L10n.tr("删除分组"), FlDialog.ButtonTone.DESTRUCTIVE, () -> {
-                    if (!server.equals(serverKey())) return;
-                    CREDENTIAL_IO.execute(() -> {
-                        boolean ok = history.deleteGroup(server, group);
-                        runOnUiThread(() -> {
-                            if (isFinishing() || isDestroyed()) return;
-                            if (!ok) toast(L10n.tr("保存失败，请重试"));
-                            renderRecentConnections();
-                        });
-                    });
-                }).show();
-    }
-    /** [custom] Compact single-column horizontal device card for phones (full address visibility, no thumbnail overlap). */
-    private View recentCompactCard(JSONObject item) {
-        if (item == null) return new View(this);
-        String id = item.optString("id"), platform = item.optString("platform");
-        String server = serverKey();
-        LinearLayout card = row();
-        card.setPadding(dp(12), dp(11), dp(8), dp(11));
-        card.setBackground(FlPressEffect.inkDrawable(ui.card, dp(20), false, ui.dark));
-        SuperellipseDrawable.clipView(card, dp(20));
-
-        FrameLayout thumb = new FrameLayout(this);
-        int color = platform.equals("windows") ? 0xFF2E6BC6 : platform.equals("macos") ? 0xFF7B57C4 : platform.equals("linux") ? 0xFFB5662B : 0xFF606C7D;
-        thumb.setBackground(ui.background(color, 12));
-        SuperellipseDrawable.clipView(thumb, dp(12));
-        String shortPlatform = platform.equals("windows") ? "Win" : platform.equals("macos") ? "Mac" : platform.equals("linux") ? "Linux" : "PC";
-        TextView badge = text(shortPlatform, 12, true);
-        badge.setGravity(Gravity.CENTER);
-        badge.setTextColor(Color.WHITE);
-        thumb.addView(badge, new FrameLayout.LayoutParams(-1, -1));
-        ImageView image = new ImageView(this);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setVisibility(View.GONE);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        thumb.addView(image, new FrameLayout.LayoutParams(-1, -1));
-        Runnable load = () -> {
-            if (!image.isAttachedToWindow()) return;
-            Object binding = new Object();
-            image.setTag(binding);
-            image.setImageDrawable(null);
-            image.setVisibility(View.GONE);
-            badge.setVisibility(View.VISIBLE);
-            previews.load(server, id, bitmap -> {
-                if (image.getTag() != binding || !image.isAttachedToWindow()) {
-                    return;
-                }
-                if (bitmap != null && !bitmap.isRecycled()) {
-                    image.setImageBitmap(bitmap);
-                    image.setVisibility(View.VISIBLE);
-                    badge.setVisibility(View.GONE);
-                }
-            });
-        };
-        previewCards.add(load);
-        image.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            public void onViewAttachedToWindow(View view) { load.run(); }
-            public void onViewDetachedFromWindow(View view) { image.setTag(null); }
-        });
-        if (image.isAttachedToWindow()) load.run();
-        card.addView(thumb, ui.size(64, 42));
-
-        String title = RecentConnections.displayName(item);
-        boolean online = recentPresence.isOnline(id, android.os.SystemClock.elapsedRealtime());
-        String availability = id.contains(":") ? "IP" : online ? L10n.tr("在线") : L10n.tr("离线");
-
-        LinearLayout info = column();
-        info.setPaddingRelative(dp(12), 0, dp(4), 0);
-        LinearLayout topLine = row();
-        TextView name = text(title, 14, true);
-        name.setSingleLine();
-        name.setEllipsize(TextUtils.TruncateAt.END);
-        topLine.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView presence = text(availability, 11, true);
-        presence.setSingleLine();
-        presence.setTextColor(id.contains(":") ? ui.blue : online ? ui.green : ui.secondary);
-        LinearLayout.LayoutParams pLp = ui.size(-2, -2);
-        pLp.leftMargin = dp(6);
-        topLine.addView(presence, pLp);
-        info.addView(topLine);
-        ui.gap(info, 4);
-
-        LinearLayout bottomLine = row();
-        TextView detail = text(id.contains(":") ? id : "ID " + id, 12, false);
-        detail.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        detail.setFontFeatureSettings("tnum");
-        detail.setTextColor(ui.secondary);
-        detail.setSingleLine();
-        detail.setEllipsize(TextUtils.TruncateAt.END);
-        bottomLine.addView(detail, new LinearLayout.LayoutParams(0, -2, 1));
-        if (item.optBoolean("remember")) {
-            View key = ui.icon("key", ui.secondary);
-            key.setContentDescription(L10n.tr("已保存密码"));
-            LinearLayout.LayoutParams keySize = ui.size(11, 11);
-            keySize.leftMargin = dp(5);
-            bottomLine.addView(key, keySize);
-        }
-        Set<String> groups = RecentConnections.groups(item);
-        if (!groups.isEmpty()) {
-            TextView groupNames = text("· " + TextUtils.join(" · ", groups), 11, false);
-            groupNames.setTextColor(ui.secondary);
-            groupNames.setSingleLine();
-            groupNames.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams gLp = ui.size(-2, -2);
-            gLp.leftMargin = dp(5);
-            bottomLine.addView(groupNames, gLp);
-        }
-        info.addView(bottomLine);
-        card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-
-        Runnable actions = () -> showRecentActions(server, item);
-        ImageButton more = new ImageButton(this);
-        more.setImageResource(R.drawable.ic_more_horizontal);
-        more.setScaleType(ImageView.ScaleType.CENTER);
-        more.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, dp(18), false, ui.dark));
-        more.setPadding(0, 0, 0, 0);
-        more.setColorFilter(ui.mutedIcon);
-        more.setContentDescription(L10n.tr("更多操作"));
-        FlPressEffect.attachElastic(more);
-        more.setOnClickListener(v -> actions.run());
-        card.addView(more, ui.size(36, 36));
-
-        card.setContentDescription(L10n.tr("连接 ") + title + "，ID " + id + (item.optBoolean("remember") ? L10n.tr("，已保存密码") : "") + "，" + availability);
-        card.setClickable(true);
-        card.setFocusable(true);
-        card.setOnClickListener(v -> promptConnection(id));
-        card.setOnLongClickListener(v -> { actions.run(); return true; });
-        return card;
-    }
-
-    private View recentCard(JSONObject item){
-        if(item==null)return new View(this);String id=item.optString("id"),platform=item.optString("platform");
-        LinearLayout card=column();
-        card.setBackground(FlPressEffect.inkDrawable(ui.card, dp(20), false, ui.dark));
-        SuperellipseDrawable.clipView(card, dp(20));
-        FrameLayout preview=new FrameLayout(this){@Override protected void onMeasure(int w,int h){super.onMeasure(w,MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w)*9/16,MeasureSpec.EXACTLY));}};
-        int color=platform.equals("windows")?0xFF2E6BC6:platform.equals("macos")?0xFF7B57C4:platform.equals("linux")?0xFFB5662B:0xFF606C7D;preview.setBackgroundColor(color);
-        TextView label=text(platform.equals("windows")?"Windows":platform.equals("macos")?"macOS":platform.equals("linux")?"Linux":L10n.tr("远程电脑"),14,true);label.setGravity(Gravity.CENTER);label.setTextColor(Color.WHITE);preview.addView(label,new FrameLayout.LayoutParams(-1,-1));card.addView(preview,ui.size(-1,80));
-        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setVisibility(View.GONE);image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);preview.addView(image,new FrameLayout.LayoutParams(-1,-1));
-        String server=serverKey();Runnable load=()->{if(!image.isAttachedToWindow())return;Object binding=new Object();image.setTag(binding);image.setImageDrawable(null);image.setVisibility(View.GONE);label.setVisibility(View.VISIBLE);
-            previews.load(server,id,bitmap->{if(image.getTag()!=binding||!image.isAttachedToWindow()){return;}if(bitmap!=null&&!bitmap.isRecycled()){image.setImageBitmap(bitmap);image.setVisibility(View.VISIBLE);label.setVisibility(View.GONE);}});};previewCards.add(load);image.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View view){load.run();}public void onViewDetachedFromWindow(View view){image.setTag(null);}});if(image.isAttachedToWindow())load.run();
-        Runnable actions=()->showRecentActions(server,item);
-        ImageButton more = new ImageButton(this);
-        more.setImageResource(R.drawable.ic_more_horizontal);
-        more.setScaleType(ImageView.ScaleType.CENTER);
-        more.setBackground(new InsetDrawable(FlPressEffect.inkDrawable(ui.floating, dp(12), false, ui.dark), dp(6), dp(8), dp(6), dp(8)));
-        more.setPadding(0, 0, 0, 0);
-        more.setColorFilter(ui.ink);
-        more.setContentDescription(L10n.tr("更多操作"));
-        FlPressEffect.attachElastic(more);
-        more.setOnClickListener(v -> actions.run());
-        preview.addView(more, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP | Gravity.END));
-        String title=RecentConnections.displayName(item);
-        LinearLayout caption=column();caption.setPadding(dp(12),dp(9),dp(12),dp(10));TextView name=text(title,14,true);name.setSingleLine();name.setEllipsize(TextUtils.TruncateAt.END);caption.addView(name);ui.gap(caption,4);
-        Set<String> groups=RecentConnections.groups(item);
-        if(!groups.isEmpty()){
-            TextView groupNames=text(TextUtils.join(" · ",groups),11,false);groupNames.setTextColor(ui.secondary);
-            groupNames.setSingleLine();groupNames.setEllipsize(TextUtils.TruncateAt.END);caption.addView(groupNames);ui.gap(caption,3);
-        }
-        LinearLayout details=row();TextView detail=text(id.contains(":") ? id : "ID "+id,11,false);detail.setTypeface(Typeface.create("sans-serif",Typeface.NORMAL));detail.setFontFeatureSettings("tnum");detail.setTextColor(ui.secondary);detail.setSingleLine();detail.setEllipsize(TextUtils.TruncateAt.END);details.addView(detail,new LinearLayout.LayoutParams(0,-2,1));
-        if(item.optBoolean("remember")){View key=ui.icon("key",ui.secondary);key.setContentDescription(L10n.tr("已保存密码"));LinearLayout.LayoutParams keySize=ui.size(11,11);keySize.leftMargin=dp(4);details.addView(key,keySize);}
-        boolean online=recentPresence.isOnline(id,android.os.SystemClock.elapsedRealtime());String availability=id.contains(":")?"IP":online?L10n.tr("在线"):L10n.tr("离线");TextView presence=text(availability,11,true);presence.setSingleLine();presence.setTextColor(id.contains(":")?ui.blue:online?ui.green:ui.secondary);LinearLayout.LayoutParams presenceSize=ui.size(-2,-2);presenceSize.leftMargin=dp(6);details.addView(presence,presenceSize);caption.addView(details);card.addView(caption);
-        card.setContentDescription(L10n.tr("连接 ")+title+"，ID "+id+(item.optBoolean("remember")?L10n.tr("，已保存密码"):"")+"，"+availability);card.setClickable(true);card.setFocusable(true);card.setOnClickListener(v->promptConnection(id));
-        card.setOnLongClickListener(v->{actions.run();return true;});return card;
-    }
-    private void showRecentActions(String server, JSONObject item) {
-        String id = item.optString("id");
-        List<String> actions = new ArrayList<>(Arrays.asList("仅观看", "修改名称", "修改分组", "修改连接密码"));
-        if (RecentConnections.supportsWindowsUnlock(item)) actions.add("修改锁屏密码");
-        actions.add("删除记录");
-        MobileUi sheetUi = ui.elevated();
-        LinearLayout body = sheetUi.column();
-        body.setPadding(dp(18), dp(8), dp(18), dp(18));
-        TextView heading = sheetUi.text(RecentConnections.displayName(item), 18, true);
-        heading.setPadding(dp(8), dp(6), dp(8), dp(12));
-        body.addView(heading);
-        LinearLayout list = sheetUi.column();
-        sheetUi.card(list, 22);
-        final Dialog[] holder = {null};
-        for (int i = 0; i < actions.size(); i++) {
-            String key = actions.get(i);
-            boolean danger = "删除记录".equals(key);
-            if (i > 0) sheetUi.divider(list);
-            TextView row = sheetUi.action(L10n.tr(key), danger ? sheetUi.destructive : sheetUi.ink, () -> {
-                if (holder[0] != null) holder[0].dismiss();
-                switch (key) {
-                    case "仅观看" -> promptConnection(id, true);
-                    case "修改名称" -> editRecentDevice(server, item, false);
-                    case "修改分组" -> editRecentDevice(server, item, true);
-                    case "修改连接密码" -> editRecentPassword(server, item, false);
-                    case "修改锁屏密码" -> editRecentPassword(server, item, true);
-                    case "删除记录" -> CREDENTIAL_IO.execute(() -> {
-                        history.delete(server, id);
-                        runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) home(""); });
-                    });
-                }
-            });
-            row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            row.setTypeface(danger ? Typeface.create("sans-serif-medium", Typeface.BOLD) : Typeface.DEFAULT);
-            row.setPadding(dp(18), 0, dp(18), 0);
-            FlPressEffect.attachInk(row, Color.TRANSPARENT, 0, false, ui.dark);
-            list.addView(row, ui.size(-1, 52));
-        }
-        body.addView(list);
-        holder[0] = FlSnapSheet.show(ui, body, true, true, false, null);
-    }
+    private void renderRecentConnections() { if (recentUi != null) recentUi.render(); }
+    private void showRecentFilter() { if (recentUi != null) recentUi.showFilter(); }
     LinearLayout passwordInputRow(MobileUi rowUi, String hint, int heightDp, EditText[] out) {
         LinearLayout passwordRow = rowUi.row();
         passwordRow.setBackground(rowUi.background(rowUi.block, 14));
@@ -1185,121 +844,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         out[0] = password;
         return passwordRow;
     }
-    private void editRecentPassword(String server, JSONObject item, boolean lock) {
-        String id = item.optString("id");
-        MobileUi dialogUi = ui.elevated();
-        LinearLayout fields = column();
-        fields.addView(text(RecentConnections.displayName(item) + " · " + id, 13, false));
-        ui.gap(fields, 12);
-        EditText[] passwordOut = new EditText[1];
-        fields.addView(passwordInputRow(dialogUi,
-                lock ? L10n.tr("Windows 锁屏密码或 PIN") : L10n.tr("访问密码"), 48, passwordOut),
-                ui.size(-1, -2));
-        EditText password = passwordOut[0];
-        password.setSaveEnabled(false);
-        ui.gap(fields, 8);
-        String hint = lock ? L10n.tr("保存在本机，供锁屏时一键填入并回车解锁；留空保存可清除。")
-                : (id.contains(":") ? L10n.tr("访问密码必须为 6 位英文字母或数字，区分大小写。")
-                : L10n.tr("请输入 1–6 位英文字母或数字密码"));
-        TextView hintView = text(hint, 13, false);
-        hintView.setTextColor(ui.secondary);
-        fields.addView(hintView);
-        final Dialog[] holder = {null};
-        Runnable submitPassword = () -> {
-            if (!server.equals(serverKey())) { if (holder[0] != null) holder[0].dismiss(); return; }
-            String value = password.getText().toString();
-            CREDENTIAL_IO.execute(() -> {
-                String error = history.editPassword(server, id, lock, value, false);
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    if (!error.isEmpty()) { showToast(error, FlToastHost.Tone.ERROR); return; }
-                    if (holder[0] != null) holder[0].dismiss();
-                    renderRecentConnections();
-                });
-            });
-        };
-        password.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        password.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                    || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
-                submitPassword.run();
-                return true;
-            }
-            return false;
-        });
-        holder[0] = new FlDialog(ui)
-                .title(lock ? L10n.tr("修改锁屏密码 / PIN") : L10n.tr("修改连接密码"))
-                .view(fields)
-                .secure(true)
-                .focusInput(password)
-                .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
-                .action(L10n.tr("保存"), FlDialog.ButtonTone.PRIMARY, false, submitPassword).show();
-        holder[0].setOnDismissListener(d -> password.setText(""));
-    }
-    private void editRecentDevice(String server, JSONObject item, boolean editGroups) {
-        String id = item.optString("id");
-        String title = RecentConnections.displayName(item);
-        MobileUi dialogUi = ui.elevated();
-        LinearLayout fields = column();
-        TextView sub = text(editGroups ? title + " · " + id : id, 12, false);
-        sub.setTextColor(ui.secondary);
-        fields.addView(sub);
-        ui.gap(fields, 10);
-        EditText input = field(dialogUi, editGroups ? L10n.tr("新建分组（可选）") : item.optString("name", id), InputType.TYPE_CLASS_TEXT);
-        Set<String> selected = RecentConnections.groups(item);
-        if (editGroups) {
-            addGroupChoices(fields, input, selected, RecentConnections.availableGroups(history.list(server)));
-            ui.gap(fields, 8);
-        } else {
-            input.setText(title);
-            input.setSelectAllOnFocus(true);
-        }
-        fields.addView(input, ui.size(-1, 46));
-        new FlDialog(ui)
-                .title(editGroups ? L10n.tr("修改分组") : L10n.tr("修改名称"))
-                .view(fields)
-                .focusInput(input)
-                .action(L10n.tr("取消"), FlDialog.ButtonTone.NEUTRAL, null)
-                .action(L10n.tr("保存"), FlDialog.ButtonTone.PRIMARY, () -> {
-                    String value = input.getText().toString().trim();
-                    if (editGroups) {
-                        if (!value.isEmpty()) selected.add(value);
-                        history.edit(server, id, null, selected);
-                    } else {
-                        history.edit(server, id, value, null);
-                    }
-                    renderRecentConnections();
-                }).show();
-    }
-    private void addGroupChoices(LinearLayout fields, EditText input, Set<String> selected, Set<String> groups) {
-        CheckBox ungrouped = styledCheckBox(L10n.tr("未分组"));
-        fields.addView(ungrouped);
-        Runnable updateUngrouped = () -> ungrouped.setChecked(selected.isEmpty() && input.getText().toString().trim().isEmpty());
-        List<CheckBox> choices = new ArrayList<>();
-        for (String group : groups) {
-            CheckBox choice = styledCheckBox(group);
-            choice.setChecked(selected.contains(group));
-            choice.setOnClickListener(v -> {
-                if (choice.isChecked()) selected.add(group);
-                else selected.remove(group);
-                updateUngrouped.run();
-            });
-            fields.addView(choice);
-            choices.add(choice);
-        }
-        ungrouped.setOnClickListener(v -> {
-            selected.clear();
-            for (CheckBox choice : choices) choice.setChecked(false);
-            input.setText("");
-            updateUngrouped.run();
-        });
-        input.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            public void onTextChanged(CharSequence s, int start, int before, int count) { updateUngrouped.run(); }
-            public void afterTextChanged(Editable s) {}
-        });
-        updateUngrouped.run();
-    }
     private void promptHomeConnection() {
         int fallbackPort = directPort();
         if (isIpDirectOnly() && remotePort != null) {
@@ -1318,13 +862,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         promptConnection(id(), connectViewOnly, fallbackPort, true);
     }
-    private void promptConnection(String id){
+    void promptConnection(String id){
         promptConnection(id, connectViewOnly, directPort(), false);
     }
-    private void promptConnection(String id, boolean viewOnly){
+    void promptConnection(String id, boolean viewOnly){
         promptConnection(id, viewOnly, directPort(), false);
     }
-    private void promptConnection(String id, boolean viewOnly, int fallbackPort, boolean fromHomeInput){
+    void promptConnection(String id, boolean viewOnly, int fallbackPort, boolean fromHomeInput){
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();

@@ -7,7 +7,8 @@
 | 修改目标 | 首选文件 |
 | --- | --- |
 | Windows 主界面 / 弹窗 / 主题 | `apps/desktop/src/gui/ui/main_window.slint`、`crossdesk_ui.slint`、`ui_theme.slint`、`ui_surface.slint`、`ui_radius.slint` |
-| Windows 远控流窗口 | `apps/desktop/src/gui/ui/stream_window.slint`、`remote_cursor.slint`、`apps/desktop/src/gui/rendering/slint_video_presenter.cpp` |
+| Windows 远控流窗口与输入调度 | `apps/desktop/src/gui/ui/stream_window.slint`、`apps/desktop/src/gui/application/gui_application_stream.cpp`、`apps/desktop/src/gui/rendering/slint_video_presenter.cpp` |
+| Windows 可信设备、文件/剪贴板通知 | `apps/desktop/src/gui/application/gui_application_notifications.cpp`、`apps/desktop/src/gui/features/file_transfer/` |
 | Windows 定制默认配置（IP 直连、熄屏、自动锁屏、保持唤醒） | `apps/desktop/src/config_center/config_center.h`、`config_center.cpp`、`keep_awake_mode.h`、`apps/desktop/src/gui/application/gui_application_settings.cpp` |
 | Windows DeskHub / Gallery / 分组管理 | `apps/desktop/src/gui/application/gui_application_gallery.cpp`、`apps/desktop/src/gui/features/gallery/` |
 | Windows 直连网络 / 密码 / 限流 | `apps/desktop/src/network/lan/lan_transport.cpp`、`lan_session_manager.cpp`、`lan_auth_limiter.cpp`、`lan_password.cpp`、`temporary_password.h` |
@@ -17,7 +18,7 @@
 | Windows 屏幕捕获 / 虚拟显示 / 音频 | `apps/desktop/src/platform/windows/screen_capturer/screen_capturer_win.cpp`、`screen_capturer_dxgi.cpp`、`screen_capturer_wgc.cpp`、`wgc_session_impl.cpp`、`virtual_display/usbmmidd_virtual_display.cpp` |
 | Windows 应用内更新与验签 | `apps/desktop/src/updater/update_core.cpp`、`update_controller.cpp`、`package_download.cpp`、`apps/desktop/src/version_checker/update_checker.cpp`、`apps/desktop/src/platform/windows/updater/update_platform.cpp` |
 | Windows Xmake 构建目标与依赖 | `xmake.lua`、`apps/desktop/xmake/options.lua`、`platform.lua`、`targets.lua`、`rules/about_resources.lua` |
-| Android 首页直连 / IP:端口解析 / 设置 | `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`、`DirectConnectionConfig.java`、`SettingsUi.java`、`RecentConnections.java`、`HomeLayout.java` |
+| Android 首页直连 / IP:端口解析 / 最近连接 | `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`、`DirectConnectionConfig.java`、`RecentConnectionsUi.java`、`RecentConnections.java`、`HomeLayout.java` |
 | Android 远控画面 / 触控鼠标 / 手动旋屏 | `apps/android/app/src/main/java/cn/crossdesk/mobile/RemoteVideoView.java`、`RemoteViewport.java`、`RemoteMouseInput.java`、`RemoteOrientation.java`、`TwoFingerScroll.java` |
 | Android 远控悬浮菜单 / 快捷键 / 键盘 | `apps/android/app/src/main/java/cn/crossdesk/mobile/SessionControls.java`、`RemoteShortcutPanel.java`、`RemoteKeyboard.java`、`RemoteKeyboardInput.java`、`KeyMap.java` |
 | Android 锁屏一键解锁状态机与弹窗 | `apps/android/app/src/main/java/cn/crossdesk/mobile/WindowsUnlockController.java` |
@@ -34,24 +35,19 @@
 
 以下行号基于当前 `dev` 分支实测，大幅编辑后可能小幅偏移：
 
-- **`apps/desktop/src/gui/application/gui_application.cpp`**（~8,071 行，已拆出 `gui_application_internal.h`、`gui_application_gallery.cpp`、`gui_application_settings.cpp`）
-  - 构造与主循环：`AppVersion`（L973）、`GuiApplication::GuiApplication`（L975）、`Run`（L984）、`InitializeUi`（L1303）、`InitializeSystemTray`（L1600）、`Cleanup`（L7991）
-  - 回调绑定：`BindMainCallbacks`（L1804）、`BindStreamCallbacks`（L2592）、`BindTrustedDeviceCallbacks`（L6271）
-  - 定时与状态同步：`Tick`（L3149）、`PollUpdateCheck`（L3563）、`SyncMainWindow`（L4363）、`SyncSessionUnlock`（L5271）、`SyncStreamWindow`（L5689）
-  - 连接、断开与拖拽：`ConnectFromUi`（L6817）、`RequestDisconnectLock`（L6945）、`DisconnectSession`（L6970）、`HandleFileDrag`（L7038）
-  - 设置与直连策略：已独立至 `gui_application_settings.cpp`（~804 行）
-  - DeskHub / Gallery / 分组管理：已独立至 `gui_application_gallery.cpp`（~1,473 行）
+- **`apps/desktop/src/gui/application/gui_application.cpp`**（~4,238 行，已拆出 4 个子模块 + `gui_application_internal.h`）
+  - 构造与主循环：`AppVersion`（L340）、`GuiApplication::GuiApplication`（L342）、`Run`（L351）、`InitializeUi`（L670）、`InitializeSystemTray`（L967）、`Cleanup`（L4158）
+  - 回调与定时：`BindMainCallbacks`（L1171）、`Tick`（L1977）、`PollUpdateCheck`（L2391）、`SyncMainWindow`（L3191）、`ConnectFromUi`（L3694）
+  - 已独立模块：`gui_application_stream.cpp`（~3,100 行，流窗口/输入/帧调度）、`gui_application_notifications.cpp`（~588 行，可信设备/传输通知）、`gui_application_settings.cpp`（~804 行，设置/直连策略）、`gui_application_gallery.cpp`（~1,473 行，DeskHub/Gallery）
 - **`apps/desktop/src/gui/ui/main_window.slint`**（~4,665 行）
   - 数据结构与公共文案：`RecentConnection`（L28）、`UiStrings`（L165）
   - 主窗口组件：`MainWindow`（L491）
   - 设置弹窗：`settings-dialog`（L3298）
-- **`apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`**（~2,954 行）
-  - 直连端口/端点解析与配置弹窗：已独立至 `DirectConnectionConfig.java`（~115 行）
-  - 剪贴板弹窗：已独立至 `ClipboardDialog.java`（~126 行）
-  - 锁屏一键解锁状态机与弹窗：已独立至 `WindowsUnlockController.java`（~273 行）
-  - 首页与最近连接：`home`（L643）、`renderRecentConnections`（L828）、`renderPreviews`（L2102）
-  - 建连、断开与旋屏：`connectOrPrompt`（L1353）、`rotateScreen`（L1497）、`confirmDisconnect`（L1533）
-  - 设置与剪贴板入口：`settings`（L1784）、`connectionSettings`（L1866）、`privacySettings`（L1887）、`clipboard`（L2347）
+- **`apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`**（~2,498 行）
+  - 已独立模块：`DirectConnectionConfig.java`（115 行）、`ClipboardDialog.java`（126 行）、`WindowsUnlockController.java`（273 行）、`RecentConnectionsUi.java`（651 行）
+  - 首页与最近连接入口：`home`（L642）、`renderRecentConnections`（L824）、`renderPreviews`（L1646）
+  - 建连、断开与旋屏：`connectOrPrompt`（L897）、`rotateScreen`（L1041）、`confirmDisconnect`（L1077）
+  - 设置与剪贴板入口：`settings`（L1328）、`connectionSettings`（L1410）、`privacySettings`（L1431）、`clipboard`（L1891）
 - **`apps/desktop/src/platform/windows/service/service_host.cpp`**（~3,207 行）
   - 安全桌面键盘/鼠标 IPC 编解码：L325–L500
   - 会话令牌与锁屏状态检测：`CreateSessionSystemToken`（L502）、`IsCredentialUiVisible`（L589）、`QuerySessionLockState`（L636）

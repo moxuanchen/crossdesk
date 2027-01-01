@@ -352,6 +352,186 @@ void SyncWindowCursor(Window& window, void* handle, const CapturedCursorImage* b
   window->set_native_cursor_transparent(mode == NativeCursorMode::Transparent);
 }
 
+inline std::optional<MouseFlag> PointerButtonFlag(int button, bool down) {
+  using Button = slint::PointerEventButton;
+  switch (static_cast<Button>(button)) {
+    case Button::Left: return down ? MouseFlag::left_down : MouseFlag::left_up;
+    case Button::Right: return down ? MouseFlag::right_down : MouseFlag::right_up;
+    case Button::Middle: return down ? MouseFlag::middle_down : MouseFlag::middle_up;
+    case Button::Back: return down ? MouseFlag::back_down : MouseFlag::back_up;
+    case Button::Forward: return down ? MouseFlag::forward_down : MouseFlag::forward_up;
+    default: return std::nullopt;  // Other has no unique physical button number.
+  }
+}
+
+inline bool IsPreciseScrollEvent([[maybe_unused]] const slint::Window& window) {
+#ifdef __APPLE__
+  return window.is_precise_scroll_event();
+#else
+  return false;
+#endif
+}
+
+inline void RegisterFontAwesome(slint::Window& window) {
+  if (const auto error = window.window_handle().register_font_from_data(
+          fa_solid_900_ttf, fa_solid_900_ttf_len)) {
+    LOG_ERROR("Failed to register Font Awesome for Slint window: {}",
+              error->data());
+  }
+}
+
+inline bool CanUseGlobalPointerPosition() {
+  const char* driver = SDL_GetCurrentVideoDriver();
+  if (driver == nullptr) {
+    return false;
+  }
+#if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
+  // Wayland deliberately does not expose global pointer coordinates or allow
+  // clients to position top-level windows.
+  return std::strcmp(driver, "wayland") != 0;
+#else
+  return true;
+#endif
+}
+
+inline SDL_DisplayID DisplayForSlintWindow(const slint::Window& window) {
+  const auto position = window.position();
+  const auto size = window.size();
+#if defined(__APPLE__)
+  const float scale = std::max(window.scale_factor(), 0.01f);
+  const SDL_Point center{
+      static_cast<int>(
+          std::lround(position.x / scale + size.width / (2.0f * scale))),
+      static_cast<int>(
+          std::lround(position.y / scale + size.height / (2.0f * scale)))};
+#else
+  const SDL_Point center{
+      position.x + static_cast<int>(size.width / 2),
+      position.y + static_cast<int>(size.height / 2)};
+#endif
+  const SDL_DisplayID display = SDL_GetDisplayForPoint(&center);
+  return display != 0 ? display : SDL_GetPrimaryDisplay();
+}
+
+#if !defined(__APPLE__)
+inline window_geometry::PhysicalSize PhysicalWindowSize(const slint::Window& window,
+                                                 float logical_width,
+                                                 float logical_height) {
+  const auto size = window.size();
+  if (size.width > 0 && size.height > 0) {
+    return {static_cast<int>(size.width), static_cast<int>(size.height)};
+  }
+
+  const float scale = std::max(window.scale_factor(), 0.01f);
+  return {std::max(1, static_cast<int>(std::lround(logical_width * scale))),
+          std::max(1, static_cast<int>(std::lround(logical_height * scale)))};
+}
+
+inline window_geometry::PhysicalRect PhysicalDisplayBounds(const SDL_Rect& bounds) {
+  return {bounds.x, bounds.y, bounds.w, bounds.h};
+}
+#endif
+
+template <typename WindowHandle>
+void DragWindow(WindowHandle& component, int phase, float mouse_x,
+                float mouse_y, WindowDragState& state) {
+  if (phase == 1) {
+#if defined(__APPLE__)
+    // Let AppKit run the native move loop. This preserves macOS window
+    // snapping, Spaces, multi-display, and high-DPI behavior without manually
+    // updating the window position for every pointer event.
+    if (!StartNativeWindowDrag()) {
+      LOG_WARN("Unable to start native macOS window drag");
+    }
+    state.active = false;
+    return;
+#endif
+    auto& window = component->window();
+    state.active = true;
+    state.last_local_x = mouse_x;
+    state.last_local_y = mouse_y;
+    state.window_start = window.position();
+    state.last_target = state.window_start;
+    state.use_global_pointer =
+        CanUseGlobalPointerPosition() &&
+        state.ReadGlobalPointer(&state.pointer_start_x, &state.pointer_start_y);
+    if (state.use_global_pointer) {
+#if defined(__APPLE__)
+      // Cocoa reports global pointer positions in logical screen points,
+      // while Slint/winit accepts physical window positions.
+      state.global_to_physical_scale = window.scale_factor();
+#else
+      state.global_to_physical_scale = 1.0f;
+#endif
+    }
+#if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
+    if (state.use_global_pointer && state.x11_display) {
+      // Moving the window can leave consecutive pointer events at identical
+      // local coordinates, so Slint need not emit another TouchArea::moved.
+      // Follow the global pointer throughout the drag, including those moves.
+      state.pointer_timer.start(
+          slint::TimerMode::Repeated, std::chrono::milliseconds(16),
+          [weak = slint::ComponentWeakHandle(component), &state] {
+            if (auto window = weak.lock()) {
+              DragWindow(*window, 2, 0, 0, state);
+            } else {
+              state.active = false;
+              state.pointer_timer.stop();
+            }
+          });
+    }
+#endif
+    return;
+  }
+  if (phase == 0) {
+#if (defined(__linux__) && !defined(__OHOS__)) && !defined(__APPLE__)
+    state.pointer_timer.stop();
+    if (state.use_global_pointer && state.x11_display) {
+      DragWindow(component, 2, mouse_x, mouse_y, state);
+    }
+#endif
+    state.active = false;
+    return;
+  }
+  if (!state.active || phase != 2) {
+    return;
+  }
+
+  auto& window = component->window();
+  if (state.use_global_pointer) {
+    float pointer_x = 0;
+    float pointer_y = 0;
+    if (!state.ReadGlobalPointer(&pointer_x, &pointer_y)) {
+      return;
+    }
+    const int delta_x = static_cast<int>(std::lround(
+        (pointer_x - state.pointer_start_x) * state.global_to_physical_scale));
+    const int delta_y = static_cast<int>(std::lround(
+        (pointer_y - state.pointer_start_y) * state.global_to_physical_scale));
+    const slint::PhysicalPosition target(slint::Point<int32_t>{
+        state.window_start.x + delta_x, state.window_start.y + delta_y});
+    if (target.x != state.last_target.x || target.y != state.last_target.y) {
+      window.set_position(target);
+      state.last_target = target;
+    }
+    return;
+  }
+
+  // Retain the previous behavior for backends without global pointer access.
+  const float scale = window.scale_factor();
+  const auto position = window.position();
+  const int delta_x =
+      static_cast<int>(std::lround((mouse_x - state.last_local_x) * scale));
+  const int delta_y =
+      static_cast<int>(std::lround((mouse_y - state.last_local_y) * scale));
+  if (delta_x != 0 || delta_y != 0) {
+    window.set_position(slint::PhysicalPosition(
+        slint::Point<int32_t>{position.x + delta_x, position.y + delta_y}));
+  }
+  state.last_local_x = mouse_x;
+  state.last_local_y = mouse_y;
+}
+
 struct GuiApplication::StreamView {
   explicit StreamView(std::shared_ptr<RemoteSession> props)
       : session(std::move(props)), renderer(CreateVideoRenderer()),

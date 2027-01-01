@@ -44,11 +44,11 @@ crossdesk/
    - 发布入口固定为 `releases/latest/download/version.json`，双端均只在用户主动检查时下载、验签 Ed25519 + SHA-256 并原地覆盖安装。
 
 ## 已知结构债（后续重构目标）
-- **仍偏大的核心文件**（第二轮已完成 `GuiApplication` 与 `MainActivity` 第一批拆分）：
-  - `apps/desktop/src/gui/application/gui_application.cpp`（~8.1k 行，已拆出 `gui_application_internal.h`、`gui_application_gallery.cpp`、`gui_application_settings.cpp`）
+- **仍偏大的核心文件**（第二、三轮已完成 `GuiApplication` 与 `MainActivity` 大幅拆分）：
+  - `apps/desktop/src/gui/application/gui_application.cpp`（~4.2k 行，已拆出 `gui_application_internal.h`、`gui_application_gallery.cpp`、`gui_application_settings.cpp`、`gui_application_notifications.cpp`、`gui_application_stream.cpp`）
   - `apps/desktop/src/gui/ui/main_window.slint`（~4.7k 行）、`stream_window.slint`（~3.1k 行）
   - `apps/desktop/src/platform/windows/service/service_host.cpp`（~3.2k 行）、`session_helper_main.cpp`（~3.0k 行）
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.95k 行，已拆出 `DirectConnectionConfig.java`、`ClipboardDialog.java`、`WindowsUnlockController.java`）、`RemoteVideoView.java`（~1.4k 行）、`SessionControls.java`（~1.0k 行）、`NativeSession.java`（~1.0k 行）
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.5k 行，已拆出 `DirectConnectionConfig.java`、`ClipboardDialog.java`、`WindowsUnlockController.java`、`RecentConnectionsUi.java`）、`RemoteVideoView.java`（~1.4k 行）、`SessionControls.java`（~1.0k 行）、`NativeSession.java`（~1.0k 行）
 - **Android 平铺单包**：Java 文件目前全在 `cn.crossdesk.mobile` 同一目录，尚未按 `ui/`、`session/`、`input/`、`update/`、`settings/` 分包。
 - **桌面端残留已隐藏的上游 UI 代码**：DeskHub/Gallery、反馈、赞助商、公告等仍被 `gui_application_gallery.cpp` / `gui_application.cpp` 与 `crossdesk_ui.slint` 编译导出。
 - **跨边界引用**（`secure_text_input.h` 已下沉至 `libs/wire/include/`）：

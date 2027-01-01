@@ -544,6 +544,8 @@ function setup_targets()
         add_files("apps/desktop/src/gui/render.cpp", "apps/desktop/src/gui/application/gui_application.cpp",
             "apps/desktop/src/gui/application/gui_application_gallery.cpp",
             "apps/desktop/src/gui/application/gui_application_settings.cpp",
+            "apps/desktop/src/gui/application/gui_application_notifications.cpp",
+            "apps/desktop/src/gui/application/gui_application_stream.cpp",
             "apps/desktop/src/gui/rendering/*.cpp",
             "apps/desktop/src/gui/runtime/*.cpp",
             "apps/desktop/src/gui/features/about/*.cpp",
