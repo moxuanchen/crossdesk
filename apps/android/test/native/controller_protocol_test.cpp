@@ -1,5 +1,5 @@
 #include "controller_protocol.h"
-#include "../../../../apps/desktop/src/platform/windows/service/secure_text_input.h"
+#include <secure_text_input.h>
 #include <cassert>
 #include <cmath>
 #include <limits>

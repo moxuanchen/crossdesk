@@ -55,6 +55,7 @@ private:
     std::chrono::steady_clock::time_point last_sent_time{};
   };
 
+  static const char* AppVersion();
   void InitializeLogger();
   bool InitializeSettings();
   void LoadHistoryWorkspace();

@@ -542,6 +542,8 @@ function setup_targets()
             "device_controller", "thumbnail", "version_checker", "tools",
             "crossdesk_wire", "crossdesk_file_browser", "privacy", "crossdesk_ui")
         add_files("apps/desktop/src/gui/render.cpp", "apps/desktop/src/gui/application/gui_application.cpp",
+            "apps/desktop/src/gui/application/gui_application_gallery.cpp",
+            "apps/desktop/src/gui/application/gui_application_settings.cpp",
             "apps/desktop/src/gui/rendering/*.cpp",
             "apps/desktop/src/gui/runtime/*.cpp",
             "apps/desktop/src/gui/features/about/*.cpp",

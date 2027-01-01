@@ -43,18 +43,16 @@ crossdesk/
    - 版本与补丁号配置在 `.github/custom-versions.json`；两工作流共享 `crossdesk-custom-release-publish` 并发组串行合并签名 `version.json`。
    - 发布入口固定为 `releases/latest/download/version.json`，双端均只在用户主动检查时下载、验签 Ed25519 + SHA-256 并原地覆盖安装。
 
-## 已知结构债（第二轮重构目标）
-- **巨型单文件**：
-  - `apps/desktop/src/gui/application/gui_application.cpp`（~10.8k 行）
+## 已知结构债（后续重构目标）
+- **仍偏大的核心文件**（第二轮已完成 `GuiApplication` 与 `MainActivity` 第一批拆分）：
+  - `apps/desktop/src/gui/application/gui_application.cpp`（~8.1k 行，已拆出 `gui_application_internal.h`、`gui_application_gallery.cpp`、`gui_application_settings.cpp`）
   - `apps/desktop/src/gui/ui/main_window.slint`（~4.7k 行）、`stream_window.slint`（~3.1k 行）
   - `apps/desktop/src/platform/windows/service/service_host.cpp`（~3.2k 行）、`session_helper_main.cpp`（~3.0k 行）
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~3.2k 行）、`RemoteVideoView.java`（~1.4k 行）、`SessionControls.java`（~1.0k 行）、`NativeSession.java`（~1.0k 行）
-- **Android 平铺单包**：70 个 Java 文件全在 `cn.crossdesk.mobile` 同一目录，尚未按 `ui/`、`session/`、`input/`、`update/`、`settings/` 分包。
-- **桌面端残留已隐藏的上游 UI 代码**：DeskHub/Gallery、反馈、赞助商、公告等仍被 `gui_application.cpp` 与 `crossdesk_ui.slint` 编译导出。
-- **跨边界引用**（待下沉到 `libs/`）：
-  - `apps/android/native/xmake.lua` 直接编译 `apps/desktop/src/gui/runtime/cursor_image_decode.cpp`。
-  - `apps/android/test/native/controller_protocol_test.cpp` 直接包含 `apps/desktop/src/platform/windows/service/secure_text_input.h`。
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.95k 行，已拆出 `DirectConnectionConfig.java`、`ClipboardDialog.java`、`WindowsUnlockController.java`）、`RemoteVideoView.java`（~1.4k 行）、`SessionControls.java`（~1.0k 行）、`NativeSession.java`（~1.0k 行）
+- **Android 平铺单包**：Java 文件目前全在 `cn.crossdesk.mobile` 同一目录，尚未按 `ui/`、`session/`、`input/`、`update/`、`settings/` 分包。
+- **桌面端残留已隐藏的上游 UI 代码**：DeskHub/Gallery、反馈、赞助商、公告等仍被 `gui_application_gallery.cpp` / `gui_application.cpp` 与 `crossdesk_ui.slint` 编译导出。
+- **跨边界引用**（`secure_text_input.h` 已下沉至 `libs/wire/include/`）：
+  - `apps/android/native/xmake.lua` 仍直接编译 `apps/desktop/src/gui/runtime/cursor_image_decode.cpp`（依赖 `thumbnail/stb_image.h`）。
 - **遗留命名文件**（仍被引用，勿盲删）：
   - `apps/desktop/src/version_checker/linux_update_download.{h,cpp}`（被 `version_checker.cpp` 和 `version_checker_test` 引用）
   - `apps/desktop/src/gui/ui/linux_titlebar.slint`（被 `crossdesk_ui.slint`、`main_window.slint`、`stream_window.slint` 引用）
-  - `apps/desktop/resources/linux/crossdesk_{128x128,256x256}.png`（被多个 `.slint` 文件通过 `@image-url` 嵌入为窗口/应用图标）

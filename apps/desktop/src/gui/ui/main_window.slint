@@ -491,7 +491,7 @@ component PasswordInput inherits FlatSurface {
 export component MainWindow inherits Window {
     title: root.window-title;
     out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
-    icon: @image-url("../../../resources/linux/crossdesk_256x256.png");
+    icon: @image-url("../../../resources/windows/crossdesk_256x256.png");
     preferred-width: root.gallery-mode ? root.minimum-window-width : 820px;
     preferred-height: root.gallery-mode ? root.minimum-window-height : 580px;
     min-width: root.minimum-window-width;
@@ -4157,7 +4157,7 @@ export component MainWindow inherits Window {
                             height: self.preferred-height; spacing: 14px;
                             Image {
                                 width: 44px; height: 44px;
-                                source: @image-url("../../../resources/linux/crossdesk_128x128.png");
+                                source: @image-url("../../../resources/windows/crossdesk_128x128.png");
                                 image-fit: contain;
                             }
                             VerticalLayout {
