@@ -24,6 +24,7 @@ crossdesk/
 ### 硬边界约束
 - `apps/desktop/tests/repository_structure_test.cpp` 强制检查：`libs/wire` 不得引用 `apps/desktop`、`platform/common` 或系统原生头文件；`apps/desktop/xmake/targets.lua` 不得把 `platform/` 子目录暴露为 `public = true` 的 include。
 - `localization/catalog.json` 是唯一文案编辑入口；生成物（`localization_data.h`、`LocalizationKeys.java`、`values*/strings.xml`、`installer_languages.nsh`、`repair_languages.cmd.in`）随仓库提交，不要手改生成文件。
+- `apps/desktop/src/gui/assets/fonts/fa_solid_900.h` 定义了非 `inline` 全局数组（供 `file_browser_window.cpp` 通过 `extern` 链接），**只能在 `gui_application.cpp` 单一编译单元中包含**，严禁放入 `gui_application_internal.h` 等共享头（否则 Windows 链接报错 `LNK2005`）。
 - Windows 安装包与服务修复工具仅保留 `en` 和 `zh-Hans`；桌面与 Android 应用界面保留 12 种语言。
 
 ## 核心跨端链路
@@ -48,7 +49,7 @@ crossdesk/
   - `apps/desktop/src/gui/application/gui_application.cpp`（~4.2k 行，已拆出 `gui_application_internal.h`、`gui_application_gallery.cpp`、`gui_application_settings.cpp`、`gui_application_notifications.cpp`、`gui_application_stream.cpp`）
   - `apps/desktop/src/gui/ui/main_window.slint`（~4.7k 行）、`stream_window.slint`（~3.1k 行）
   - `apps/desktop/src/platform/windows/service/service_host.cpp`（~3.2k 行）、`session_helper_main.cpp`（~3.0k 行）
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.5k 行，已拆出 `DirectConnectionConfig.java`、`ClipboardDialog.java`、`WindowsUnlockController.java`、`RecentConnectionsUi.java`）、`RemoteVideoView.java`（~1.4k 行）、`SessionControls.java`（~1.0k 行）、`NativeSession.java`（~1.0k 行）
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.3k 行，已拆出 `DirectConnectionConfig.java`、`ClipboardDialog.java`、`WindowsUnlockController.java`、`RecentConnectionsUi.java`、`SessionSettingsUi.java`）、`RemoteVideoView.java`（~1.4k 行）、`SessionControls.java`（~1.0k 行）、`NativeSession.java`（~1.0k 行）
 - **Android 平铺单包**：Java 文件目前全在 `cn.crossdesk.mobile` 同一目录，尚未按 `ui/`、`session/`、`input/`、`update/`、`settings/` 分包。
 - **桌面端残留已隐藏的上游 UI 代码**：DeskHub/Gallery、反馈、赞助商、公告等仍被 `gui_application_gallery.cpp` / `gui_application.cpp` 与 `crossdesk_ui.slint` 编译导出。
 - **跨边界引用**（`secure_text_input.h` 已下沉至 `libs/wire/include/`）：

@@ -43,8 +43,8 @@
   - 数据结构与公共文案：`RecentConnection`（L28）、`UiStrings`（L165）
   - 主窗口组件：`MainWindow`（L491）
   - 设置弹窗：`settings-dialog`（L3298）
-- **`apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`**（~2,498 行）
-  - 已独立模块：`DirectConnectionConfig.java`（115 行）、`ClipboardDialog.java`（126 行）、`WindowsUnlockController.java`（273 行）、`RecentConnectionsUi.java`（651 行）
+- **`apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`**（~2,337 行）
+  - 已独立模块：`DirectConnectionConfig.java`（115 行）、`ClipboardDialog.java`（126 行）、`WindowsUnlockController.java`（273 行）、`RecentConnectionsUi.java`（651 行）、`SessionSettingsUi.java`（202 行）
   - 首页与最近连接入口：`home`（L642）、`renderRecentConnections`（L824）、`renderPreviews`（L1646）
   - 建连、断开与旋屏：`connectOrPrompt`（L897）、`rotateScreen`（L1041）、`confirmDisconnect`（L1077）
   - 设置与剪贴板入口：`settings`（L1328）、`connectionSettings`（L1410）、`privacySettings`（L1431）、`clipboard`（L1891）

@@ -66,7 +66,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private boolean loadingAccessPassword;
     private static final java.util.concurrent.ExecutorService CREDENTIAL_IO =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "CrossDesk credentials"));
-    private static final String FIXED_PICTURE = "fixedPicture";
+    static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab";
     // [custom] Switchable IP-direct-only mode (default on) & configurable default direct port (default 52888).
@@ -333,6 +333,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     RecentConnectionPresence recentPresence(){return recentPresence;}
     RemotePreviewStore previews(){return previews;}
     java.util.List<Runnable> previewCards(){return previewCards;}
+    SharedPreferences preferences(){return preferences;}
+    void setSettingsDeviceId(String id){settingsDeviceId=id;}
     void showToast(String value, FlToastHost.Tone tone){
         if (toastHost != null) toastHost.show(value, tone);
         else Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
@@ -611,7 +613,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     LinearLayout section(LinearLayout content,String title,int radius){
         return section(content,title,radius,null);
     }
-    private LinearLayout section(LinearLayout content,String title,int radius,String help){
+    LinearLayout section(LinearLayout content,String title,int radius,String help){
         if(!title.isEmpty()){
             TextView label=text(title,13,true);label.setTextColor(ui.secondary);label.setPadding(dp(12),dp(12),dp(12),dp(6));
             if (Build.VERSION.SDK_INT >= 28) label.setAccessibilityHeading(true);
@@ -1155,174 +1157,15 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
 
     private void showProfileSelector(LinearLayout content, JSONObject device) {
-        JSONArray recent = history.list(serverKey());
-        if (recent.length() == 0) return;
-        LinearLayout section = section(content, L10n.tr("会话设置"));
-        String global = L10n.tr("全局默认设置");
-        String label = device == null ? global : RecentConnections.displayName(device);
-        link(section, label, "", () -> {
-            List<String> labels = new ArrayList<>();
-            List<JSONObject> devices = new ArrayList<>();
-            labels.add(global);
-            devices.add(null);
-            for (int index = 0; index < recent.length(); index++) {
-                JSONObject item = recent.optJSONObject(index);
-                if (item == null || item.optString("id").isEmpty()) continue;
-                String id = item.optString("id"), name = RecentConnections.displayName(item);
-                labels.add(name.equals(id) ? id : name + " · " + id);
-                devices.add(item);
-            }
-            MobileUi sheetUi = ui.elevated();
-            LinearLayout body = sheetUi.column();
-            body.setPadding(dp(18), dp(6), dp(18), dp(18));
-            TextView heading = sheetUi.text(L10n.tr("会话设置"), 16, true);
-            heading.setPadding(dp(8), dp(4), dp(8), dp(10));
-            body.addView(heading);
-            LinearLayout list = sheetUi.column();
-            sheetUi.card(list, 20);
-            final Dialog[] holder = {null};
-            for (int i = 0; i < labels.size(); i++) {
-                final int idx = i;
-                boolean active = (device == null && idx == 0)
-                        || (device != null && devices.get(idx) != null
-                        && device.optString("id").equals(devices.get(idx).optString("id")));
-                if (i > 0) sheetUi.divider(list);
-                LinearLayout row = sheetUi.row();
-                row.setPadding(dp(16), dp(12), dp(16), dp(12));
-                row.setMinimumHeight(dp(48));
-                FlPressEffect.attachInk(row, Color.TRANSPARENT, 0, false, ui.dark);
-                TextView title = sheetUi.text(labels.get(idx), 14, active);
-                title.setTextColor(active ? sheetUi.blue : sheetUi.ink);
-                title.setSingleLine();
-                title.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-                if (active) row.addView(sheetUi.icon("check", sheetUi.blue), ui.size(16, 16));
-                row.setClickable(true);
-                row.setFocusable(true);
-                row.setOnClickListener(v -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    if (device == null && idx == 0) return;
-                    if (idx == 0) navigateBack();
-                    else deviceSettings(devices.get(idx));
-                });
-                list.addView(row);
-            }
-            body.addView(list);
-            holder[0] = FlSnapSheet.show(ui, body, true, true, false, null);
-        });
+        SessionSettingsUi.showProfileSelector(this, content, device);
     }
 
     private void deviceSettings(JSONObject device) {
-        LinearLayout content = formPage("device-settings", L10n.tr("会话设置"), this::globalSessionSettings);
-        showProfileSelector(content, device);
-        settingsDeviceId = device.optString("id");
-        SharedPreferences profile = history.deviceProfile(serverKey(), settingsDeviceId);
-        LinearLayout customCard = section(content, "");
-        LinearLayout customRow = row();
-        customRow.setPadding(dp(16), dp(12), dp(14), dp(12));
-        customRow.setMinimumHeight(dp(56));
-        FlPressEffect.attachInk(customRow, Color.TRANSPARENT, 0, false, ui.dark);
-        customRow.addView(text(L10n.tr("使用设备专属设置"), 16, false), new LinearLayout.LayoutParams(0, -2, 1));
-        FlSwitch custom = new FlSwitch(ui);
-        custom.setContentDescription(L10n.tr("使用设备专属设置"));
-        custom.setChecked(profile.getBoolean("enabled", false));
-        customRow.addView(custom);
-        customRow.setClickable(true);
-        customRow.setOnClickListener(v -> custom.performClick());
-        customCard.addView(customRow);
-        if (custom.isChecked()) sessionSettings(content, profile);
-        custom.setOnCheckedChangeListener((button, enabled) -> {
-            SharedPreferences.Editor edit = profile.edit().clear();
-            if (enabled) {
-                edit.putBoolean("enabled", true);
-                // New device profiles start with the current global pointer gain.
-                edit.putInt(PointerSensitivity.KEY, PointerSensitivity.read(preferences));
-                for (String key : new String[]{"relativeMouse", VirtualMousePreference.KEY, VirtualMousePreference.FIXED_POINTER_KEY,
-                        VirtualMousePreference.INVERT_WHEEL_KEY, "gameMode", "nativeTouch", FIXED_PICTURE}) {
-                    if (preferences.contains(key)) edit.putBoolean(key, preferences.getBoolean(key, false));
-                }
-                for (String key : new String[]{"videoPreference", RemoteVideoSettings.DEFAULT_QUALITY,
-                        RemoteVideoSettings.DEFAULT_FRAME_RATE}) {
-                    if (preferences.contains(key)) edit.putInt(key, preferences.getInt(key, 0));
-                }
-            }
-            edit.apply();
-            deviceSettings(device);
-        });
-    }
-
-    private void addModeSwitch(LinearLayout section, String label, SharedPreferences defaults, String key, boolean defaultValue) {
-        LinearLayout item = row();
-        item.setPadding(dp(4), dp(9), dp(4), dp(9));
-        item.setMinimumHeight(dp(46));
-        FlPressEffect.attachInk(item, Color.TRANSPARENT, dp(12), false, ui.dark);
-        item.addView(text(label, 14, false), new LinearLayout.LayoutParams(0, -2, 1));
-        FlSwitch toggle = new FlSwitch(ui);
-        toggle.setContentDescription(label);
-        toggle.setChecked(defaults.getBoolean(key, defaultValue));
-        toggle.setOnCheckedChangeListener((button, checked) -> defaults.edit().putBoolean(key, checked).apply());
-        item.addView(toggle);
-        item.setClickable(true);
-        item.setOnClickListener(v -> toggle.performClick());
-        section.addView(item, ui.size(-1, -2));
+        SessionSettingsUi.deviceSettings(this, device);
     }
 
     private void sessionSettings(LinearLayout content, SharedPreferences defaults) {
-        VirtualMousePreference virtualMousePreference = new VirtualMousePreference(defaults);
-        LinearLayout mouse=section(content,L10n.tr("鼠标控制"),MobileUi.SETTINGS_CARD_RADIUS);mouse.setPadding(dp(12),dp(12),dp(12),dp(10));
-        // Fixed relative touchpad mode labeled "鼠标指针" (no toggle button); finger and stylus share the same cursor sliding behavior.
-        LinearLayout modeRow = row();
-        modeRow.addView(text(L10n.tr("控制模式"), 13, true), new LinearLayout.LayoutParams(0, -2, 1));
-        modeRow.addView(ui.chip(L10n.tr("鼠标指针"), ui.primaryFill, FileUi.tint(ui.primaryFill), ui.primaryFill));
-        mouse.addView(modeRow, ui.size(-1, -2));
-        TextView gestureHint = text(L10n.tr("单指或手写笔轻点左击，滑动移动光标，长按后拖动。双指轻点右击，滑动滚动，捏合缩放。放大后三指平移画面。"), 12, false);
-        gestureHint.setTextColor(ui.secondary);
-        gestureHint.setLineSpacing(dp(3), 1f);
-        gestureHint.setPadding(dp(2), dp(8), dp(2), 0);
-        mouse.addView(gestureHint);
-        // Use the same picker and stored percentage as the live session menu.
-        ui.gap(mouse,12);
-        mouse.addView(new PointerSensitivityControl(ui, defaults, percent -> {}), ui.size(-1, -2));
-        ui.gap(mouse,12);
-        mouse.addView(text(L10n.tr("虚拟鼠标"),13,true));
-        ui.gap(mouse,6);
-        mouse.addView(segments(new String[]{L10n.tr("显示"),L10n.tr("隐藏")},virtualMousePreference.visible()?0:1,true,
-                index->virtualMousePreference.setVisible(index==0)));
-        ui.gap(mouse,6);
-        addModeSwitch(mouse, L10n.tr("翻转滚轮方向"), defaults, VirtualMousePreference.INVERT_WHEEL_KEY, false);
-        LinearLayout panning = section(content, L10n.tr("光标贴边时画面行为"), MobileUi.SETTINGS_CARD_RADIUS,
-                L10n.tr("放大后可用三指拖动画面。"));
-        panning.setPadding(dp(12), dp(10), dp(12), dp(10));
-        SegmentedControl edgeMode = segments(new String[]{L10n.tr("自动平移"), L10n.tr("保持原位")},
-                defaults.getBoolean(FIXED_PICTURE, false) ? 1 : 0, true,
-                index -> defaults.edit().putBoolean(FIXED_PICTURE, index == 1).apply());
-        edgeMode.enableSliding();
-        panning.addView(edgeMode);
-        LinearLayout picture=section(content,L10n.tr("画面偏好"),MobileUi.SETTINGS_CARD_RADIUS);picture.setPadding(dp(12),dp(12),dp(12),dp(12));int preference=Math.max(0,Math.min(2,defaults.getInt("videoPreference",1)));
-        picture.addView(text(L10n.tr("偏好模式"),13,true));
-        ui.gap(picture, 6);
-        picture.addView(segments(RemoteVideoSettings.preferences(),preference,true,index->defaults.edit().putInt("videoPreference",index).apply()));
-        ui.gap(picture, 12);
-        picture.addView(text(L10n.tr("画面质量"), 13, true));
-        ui.gap(picture, 6);
-        RemoteVideoSettings videoDefaults = loadVideoDefaults(defaults);
-        String[] qualities = {L10n.tr("低"), L10n.tr("中"), L10n.tr("高")};
-        int recommended = videoDefaults.recommendedQuality;
-        qualities[recommended] = L10n.format("{0}（推荐）", qualities[recommended]);
-        SegmentedControl qualityPicker = segments(qualities, videoDefaults.selection.quality, true,
-                index -> defaults.edit().putInt(RemoteVideoSettings.DEFAULT_QUALITY, index).apply());
-        TextView recommendedChoice = (TextView) qualityPicker.getChildAt(recommended);
-        recommendedChoice.setSingleLine(false);
-        recommendedChoice.setMaxLines(2);
-        picture.addView(qualityPicker);
-        ui.gap(picture, 12);
-        picture.addView(text(L10n.tr("画面采集帧率"), 13, true));
-        ui.gap(picture, 6);
-        List<Integer> rates = Arrays.asList(30, 60, 120, 144);
-        picture.addView(segments(new String[]{"30 fps", "60 fps", "120 fps", "144 fps"},
-                rates.indexOf(videoDefaults.selection.frameRate), true,
-                index -> defaults.edit().putInt(RemoteVideoSettings.DEFAULT_FRAME_RATE, rates.get(index)).apply()));
-        ui.gap(content, 14);
+        SessionSettingsUi.sessionSettings(this, content, defaults);
     }
 
     private void settings() {
@@ -1389,7 +1232,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 true, checked -> recreateForTheme());
     }
 
-    private void globalSessionSettings() {
+    void globalSessionSettings() {
         SettingsUi rows = new SettingsUi(ui);
         LinearLayout content = formPage("settings-session", L10n.tr("会话设置"), this::settings);
         showProfileSelector(content, null);
@@ -1663,7 +1506,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             else if(++previewAttempts>=3)previewCapture=null;
         });
     }
-    private SegmentedControl segments(String[] titles,int selected,boolean enabled,java.util.function.IntConsumer changed){
+    SegmentedControl segments(String[] titles,int selected,boolean enabled,java.util.function.IntConsumer changed){
         return new SegmentedControl(ui,titles,selected,enabled,changed);
     }
     private boolean saveNetworkSettings(boolean custom, EditText address, EditText number, EditText proxy, boolean full) {
@@ -2065,7 +1908,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!displayResolutions.pending)cancelDisplayResolutionTimeout();
         if(controls!=null)controls.displayResolutions(displayResolutions,selectedDisplay);
     }
-    private RemoteVideoSettings loadVideoDefaults(SharedPreferences defaults) {
+    RemoteVideoSettings loadVideoDefaults(SharedPreferences defaults) {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         return new RemoteVideoSettings(defaults, Math.max(metrics.widthPixels, metrics.heightPixels));
     }
@@ -2300,7 +2143,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     }
 
     void releaseKeys() { physicalKeyboard.releaseAll(); }
-    private void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
+    void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
     private void back() {
         if (session != null && ready) {
             if (!session.isVideoReady()) end("");
