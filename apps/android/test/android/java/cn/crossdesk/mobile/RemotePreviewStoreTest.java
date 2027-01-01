@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.settings.RemotePreviewStore;
 
 public class RemotePreviewStoreTest {
     private Context context;

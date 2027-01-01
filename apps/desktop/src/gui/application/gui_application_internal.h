@@ -45,14 +45,11 @@
 
 #include "crossdesk_ui.h"
 #include "features/about/about_catalog.h"
-#include "features/feedback/diagnostic_export.h"
 #include "features/file_transfer/transfer_notification_layout.h"
 #include "features/file_transfer/transfer_notification_state.h"
 #include "features/file_transfer/file_browser_window.h"
-#include "features/gallery/gallery_fullscreen_transition.h"
 #include "features/gallery/gallery_window_state.h"
 #include "features/gallery/gallery_workspace.h"
-#include "features/gallery/preview_bandwidth.h"
 #include "features/gallery/preview_resolution.h"
 #include "features/input/pointer_motion.h"
 #include "relative_mouse_motion.h"
@@ -121,7 +118,6 @@
 #include "server_window_state.h"
 #include "signal_server_settings.h"
 #include <minirtc.h>
-#include "ui/announcement_text.h"
 #include "ui/model_update.h"
 #include "ui/release_notes_text.h"
 #include "ui/ui_localization.h"
@@ -149,19 +145,6 @@ inline void RequestDisplayKeyFrame(gui_detail::RemoteSession& session, int displ
 
 inline slint::SharedString UiText(std::string_view value) {
   return slint::SharedString(value);
-}
-
-inline const char* GroupNameErrorMessage(gallery::Workspace::GroupNameError error) {
-  using Error = gallery::Workspace::GroupNameError;
-  switch (error) {
-    case Error::kOk: return nullptr;
-    case Error::kEmpty: return "请输入分组名称";
-    case Error::kTooLong: return "分组名称过长";
-    case Error::kReserved: return "不能使用系统保留分组名称";
-    case Error::kDuplicate: return "分组名称已存在";
-    case Error::kNotFound: return "此分组已更名或删除，请重新选择。";
-  }
-  return "保存失败，请重试";
 }
 
 inline std::string FormatPeerId(const char* id) {
@@ -791,101 +774,14 @@ struct GuiApplication::SlintUi {
   std::chrono::steady_clock::time_point next_pointer_send{};
 #if _WIN32
   SessionEndObserver session_end;
-  WindowsStreamFullscreen wall_fullscreen;
 #endif
-  gallery::Workspace gallery;
-  std::filesystem::path gallery_path;
-  std::vector<std::string> gallery_ids;
-  std::set<std::string> gallery_hidden_active_ids;
-  struct GroupEditor {
-    std::string id;
-    std::shared_ptr<slint::VectorModel<ui::DeviceGroupOption>> options =
-        std::make_shared<slint::VectorModel<ui::DeviceGroupOption>>();
-  };
-  GroupEditor group_editors[2];
-  // Snapshot while the import picker is open; never includes credentials.
-  std::shared_ptr<slint::VectorModel<ui::GalleryRecentDevice>> gallery_recent_model =
-      std::make_shared<slint::VectorModel<ui::GalleryRecentDevice>>();
-  std::string gallery_focus, gallery_auth_id, gallery_requested_auth,
-      gallery_control_id;
-  std::chrono::steady_clock::time_point gallery_synced{};
-  std::chrono::steady_clock::time_point gallery_network_synced{};
-  std::shared_ptr<slint::VectorModel<ui::GalleryNetworkDevice>> gallery_network_model =
-      std::make_shared<slint::VectorModel<ui::GalleryNetworkDevice>>();
-  gallery::WindowState connection_window, gallery_window;
-  gallery::FullscreenTransition gallery_transition;
-  int restore_ticks[2] = {};
-  bool gallery_shown = false;
-  std::optional<slint::PhysicalSize> observed_gallery_size;
-  struct Preview {
-    std::weak_ptr<RemoteSession> session;
-    uint64_t sequence = 0;
-    slint::Image image;
-    CursorTexture cursor;
-
-    void UpdateCursor(RemoteSession& props, int display, bool use_remote_cursor, ui::GalleryTile& tile) {
-      const int legacy = props.legacy_display_input_.Target();
-      if (display < 0 || display != props.selected_display_ || (legacy >= 0 && legacy != display)) return;
-      CursorState state{};
-      std::shared_ptr<const CapturedCursorImage> bitmap;
-      {
-        std::lock_guard lock(props.remote_cursor_state_mutex_);
-        if (!props.remote_cursor_state_received_) return;
-        state = props.remote_cursor_state_;
-        if (use_remote_cursor && state.image_id) {
-          if (const auto* image = props.cursor_images_.Find(state.image_id)) bitmap = *image;
-        }
-      }
-      const auto position = HostCursorPositionFor(state, bool(bitmap));
-      if (position.display_id != display) return;
-      tile.host_cursor.valid = true;
-      tile.host_cursor.x = position.x;
-      tile.host_cursor.y = position.y;
-      tile.cursor_shape = use_remote_cursor ? static_cast<int>(state.shape) : 0;
-      if (!bitmap) return;
-      if (cursor.pixels.lock() != bitmap) cursor = MakeCursorTexture(bitmap);
-      tile.cursor_image = cursor.image;
-      tile.cursor_scale = cursor.bitmap_scale;
-      tile.cursor_hotspot_x = bitmap->hotspot_x;
-      tile.cursor_hotspot_y = bitmap->hotspot_y;
-    }
-  };
-  std::unordered_map<std::string, Preview> gallery_previews;
-  struct PendingPreview {
-    std::shared_ptr<RemoteSession> props;
-    PreviewSubscription demand;
-    bool needs_sync = false;
-    bool primary_visible = false;
-    bool primary_presented = false;
-  };
-  std::vector<PendingPreview> gallery_pending_previews;
-  std::vector<gallery::PreviewBandwidthDemand> gallery_bandwidth_demands;
-  gallery::PreviewBandwidthAllocator gallery_bandwidth_allocator;
-  struct BatchOperation {
-    std::string id, action, file;
-    // Only explicit add-device requests carry credentials; never persisted.
-    std::optional<std::string> password;
-    bool remember_password = false;
-    enum class State { Queued, Running, AwaitingPassword, Finished };
-    State state = State::Queued;
-    uint32_t file_id = 0;
-    std::weak_ptr<RemoteSession> session;
-    std::chrono::steady_clock::time_point started{};
-  };
-  // Transient concurrency control only; completed operations are discarded.
-  std::vector<BatchOperation> batch_operations;
-  std::string saved_window_signature;
-  std::chrono::steady_clock::time_point window_saved{};
-  std::shared_ptr<slint::VectorModel<ui::GalleryTile>> gallery_model =
-      std::make_shared<slint::VectorModel<ui::GalleryTile>>();
-  std::shared_ptr<slint::VectorModel<ui::GalleryActionDevice>> gallery_selected_model =
-      std::make_shared<slint::VectorModel<ui::GalleryActionDevice>>();
+  gallery::WindowState connection_window;
+  int restore_ticks = 0;
   int input_display = -1;  // Detached window owning input, or -1 for the main view.
   int pointer_display = -1;  // Target of the last sent position, also used for forced button-up.
   int PointerDisplay(const RemoteSession& session) const {
     if (!session.display_input_supported_) return -1;
-    if (input_display >= 0 || !gallery_control_id.empty() ||
-        !session.display_windows_.RoutesByDisplay())
+    if (input_display >= 0 || !session.display_windows_.RoutesByDisplay())
       return input_display;
     const int selected = session.selected_display_.load();
     return selected < kMaxResolutionDisplays ? selected : -1;
@@ -893,20 +789,13 @@ struct GuiApplication::SlintUi {
   float pointer_x = 0, pointer_y = 0;
   std::set<int> pressed_mouse_buttons;
   PointerMotion pointer_motion;
-  uint64_t announcement_version = UINT64_MAX;
-  std::string announcement_selected_id, announcement_selected_revision;
-  // Share the window shell and dialogs, but keep each component's UI state and
-  // native window independent. Only the wall instance ever uses gallery mode.
   slint::ComponentHandle<ui::MainWindow> main = ui::MainWindow::create();
-  slint::ComponentHandle<ui::MainWindow> wall = ui::MainWindow::create();
-  auto& Window(bool gallery) { return gallery ? wall : main; }
   std::shared_ptr<slint::VectorModel<ui::ReleaseNoteBlock>>
       release_note_blocks_model =
           std::make_shared<slint::VectorModel<ui::ReleaseNoteBlock>>();
   std::string confirming_update;
   std::map<std::string, StreamView> streams;
   bool releasing_input = false;
-  bool gallery_previous_mouse_control = false;
   std::shared_ptr<slint::VectorModel<ui::RecentConnection>> recent_model =
       std::make_shared<slint::VectorModel<ui::RecentConnection>>();
   struct TransferNotification {
@@ -935,20 +824,16 @@ struct GuiApplication::SlintUi {
       std::make_shared<slint::VectorModel<ui::TrustedDeviceEntry>>();
   std::string connection_dialog_remote_id;
   bool connection_password_initialized = false;
-  bool connection_dialog_gallery = false;
   bool portable_service_dialog_initialized = false;
   std::string recent_model_signature;
   gallery::PreviewResolutionDebouncer recent_preview_resolution;
   gallery::PreviewResolution recent_preview_size;
   std::unordered_map<std::string, slint::Image> recent_preview_images;
-  std::optional<std::string> recent_group_filter;
-  std::vector<std::string> recent_filter_groups;
   slint::Timer timer;
   std::shared_ptr<void> file_dialog_lifetime = std::make_shared<int>(0);
   bool file_dialog_open = false;
 #if _WIN32
   struct ReceiveFolderDialog {
-    bool gallery;
     std::stop_source stop;
     std::future<std::string> result;
   };
@@ -956,14 +841,10 @@ struct GuiApplication::SlintUi {
 #endif
   std::chrono::steady_clock::time_point system_proxy_checked{};
   std::future<int> proxy_check;
-  bool proxy_check_gallery = false;
   int proxy_check_revision = 0;
   std::string proxy_check_target;
-  std::future<feedback::ExportResult> diagnostic_export;
-  std::string diagnostic_saved_path;
-  WindowDragState main_drag, gallery_drag;
+  WindowDragState main_drag;
   int main_native_titlebar_attempts = 30;
-  int gallery_native_titlebar_attempts = 0;
   int localized_language = -1;
   LoginLaunchTrayPolicy login_launch_tray;
   slint::Timer video_timer;

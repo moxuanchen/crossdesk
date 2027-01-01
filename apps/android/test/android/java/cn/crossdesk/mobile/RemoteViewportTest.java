@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.session.RemoteViewport;
 
 /** Non-UI regression checks for zoom and remote input geometry. */
 @RunWith(AndroidJUnit4.class)

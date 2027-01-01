@@ -101,12 +101,9 @@ int main() {
                        "in property <bool> connection-dialog-open: false;");
   const std::regex connection_prompt_text(
       R"(connection-prompt-text\s*:=\s*Text\s*\{[^{}]*\btext\s*:\s*)"
-      R"(root\.gallery-mode\s*&&\s*root\.lan-open\s*\?\s*)"
-      R"(root\.lan-prompt-endpoint\s*\+\s*"\\n"\s*\+\s*root\.prompt-status-text\s*)"
-      R"(:\s*root\.prompt-status-text\s*;)");
+      R"(root\.prompt-status-text\s*;)");
   if (!std::regex_search(main_window, connection_prompt_text)) {
-    std::cerr << "Connection prompt must show the status text, prefixed by the "
-                 "endpoint for DeskHub IP connections\n";
+    std::cerr << "Connection prompt must show the status text\n";
     ok = false;
   }
   ok &= ExpectContains("gui_application.cpp", gui_application,

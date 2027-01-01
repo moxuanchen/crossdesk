@@ -233,19 +233,8 @@ void ConfigureMainCapturePage(
       options.page == "settings-scrolled" || options.page == "settings-scroll-drag") {
     window->set_settings_open(true);
   } else if (options.page == "main-menu-badges") {
-    window->set_announcement_unread(4);
     window->set_update_available(true);
     window->set_update_open(false);
-  } else if (options.page == "settings-deskhub" ||
-             options.page == "settings-deskhub-error") {
-    window->set_settings_open(true);
-    window->set_settings_tab(1);
-    if (options.page == "settings-deskhub-error") {
-      window->set_gallery_settings_error(
-          window->global<crossdesk::ui::GalleryStrings>().invoke_tr(
-              "无法保存设置，请重试。", "Unable to save settings. Please try again.",
-              "Не удалось сохранить настройки. Повторите попытку."));
-    }
   } else if (options.page == "self-hosted") {
     window->set_settings_open(true);
     window->set_self_host_settings_open(true);
@@ -420,45 +409,6 @@ int RunCaptureMode(
   ConfigureMainCapturePage(window, options);
   if (!ConfigureDocumentationDemo(window, options)) {
     return 8;
-  }
-  // Preview DeskHub with the same demo images, without opening any sessions.
-  if (options.page.starts_with("gallery")) {
-    window->set_gallery_mode(true);
-    std::vector<crossdesk::ui::GalleryTile> tiles;
-    const auto recent = window->get_recent_connections();
-    for (size_t index = 0; index < recent->row_count(); ++index) {
-      const auto device = recent->row_data(index).value();
-      crossdesk::ui::GalleryTile tile{};
-      tile.id = device.remote_id;
-      tile.name = device.display_name;
-      tile.online = tile.presence_known = tile.connected = true;
-      tile.has_frame = device.has_thumbnail;
-      tile.frame = device.thumbnail;
-      tile.selected = options.page == "gallery-batch";
-      tiles.push_back(tile);
-    }
-    window->set_gallery_tiles(
-        std::make_shared<slint::VectorModel<crossdesk::ui::GalleryTile>>(tiles));
-    window->set_gallery_count(static_cast<int>(tiles.size()));
-    window->set_gallery_connected(static_cast<int>(tiles.size()));
-    window->set_gallery_groups(
-        std::make_shared<slint::VectorModel<slint::SharedString>>(
-            std::vector{window->global<crossdesk::ui::GalleryStrings>().invoke_tr(
-                "全部设备", "All devices", "Все устройства")}));
-    window->set_gallery_batch(options.page == "gallery-batch");
-    window->set_gallery_selected(options.page == "gallery-batch"
-                                    ? static_cast<int>(tiles.size()) : 0);
-    window->set_gallery_adding(options.page == "gallery-add");
-    if (options.page == "gallery-focus" && !tiles.empty())
-      window->set_gallery_focused(tiles.front());
-    // Match the initial 960 x 720 DeskHub window including its frame.
-    auto size = slint::LogicalSize(slint::Size<float>{960.0f, 720.0f});
-#if defined(_WIN32)
-    size = crossdesk::WindowsGalleryClientSize(window->window(), size);
-#elif defined(__APPLE__)
-    size.height -= 22.0f;
-#endif
-    window->window().set_size(size);
   }
   // Workbench states use the same rendered components and demo-only data.
   if (options.page == "main-empty" || options.page == "main-empty-group") {
@@ -717,11 +667,9 @@ bool VerifyWorkbenchActions() {
         position, slint::PointerEventButton::Left);
   };
   int copies = 0, visibility_changes = 0, refreshes = 0, connections = 0;
-  bool gallery_opened = false;
   window->on_copy_local_id([&] { ++copies; return true; });
   window->on_toggle_password_visibility([&] { ++visibility_changes; });
   window->on_refresh_password([&] { ++refreshes; });
-  window->on_open_gallery([&] { gallery_opened = true; });
   window->set_remote_id_input("987 654 321");
   window->on_connect_requested([&](slint::SharedString id) {
     if (id == "987 654 321") ++connections;
@@ -749,20 +697,7 @@ bool VerifyWorkbenchActions() {
   click(width - 38, 20);
   click(width - 78, 56);
   if (!window->get_settings_open()) return false;
-  // Both tabs must remain at the same position, including with a save error.
-  click(width / 2 + 87, 89);
-  if (window->get_settings_tab() != 1) return false;
-  click(width / 2 - 87, 89);
-  if (window->get_settings_tab() != 0) return false;
-  click(width / 2 + 87, 89);
-  window->set_gallery_settings_error("Unable to save settings. Please try again.");
-  click(width / 2 - 87, 89);
-  if (window->get_settings_tab() != 0) return false;
-  window->set_gallery_settings_error("");
   window->set_settings_open(false);
-  // DeskHub follows the ID/IP mode switch when direct IP connections are enabled.
-  click(window->get_ip_direct_enabled() ? 204 : 60, 20);
-  if (!gallery_opened) return false;
   crossdesk::ui::RecentConnection device{};
   device.remote_id = "987654321";
   device.display_name = "Workstation";
@@ -808,22 +743,6 @@ bool VerifyWorkbenchActions() {
   if (!renamed || window->get_alias_open()) {
     std::cerr << "Alias editor did not accept the typed name; text="
               << std::string(window->get_alias_input()) << '\n';
-    return false;
-  }
-
-  bool added = false;
-  window->on_gallery_add_device([&](slint::SharedString id,
-      slint::SharedString password, slint::SharedString group, bool) {
-    added = id == "123456789" && password == "123456" && group == "Lab";
-    return added;
-  });
-  window->set_gallery_mode(true);
-  window->window().set_size(slint::LogicalSize(slint::Size<float>{width, 448.0f}));
-  window->set_gallery_adding(true);
-  click(width / 2, 142);
-  type("123456789\n123456\nLab\n");
-  if (!added || window->get_gallery_adding()) {
-    std::cerr << "Add-device editors did not retain Enter focus traversal\n";
     return false;
   }
   return true;

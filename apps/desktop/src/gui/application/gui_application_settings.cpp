@@ -28,33 +28,33 @@ auto ServerLabels(const std::vector<SignalServer>& servers, int language) {
 }
 }  // namespace
 
-void GuiApplication::ResetServerDraft(bool gallery) {
-  server_draft_dirty_[gallery] = false;
-  draft_server_key_[gallery] = config_center_->ActiveServer().Key();
-  server_drafts_[gallery] = ServerOptions(*config_center_);
-  RefreshServerDraft(gallery, -1);
+void GuiApplication::ResetServerDraft() {
+  server_draft_dirty_ = false;
+  draft_server_key_ = config_center_->ActiveServer().Key();
+  server_drafts_ = ServerOptions(*config_center_);
+  RefreshServerDraft(-1);
 }
 
-void GuiApplication::RefreshServerDraft(bool gallery, int index) {
-  auto& window = ui_->Window(gallery);
-  const auto& draft = server_drafts_[gallery];
-  const int active = ServerIndex(draft, draft_server_key_[gallery]);
+void GuiApplication::RefreshServerDraft(int index) {
+  auto& window = ui_->main;
+  const auto& draft = server_drafts_;
+  const int active = ServerIndex(draft, draft_server_key_);
   window->set_server_options(ServerLabels(draft, localization_language_index_));
   window->set_server_active_index(active);
-  SelectDraftServer(gallery, index < 0 ? active : index);
+  SelectDraftServer(index < 0 ? active : index);
 }
 
-void GuiApplication::SelectDraftServer(bool gallery, int index) {
-  if (index < 0 || index >= static_cast<int>(server_drafts_[gallery].size())) return;
-  auto& window = ui_->Window(gallery);
+void GuiApplication::SelectDraftServer(int index) {
+  if (index < 0 || index >= static_cast<int>(server_drafts_.size())) return;
+  auto& window = ui_->main;
   window->set_server_index(index);
   window->set_self_hosted_enabled(index > 0);
-  EditDraftServer(gallery, index);
+  EditDraftServer(index);
 }
 
-void GuiApplication::EditDraftServer(bool gallery, int index) {
-  auto& window = ui_->Window(gallery);
-  const auto& draft = server_drafts_[gallery];
+void GuiApplication::EditDraftServer(int index) {
+  auto& window = ui_->main;
+  const auto& draft = server_drafts_;
   if (index < -1 || index >= static_cast<int>(draft.size())) return;
   const auto server = index < 0 ? SignalServer{} : draft[index];
   window->set_server_edit_index(index);
@@ -64,9 +64,9 @@ void GuiApplication::EditDraftServer(bool gallery, int index) {
   window->set_self_host_settings_error("");
 }
 
-bool GuiApplication::ValidateSelfHostedSettingsFromUi(bool gallery) {
-  auto& window = ui_->Window(gallery);
-  auto& draft = server_drafts_[gallery];
+bool GuiApplication::ValidateSelfHostedSettingsFromUi() {
+  auto& window = ui_->main;
+  auto& draft = server_drafts_;
   const int index = window->get_server_edit_index();
   auto parsed = SignalServer::Parse(std::string(window->get_server_host()),
       ParsePort(window->get_server_port()).value_or(0), std::string(window->get_server_nickname()));
@@ -77,7 +77,7 @@ bool GuiApplication::ValidateSelfHostedSettingsFromUi(bool gallery) {
   }
   const int duplicate = ServerIndex(draft, parsed->Key());
   if (duplicate >= 0 && duplicate != index) {
-    EditDraftServer(gallery, duplicate);
+    EditDraftServer(duplicate);
     return false;
   }
   // Editing the active address keeps the previous shortcut until a successful
@@ -85,8 +85,8 @@ bool GuiApplication::ValidateSelfHostedSettingsFromUi(bool gallery) {
   if (index < 0 || (index == window->get_server_active_index() && duplicate < 0))
     draft.push_back(*parsed);
   else draft[index] = *parsed;
-  server_draft_dirty_[gallery] = true;
-  RefreshServerDraft(gallery, window->get_server_index());
+  server_draft_dirty_ = true;
+  RefreshServerDraft(window->get_server_index());
   return true;
 }
 
@@ -114,33 +114,30 @@ void GuiApplication::SyncServerControls() {
     notice += change.target.Public() ? localization::server_public[language] : change.target.Key();
     if (!change.expected_id.empty()) notice += "\nID " + change.expected_id;
   }
-  for (const auto& window : {ui_->main, ui_->wall}) {
-    window->set_server_switching(server_switching_);
-    window->set_server_notice(UiText(notice));
-    window->set_server_confirm(change.state == SwitchState::Confirm);
-    window->set_server_rejected(change.state == SwitchState::Rejected && !change.target.Public());
-  }
+  ui_->main->set_server_switching(server_switching_);
+  ui_->main->set_server_notice(UiText(notice));
+  ui_->main->set_server_confirm(change.state == SwitchState::Confirm);
+  ui_->main->set_server_rejected(change.state == SwitchState::Rejected && !change.target.Public());
 }
 
-bool GuiApplication::SaveSettingsFromUi(bool gallery_window) {
-  auto& window = ui_->Window(gallery_window);
-  const auto& draft = server_drafts_[gallery_window];
+bool GuiApplication::SaveSettingsFromUi() {
+  auto& window = ui_->main;
+  const auto& draft = server_drafts_;
   const int index = window->get_server_index();
   if (index < 0 || index >= static_cast<int>(draft.size())) return false;
   const auto target = draft[index];
   const bool switching = target.Key() != config_center_->ActiveServer().Key();
-  if (server_switching_ || draft_server_key_[gallery_window] != config_center_->ActiveServer().Key() ||
-      ((switching || server_draft_dirty_[gallery_window]) && ui_->Window(!gallery_window)->get_settings_open()) ||
+  if (server_switching_ || draft_server_key_ != config_center_->ActiveServer().Key() ||
       (switching && (ServerBusy() || (!managed_host_frontend_ && settings_.HasPendingPasswordChange())))) {
     window->set_settings_save_error(UiText(localization::server_busy[localization_language_index_]));
     return false;
   }
 #if _WIN32
-  if (ui_->Window(gallery_window)->get_receive_folder_pending() || host_proxy_save_request_) return false;
+  if (window->get_receive_folder_pending() || host_proxy_save_request_) return false;
   const auto previous_host_config = config_center_->ExportSharedHostConfig();
 #endif
   const auto previous_route = GetSignalingRoute(*config_center_);
-  const bool saved = PersistSettingsFromUi(gallery_window);
+  const bool saved = PersistSettingsFromUi();
 #ifdef _WIN32
   if (!saved && previous_route.second != config_center_->GetProxySettings())
     config_center_->RestoreProxyFromHostConfig(previous_host_config);
@@ -148,35 +145,20 @@ bool GuiApplication::SaveSettingsFromUi(bool gallery_window) {
       !pending_local_config_.is_null()) {
     previous_host_proxy_ = previous_host_config;
     host_proxy_save_request_ = pending_local_config_.at("request").get<uint64_t>();
-    host_proxy_save_gallery_ = gallery_window;
-    host_proxy_draft_version_ = ui_->Window(gallery_window)->get_proxy_draft_version();
+    host_proxy_draft_version_ = window->get_proxy_draft_version();
     ui_->main->set_host_proxy_save_pending(true);
-    ui_->Window(true)->set_host_proxy_save_pending(true);
     return false;
   }
 #endif
   const bool route_changed = previous_route != GetSignalingRoute(*config_center_);
-  auto& other = ui_->Window(!gallery_window);
-  const auto current_proxy = config_center_->GetProxySettings();
-  const auto& old = previous_route.second;
-  if (old != current_proxy && other->get_proxy_mode_index() == static_cast<int>(old.mode) &&
-      std::string(other->get_signaling_proxy()) == old.url &&
-      std::string(other->get_proxy_username()) == old.username && other->get_proxy_password().empty()) {
-    other->set_proxy_mode_index(static_cast<int>(current_proxy.mode));
-    other->set_legacy_proxy_available(current_proxy.mode == ProxyMode::SignalingOnly);
-    other->set_signaling_proxy(UiText(current_proxy.url));
-    other->set_proxy_username(UiText(current_proxy.username));
-    other->set_proxy_has_password(!current_proxy.credential.empty());
-  }
   // Individual settings are committed separately. Even if a later setter
   // fails, the saved endpoint and preview preference already apply.
   if (saved || route_changed || ui_->main->get_ip_direct_enabled() != config_center_->IsIpDirectEnabled())
     ApplySettingsFromConfig(route_changed);
   else settings_.ApplyPreviewPreference();
   if (saved) {
-    ResetSettingsUi(gallery_window);
+    ResetSettingsUi();
     if (switching) SwitchServer(target);
-    ui_->gallery_synced = {};
   }
   return saved;
 }
@@ -188,18 +170,16 @@ void GuiApplication::FinishHostProxySave(uint64_t request, bool accepted) {
   if (!host_proxy_save_request_ || request < host_proxy_save_request_) return;
   host_proxy_save_request_ = 0;
   ui_->main->set_host_proxy_save_pending(false);
-  ui_->Window(true)->set_host_proxy_save_pending(false);
-  auto& window = ui_->Window(host_proxy_save_gallery_);
+  auto& window = ui_->main;
   if (accepted) {
-    const auto target = server_drafts_[host_proxy_save_gallery_].at(window->get_server_index());
+    const auto target = server_drafts_.at(window->get_server_index());
     ApplySettingsFromConfig(true);
     if (target.Key() != config_center_->ActiveServer().Key()) SwitchServer(target);
     if (window->get_proxy_draft_version() == host_proxy_draft_version_) {
-      ResetSettingsUi(host_proxy_save_gallery_);
+      ResetSettingsUi();
       window->set_settings_open(false);
       window->set_self_host_settings_open(false);
     }
-    ui_->gallery_synced = {};
   } else {
     if (!config_center_->RestoreProxyFromHostConfig(previous_host_proxy_))
       LOG_ERROR("Could not restore the previous host proxy configuration");
@@ -326,37 +306,34 @@ void GuiApplication::SyncIpOnlyPolicyUi() {
     main->invoke_set_connection_mode(id_blocked || config_center_->GetConnectionMode() ==
                                                     ConfigCenter::CONNECTION_MODE::DIRECT_IP);
   }
-  ui_->wall->set_id_connections_blocked(id_blocked);
-  for (const auto& window : {ui_->main, ui_->wall}) {
-    const int saved = config_center_->IsIpDirectOnly() ? 1 : config_center_->IsIpDirectEnabled() ? 2 : 0;
-    if (saved != window->get_network_mode_saved()) {
-      // A reply can arrive after settings were reopened or in the other
-      // window. Never turn a stale draft into an implicit restore-ID action.
-      window->set_network_mode_saved(saved);
-      window->set_network_mode_index(saved);
-    }
-#ifdef _WIN32
-    if (managed_host_frontend_) {
-      const bool ready = CanChangeIpOnlyPolicy();
-      window->set_can_change_ip_only(ready);
-      window->set_network_mode_editable(ready);
-    }
-#endif
-    window->set_ip_only_status(id_blocked && (cleanup_failed || !confirmed_only)
-        ? UiText((cleanup_failed ? localization::ip_only_apply_failed : host_unconfirmed
-        ? localization::ip_only_host_unconfirmed : localization::ip_only_applying)
-            [localization_language_index_]) : slint::SharedString{});
+  const int saved = config_center_->IsIpDirectOnly() ? 1 : config_center_->IsIpDirectEnabled() ? 2 : 0;
+  if (saved != main->get_network_mode_saved()) {
+    // A reply can arrive after settings were reopened. Never turn a stale
+    // draft into an implicit restore-ID action.
+    main->set_network_mode_saved(saved);
+    main->set_network_mode_index(saved);
   }
+#ifdef _WIN32
+  if (managed_host_frontend_) {
+    const bool ready = CanChangeIpOnlyPolicy();
+    main->set_can_change_ip_only(ready);
+    main->set_network_mode_editable(ready);
+  }
+#endif
+  main->set_ip_only_status(id_blocked && (cleanup_failed || !confirmed_only)
+      ? UiText((cleanup_failed ? localization::ip_only_apply_failed : host_unconfirmed
+      ? localization::ip_only_host_unconfirmed : localization::ip_only_applying)
+          [localization_language_index_]) : slint::SharedString{});
 }
 
-bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
+bool GuiApplication::PersistSettingsFromUi() {
 #ifdef _WIN32
   // A later setter can fail after earlier values were persisted. Reconcile
   // with the host on the next status even when no config request was sent.
   if (managed_host_frontend_)
     local_host_status_.config_dirty = local_host_status_.identity_dirty = true;
 #endif
-  auto& main = ui_->Window(gallery_window);
+  auto& main = ui_->main;
   main->set_settings_save_error("");
   const bool ip_only = main->get_ip_only_draft();
   const bool saved_ip_only = config_center_->IsIpDirectOnly();
@@ -378,7 +355,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
       proxy.mode == ProxyMode::SignalingOnly ? ConfigCenter::NormalizeSignalingProxy(address) :
       ConfigCenter::NormalizeNetworkProxy(proxy.mode == ProxyMode::Off ? "" : address);
   if (!url || (proxy.mode != ProxyMode::Off && url->empty())) {
-    main->set_settings_tab(0);
     main->set_settings_save_error(UiText((proxy.mode == ProxyMode::System ? localization::proxy_system_missing :
         localization::network_proxy_invalid)[localization_language_index_]));
     return false;
@@ -406,69 +382,42 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
       return false;
     }
   }
-  const auto& servers = server_drafts_[gallery_window];
+  const auto& servers = server_drafts_;
   if (change_ip_only && (proxy_changed || servers.at(main->get_server_index()).Key() !=
                                          config_center_->ActiveServer().Key())) {
     main->set_settings_save_error(UiText(localization::ip_only_save_separately[localization_language_index_]));
     return false;
   }
-  const auto wall_settings = gallery::StreamSettings::FromIndices(
-      main->get_gallery_resolution_draft(), main->get_gallery_frame_rate_draft(),
-      main->get_gallery_bandwidth_draft());
-  const bool wall_changed = wall_settings &&
-      (wall_settings->resolution != ui_->gallery.stream_settings.resolution ||
-       wall_settings->frame_rate != ui_->gallery.stream_settings.frame_rate ||
-       wall_settings->bandwidth_mbps != ui_->gallery.stream_settings.bandwidth_mbps);
-  const auto shared_wall_path = std::filesystem::path(cache_path_) / "deskhub.json";
-  gallery::Workspace previous_wall;
-  const bool wall_readable = !wall_changed || previous_wall.Load(shared_wall_path);
-  auto updated_wall = previous_wall;
-  if (wall_settings) updated_wall.stream_settings = *wall_settings;
-  // Persist the draft first, but leave live sessions unchanged until the
-  // common save succeeds. Restore the previous wall file if it fails.
-  if (!wall_settings || (wall_changed && (!wall_readable || !updated_wall.Save(shared_wall_path)))) {
-    main->set_gallery_settings_error(UiText(
-        localization::Literal("保存失败，请重试", localization_language_index_)));
-    main->set_settings_tab(1);
-    return false;
-  }
-  if (server_draft_dirty_[gallery_window]) {
+  if (server_draft_dirty_) {
     if (!config_center_->SaveServers({servers.begin() + 1, servers.end()})) {
-      if (wall_changed) previous_wall.Save(shared_wall_path);
       main->set_settings_save_error(UiText(localization::self_hosted_save_failed[localization_language_index_]));
       return false;
     }
   }
   if (proxy_changed && config_center_->SetProxySettings(proxy, new_password) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
 #if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__OHOS__))
   const auto keep_awake = static_cast<KeepAwakeMode>(main->get_keep_awake_index());
   if (config_center_->SetKeepAwakeMode(keep_awake) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
   if (config_center_->SetLockOnDisconnect(main->get_lock_on_disconnect_enabled()) != 0) {
-    if (wall_changed && !previous_wall.Save(shared_wall_path))
-      LOG_ERROR("Failed to restore DeskHub settings after lock preference save failure");
     main->set_settings_save_error(UiText(
         localization::Literal("无法保存断开后锁屏设置，请重试。", localization_language_index_)));
     return false;
   }
 #endif
   if (config_center_->SetPrivacyLocalUnlock(main->get_privacy_local_unlock_allowed()) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(
         localization::Literal("无法保存隐私屏解锁设置，请重试。", localization_language_index_)));
     return false;
   }
 #ifdef __APPLE__
   if (config_center_->SetAutoVirtualDisplay(main->get_auto_virtual_display()) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
@@ -476,16 +425,13 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   const bool immersive = main->get_immersive_fullscreen();
   if (immersive != config_center_->IsMacosImmersiveFullscreenEnabled()) {
     if (config_center_->SetMacosImmersiveFullscreen(immersive) != 0) {
-      if (wall_changed) previous_wall.Save(shared_wall_path);
       main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
       return false;
     }
     SetMacStreamImmersiveFullscreen(immersive);
-    ui_->Window(!gallery_window)->set_immersive_fullscreen(immersive);
   }
 #endif
   if (!SaveClipboardSyncSetting(main->get_clipboard_sync_enabled())) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
@@ -495,21 +441,17 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   const auto& modes = kPrivacyScreenModes;
   if (mode_index < 0 || mode_index >= static_cast<int>(std::size(modes)) ||
       config_center_->SetPrivacyScreenMode(modes[mode_index]) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
 #endif
   if (config_center_->SetDesktopRealtimeRateControl(main->get_desktop_realtime_rate_control()) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(localization::Literal(
         "保存失败，请重试", localization_language_index_)));
     return false;
   }
   if (config_center_->SetPauseVideoWhenMinimized(main->get_pause_video_when_minimized()) != 0) {
-    if (wall_changed && !previous_wall.Save(shared_wall_path))
-      LOG_ERROR("Failed to restore DeskHub settings after video pause preference save failure");
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
@@ -530,9 +472,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         identity.SaveListenerMode(listen_all, {});
     }
   } catch (const std::exception& error) {
-    if (wall_changed && !previous_wall.Save(shared_wall_path))
-      LOG_ERROR("Failed to restore DeskHub settings after listener settings failure");
-    main->set_settings_tab(0);
     main->set_settings_save_error(
         main->global<ui::LanStrings>().invoke_error_message(UiText(error.what())));
     return false;
@@ -555,13 +494,11 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
   SyncPrivacyScreenSettings();
   if (config_center_->SetVideoEncodeFormat(
           ConfigCenter::kVideoEncodeFormats[video_encode_format_button_value_]) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(
         localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
   if (config_center_->SetForceRelay(main->get_force_relay_enabled()) != 0) {
-    if (wall_changed) previous_wall.Save(shared_wall_path);
     main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
@@ -628,14 +565,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
                sizeof(file_transfer_save_path_buf_) - 1);
   config_center_->SetFileTransferSavePath(path);
 
-  if (wall_changed) {
-    ui_->gallery.stream_settings = *wall_settings;
-    std::shared_lock lock(remote_sessions_mutex_);
-    for (const auto& [_, props] : remote_sessions_)
-      if (props && !props->closing_ && props->wall_managed_)
-        props->preview_needs_sync_ = true;
-    ui_->gallery_synced = {};
-  }
   if (!PublishSharedIdentity(true)) {
     main->set_settings_save_error(UiText(localization::Literal(
         "保存失败，请重试", localization_language_index_)));
@@ -646,23 +575,17 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
         "保存失败，请重试", localization_language_index_)));
     return false;
   }
-  const auto previous_backend = config_center_->GetSlintBackend();
   const auto backend = static_cast<SlintBackendPreference>(main->get_slint_backend_index());
   if (config_center_->SetSlintBackend(backend) != 0) {
     main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
-  auto& other_window = ui_->Window(!gallery_window);
-  if (other_window->get_slint_backend_index() == static_cast<int>(previous_backend))
-    other_window->set_slint_backend_index(static_cast<int>(backend));
   const auto previous_theme = config_center_->GetThemePreference();
   const auto theme = static_cast<ThemePreference>(main->get_theme_index());
   if (config_center_->SetThemePreference(theme) != 0) {
     main->set_settings_save_error(UiText(localization::Literal("保存失败，请重试", localization_language_index_)));
     return false;
   }
-  if (other_window->get_theme_index() == static_cast<int>(previous_theme))
-    other_window->set_theme_index(static_cast<int>(theme));
   if (theme != previous_theme) ApplyWindowThemes();
 #ifdef _WIN32
   const bool all_outputs = main->get_capture_all_audio_outputs();
@@ -673,8 +596,6 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
           localization::Literal("保存失败，请重试", localization_language_index_)));
       return false;
     }
-    // A second open settings window must not restore the previous capture scope.
-    other_window->set_capture_all_audio_outputs(all_outputs);
   }
 #endif
 #if CROSSDESK_HAS_UPDATER
@@ -686,21 +607,9 @@ bool GuiApplication::PersistSettingsFromUi(bool gallery_window) {
           localization::Literal("保存失败，请重试", localization_language_index_)));
       return false;
     }
-    other_window->set_auto_download_updates(download);
-    other_window->set_auto_install_updates(install);
   }
 #endif
   return true;
-}
-
-void GuiApplication::LoadHistoryWorkspace() {
-  ui_->gallery = {};
-  ui_->gallery_path = settings_.HistoryDirectory() / "deskhub.json";
-  if (!ui_->gallery.Load(ui_->gallery_path))
-    LOG_WARN("Could not load DeskHub workspace; original file retained");
-  gallery::Workspace shared;
-  if (shared.Load(std::filesystem::path(cache_path_) / "deskhub.json"))
-    ui_->gallery.stream_settings = shared.stream_settings;
 }
 
 void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
@@ -723,28 +632,10 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
     connection_dialog_target_.clear();
     show_connection_status_window_ = false;
     if (ui_) {
-      ui_->recent_group_filter.reset();
       ui_->recent_preview_images.clear();
       ui_->recent_model_signature.clear();
       ui_->recent_model->set_vector({});
-      ui_->gallery_previews.clear();
-      ui_->gallery_pending_previews.clear();
-      ui_->gallery_ids.clear();
-      ui_->gallery_focus.clear();
-      ui_->gallery_auth_id.clear();
-      ui_->gallery_requested_auth.clear();
-      ui_->batch_operations.clear();
-      ui_->gallery_hidden_active_ids.clear();
-      ui_->gallery_recent_model->set_vector({});
-      ui_->gallery_network_model->set_vector({});
-      ui_->gallery_model->set_vector({});
-      ui_->gallery_selected_model->set_vector({});
-      ui_->wall->set_gallery_group_index(0);
-      ui_->wall->invoke_reset_gallery_transient();
-      for (const auto& window : {ui_->main, ui_->wall})
-        window->invoke_reset_history_view();
-      LoadHistoryWorkspace();
-      ui_->gallery_synced = {};
+      ui_->main->invoke_reset_history_view();
       SyncMainWindow();
     }
   }
@@ -775,10 +666,8 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
   if (ui_) {
     ApplyWindowThemes();
     ui_->localized_language = -1;
-    for (const auto& window : {ui_->main, ui_->wall})
-      window->set_ip_direct_enabled(config_center_->IsIpDirectEnabled());
+    ui_->main->set_ip_direct_enabled(config_center_->IsIpDirectEnabled());
     if (!ui_->main->get_settings_open()) ResetSettingsUi();
-    if (!ui_->wall->get_settings_open()) ResetSettingsUi(true);
   }
   ApplyLanSettings();
   if (changed_history) return;

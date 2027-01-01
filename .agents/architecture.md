@@ -45,15 +45,23 @@ crossdesk/
    - 发布入口固定为 `releases/latest/download/version.json`，双端均只在用户主动检查时下载、验签 Ed25519 + SHA-256 并原地覆盖安装。
 
 ## 已知结构债（后续重构目标）
-- **仍偏大的核心文件**（第二、三轮已完成 `GuiApplication` 与 `MainActivity` 大幅拆分）：
-  - `apps/desktop/src/gui/application/gui_application.cpp`（~4.2k 行，已拆出 `gui_application_internal.h`、`gui_application_gallery.cpp`、`gui_application_settings.cpp`、`gui_application_notifications.cpp`、`gui_application_stream.cpp`）
-  - `apps/desktop/src/gui/ui/main_window.slint`（~4.7k 行）、`stream_window.slint`（~3.1k 行）
+- **仍偏大的核心文件**（已完成 `GuiApplication` 与 `MainActivity` 大幅拆分、清理桌面端死 UI 代码并完成 Android 75 个 Java 文件按功能分包）：
+  - `apps/desktop/src/gui/application/gui_application.cpp`（~3.6k 行，已拆出 `gui_application_internal.h`、`gui_application_settings.cpp`、`gui_application_notifications.cpp`、`gui_application_stream.cpp` 并移除死 UI 模块 `gui_application_gallery.cpp`）
+  - `apps/desktop/src/gui/ui/main_window.slint`（~4.2k 行）、`stream_window.slint`（~3.1k 行）
   - `apps/desktop/src/platform/windows/service/service_host.cpp`（~3.2k 行）、`session_helper_main.cpp`（~3.0k 行）
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.3k 行，已拆出 `DirectConnectionConfig.java`、`ClipboardDialog.java`、`WindowsUnlockController.java`、`RecentConnectionsUi.java`、`SessionSettingsUi.java`）、`RemoteVideoView.java`（~1.4k 行）、`SessionControls.java`（~1.0k 行）、`NativeSession.java`（~1.0k 行）
-- **Android 平铺单包**：Java 文件目前全在 `cn.crossdesk.mobile` 同一目录，尚未按 `ui/`、`session/`、`input/`、`update/`、`settings/` 分包。
-- **桌面端残留已隐藏的上游 UI 代码**：DeskHub/Gallery、反馈、赞助商、公告等仍被 `gui_application_gallery.cpp` / `gui_application.cpp` 与 `crossdesk_ui.slint` 编译导出。
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.4k 行）、`session/RemoteVideoView.java`（~1.5k 行）、`session/SessionControls.java`（~1.1k 行）、`session/NativeSession.java`（~1.0k 行）
+- **Android 已按功能分包（7 个包，75 个 Java 文件）**：
+  - 根包 `cn.crossdesk.mobile`（4：`CrossDeskApplication`、`MainActivity`、`L10n`、`LocalizationKeys`）
+  - `ui/`（16：FlClash 视觉组件、主题、页面宿主与弹窗）
+  - `session/`（18：JNI `NativeSession`、前台服务、音视频、画面与视口、悬浮菜单、剪贴板、Windows 解锁）
+  - `files/`（5：远端文件浏览与传输）
+  - `input/`（16：触控/虚拟鼠标、软硬键盘、快捷键与双指手势）
+  - `settings/`（12：直连配置、最近连接、凭据存储、设置/关于页与隐私政策）
+  - `update/`（4：Ed25519 更新检查、覆盖安装与 `UpdateFileProvider`）
 - **跨边界引用**（`secure_text_input.h` 已下沉至 `libs/wire/include/`）：
   - `apps/android/native/xmake.lua` 仍直接编译 `apps/desktop/src/gui/runtime/cursor_image_decode.cpp`（依赖 `thumbnail/stb_image.h`）。
 - **遗留命名文件**（仍被引用，勿盲删）：
   - `apps/desktop/src/version_checker/linux_update_download.{h,cpp}`（被 `version_checker.cpp` 和 `version_checker_test` 引用）
   - `apps/desktop/src/gui/ui/linux_titlebar.slint`（被 `crossdesk_ui.slint`、`main_window.slint`、`stream_window.slint` 引用）
+  - `apps/desktop/src/gui/ui/device_strings.slint`（`GalleryStrings` 全局文案表仍被主窗口与弹窗引用）
+  - `apps/desktop/src/gui/features/gallery/` 仅保留被运行时/设置复用的工具头（`gallery_window_state.h`、`gallery_workspace.h`、`gallery_storage.{h,cpp}`、`gallery_stream_settings.h`、`preview_bandwidth.h`、`preview_resolution.h`）

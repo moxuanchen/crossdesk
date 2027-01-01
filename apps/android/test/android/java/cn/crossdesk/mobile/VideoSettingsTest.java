@@ -2,6 +2,7 @@ package cn.crossdesk.mobile;
 
 import org.junit.Test;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.session.RemoteVideoSettings;
 
 public class VideoSettingsTest {
     private final RemoteVideoSettings.Values first=new RemoteVideoSettings.Values(1,30,2),second=new RemoteVideoSettings.Values(0,60,1);

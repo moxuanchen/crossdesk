@@ -153,10 +153,6 @@ bool VerifyWorkbenchPopups(RenderTestPlatform& platform) {
   screen.Click(width - 78, 56, 4);
   if (!Check(main->get_settings_open(), "Application menu must open settings on click")) return false;
   const float settings_y = (height - 446) / 2;
-  screen.Click(width / 2 + 87, settings_y + 76, 4);
-  if (!Check(main->get_settings_tab() == 1, "Settings tabs must switch without pointer movement")) return false;
-  screen.Click(width / 2 - 87, settings_y + 76, 4);
-  if (!Check(main->get_settings_tab() == 0, "Settings tabs must switch back immediately")) return false;
   // The first row uses the same CompactComboBox as codec/capture settings.
   const int combo_x = int(width / 2 + 100);
   const int combo_y = int(settings_y + 150);
@@ -183,11 +179,6 @@ bool VerifyWorkbenchPopups(RenderTestPlatform& platform) {
   main->set_settings_session_active(false);
   screen.Click(width / 2 + 32, settings_y + 412);
   if (!Check(!main->get_settings_open(), "Settings Cancel must close the dialog immediately")) return false;
-  screen.Click(width - 38, 20);
-  screen.Click(width - 78, 86, 4);
-  if (!Check(main->get_messages_open(), "Messages must open directly from the application menu")) return false;
-  screen.Key(slint::platform::key_codes::Escape);
-  if (!Check(!main->get_messages_open(), "Escape must dismiss Messages")) return false;
   screen.Click(width - 38, 20);
   screen.Click(width - 78, 132, 4);
   if (!Check(main->get_about_open(), "About must open directly from the application menu")) return false;
@@ -274,49 +265,6 @@ bool VerifyAutostartSettings(RenderTestPlatform& platform) {
   screen.Click(toggle_x, toggle_y);
   return Check(refreshes == 2 && !main->get_autostart_enabled() && !main->get_autostart_guide_open(),
                "Other platforms toggle their autostart preference directly without querying Harmony or opening guidance");
-}
-
-bool VerifyGalleryPopups(RenderTestPlatform& platform) {
-  auto wall = CreateMainWindow();
-  auto& screen = *platform.adapter;
-  wall->set_gallery_mode(true);
-  wall->window().set_size(slint::LogicalSize({900, 600}));
-  wall->set_gallery_count(8);
-  wall->set_gallery_connected(8);
-  wall->set_gallery_groups(std::make_shared<slint::VectorModel<slint::SharedString>>(
-      std::vector<slint::SharedString>{"All", "Lab"}));
-  auto network = std::make_shared<slint::VectorModel<crossdesk::ui::GalleryNetworkDevice>>();
-  wall->set_gallery_network_devices(network);
-  wall->show();
-  unsigned ticks = 0;
-  slint::Timer sync;
-  sync.start(slint::TimerMode::Repeated, 16ms, [&] {
-    crossdesk::ui::GalleryNetworkDevice row{};
-    row.id = "123456789"; row.name = "Test device";
-    row.inbound = slint::SharedString(std::to_string(++ticks) + " kbps");
-    crossdesk::ui::UpdateModelRows(*network, std::vector(8, row));
-  });
-  screen.Settle();
-  const auto baseline = screen.Region(75, 100, 740, 400);
-  for (int repeat = 0; repeat < 2; ++repeat) {
-    screen.Click(160, 578);
-    if (!Check(wall->get_gallery_network_open() && screen.Region(75, 100, 740, 400) != baseline,
-               "DeskHub network dialog must paint immediately during live refresh")) return false;
-    // Eight rows fill the available height, placing the dialog 16 px from the top.
-    if (repeat == 0) screen.Click(780, 46, 4);
-    else screen.Key(slint::platform::key_codes::Escape);
-    if (!Check(!wall->get_gallery_network_open() && screen.Region(75, 100, 740, 400) == baseline,
-               "DeskHub network dialog must close completely without pointer movement")) return false;
-  }
-  // Open the add menu, leave the pointer on it, then select its first row.
-  const auto menu_closed = screen.Region(490, 42, 220, 60);
-  screen.Click(680, 24);
-  if (!Check(screen.Region(490, 42, 220, 60) != menu_closed,
-             "DeskHub add menu must appear without pointer movement")) return false;
-  screen.Click(600, 55, 4);
-  if (!Check(wall->get_gallery_adding(), "Add menu must open the device dialog")) return false;
-  screen.Click(422, 421, 4);
-  return Check(!wall->get_gallery_adding(), "Add dialog Cancel must respond immediately");
 }
 
 bool VerifyUpdateRecovery(RenderTestPlatform& platform) {
@@ -417,7 +365,6 @@ int main() {
   slint::platform::set_platform(std::move(platform));
   if (!VerifyStreamPopups(*backend)) return 1;
   if (!VerifyWorkbenchPopups(*backend)) return 2;
-  if (!VerifyGalleryPopups(*backend)) return 3;
   if (!VerifyServerPanel(*backend)) return 4;
   if (!VerifyAutostartSettings(*backend)) return 5;
   if (!VerifyUpdateRecovery(*backend)) return 6;

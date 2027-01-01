@@ -18,6 +18,10 @@ import org.junit.runner.RunWith;
 import java.util.Map;
 
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.settings.PrivacyPolicyDocument;
+import cn.crossdesk.mobile.settings.SecretStore;
+import cn.crossdesk.mobile.ui.MobileUi;
+import cn.crossdesk.mobile.ui.PrivacyConsentDialog;
 
 @RunWith(AndroidJUnit4.class)
 public class PrivacyConsentTest {

@@ -14,6 +14,8 @@ import java.security.KeyStore;
 import java.util.concurrent.*;
 import javax.net.ssl.*;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.session.NativeSession;
+import cn.crossdesk.mobile.session.RemoteNetworkStatistics;
 
 /** Exercises the actual MiniRTC TLS path inside an Android app process (AT_SECURE=1).
  * The bundled PKCS12 keys are public test fixtures, only served on loopback. No

@@ -13,6 +13,14 @@ import java.lang.reflect.Field;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.input.KeyMap;
+import cn.crossdesk.mobile.input.RemotePhysicalKeyboard;
+import cn.crossdesk.mobile.session.NativeSession;
+import cn.crossdesk.mobile.session.RemoteNetworkStatistics;
+import cn.crossdesk.mobile.session.RemotePrivacyScreen;
+import cn.crossdesk.mobile.session.WindowsInteractiveStage;
+import cn.crossdesk.mobile.settings.RecentConnections;
+import cn.crossdesk.mobile.settings.SecretStore;
 
 @RunWith(AndroidJUnit4.class)
 public class ControllerTest {

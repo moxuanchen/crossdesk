@@ -24,6 +24,10 @@ import java.util.concurrent.TimeUnit;
 
 import static android.view.MotionEvent.*;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.input.SynthesizedMouseWheel;
+import cn.crossdesk.mobile.input.VirtualMouseBar;
+import cn.crossdesk.mobile.session.RemoteVideoView;
+import cn.crossdesk.mobile.ui.MobileUi;
 
 /** Exercise touchscreen routing with a real view and a recording session (no JNI). */
 @RunWith(AndroidJUnit4.class)

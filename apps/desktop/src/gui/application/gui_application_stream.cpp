@@ -600,7 +600,7 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
   const auto close_window = [this, &view] {
     const auto& props = view.session;
     if (props->wall_managed_) {
-      if (ui_->gallery_control_id.empty() && controlled_remote_id_ == props->remote_id_)
+      if (controlled_remote_id_ == props->remote_id_)
         ReleaseControl();
       if (microphone_target_ == props) StopMicrophone();
       props->stream_window_open_ = false;
@@ -907,7 +907,7 @@ void GuiApplication::BindStreamCallbacks(StreamView& view) {
       view.file_drag.reset();
 #endif
       // Pointer capture can end while the same window still owns the keyboard.
-      if (ui_->input_display < 0 && ui_->gallery_control_id.empty() &&
+      if (ui_->input_display < 0 &&
           controlled_remote_id_ == view.session->remote_id_) {
         ReleasePressedMouseButtons(view.window->get_game_mouse_active());
       }
@@ -1012,7 +1012,7 @@ void GuiApplication::SetStreamKeyboardFocus(StreamView& view, bool focused, int 
       ? display->get_window_active() && display->get_video_input_focused()
       : view.window->get_window_active() && view.window->get_video_input_focused());
 #endif
-  const bool owns_input = ui_->gallery_control_id.empty() && controlled_remote_id_ == id &&
+  const bool owns_input = controlled_remote_id_ == id &&
                           ui_->input_display == slot;
   if (!focused) {
     if (owns_input) {
@@ -1110,7 +1110,7 @@ bool GuiApplication::AcceptStreamInput(StreamView& view, int slot) {
 bool GuiApplication::RequestWindowFullscreen(StreamView& view) {
   // A shortcut can be the first input after switching between session windows.
   SetStreamKeyboardFocus(view, true);
-  if (ui_->releasing_input || !focus_on_stream_window_ || ui_->input_display >= 0 || !ui_->gallery_control_id.empty() ||
+  if (ui_->releasing_input || !focus_on_stream_window_ || ui_->input_display >= 0 ||
       controlled_remote_id_ != view.session->remote_id_ || view.window->get_local_input_active() ||
       !view.window->invoke_keyboard_pointer_inside() ||
       (keyboard_capturer_is_started_ && !keyboard_capturer_uses_window_events_)) return false;
@@ -1121,7 +1121,7 @@ bool GuiApplication::RequestWindowFullscreen(StreamView& view) {
 bool GuiApplication::WindowFullscreenKeyDown() {
 #if defined(_WIN32) || defined(__APPLE__)
   auto* view = FindStreamView(controlled_remote_id_);
-  if (!view || !ui_->gallery_control_id.empty()) return false;
+  if (!view) return false;
 #if defined(_WIN32)
   return ui_->window_shortcut.InProgress(view->window->window().win32_hwnd());
 #else
@@ -1135,17 +1135,7 @@ bool GuiApplication::WindowFullscreenKeyDown() {
 void GuiApplication::SyncStreamKeyboardFocus() {
 #if defined(__OHOS__)
   ui_->main->set_window_active(IsHarmonyWindowActive(ui_->main->window()));
-  ui_->wall->set_window_active(IsHarmonyWindowActive(ui_->wall->window()));
 #endif
-  if (!ui_->gallery_control_id.empty()) {
-#if defined(__APPLE__)
-    if (!IsGalleryWindowActive()) ReleaseControl();
-#elif defined(_WIN32)
-    if (GetForegroundWindow() != ui_->wall->window().win32_hwnd()) ReleaseControl();
-#elif defined(__OHOS__)
-    if (!IsHarmonyWindowActive(ui_->wall->window())) ReleaseControl();
-#endif
-  }
   for (auto& [_, view] : ui_->streams) {
 #if defined(__OHOS__)
     view.window->set_window_active(IsHarmonyWindowActive(view.window->window()));
@@ -1285,7 +1275,7 @@ void GuiApplication::SyncStreamWindows() {
       ++it;
       continue;
     }
-    if (ui_->gallery_control_id.empty() && controlled_remote_id_ == it->first)
+    if (controlled_remote_id_ == it->first)
       ReleaseControl();
     if (!it->second.display_windows.empty()) {
       for (auto& [_, display] : it->second.display_windows) display.Hide();
@@ -1304,14 +1294,6 @@ void GuiApplication::SyncStreamWindows() {
 void GuiApplication::InitializeStreamWindow(StreamView& view) {
   auto& stream = view.window;
   ui_theme::Apply(stream, config_center_->GetThemePreference());
-  // A DeskHub preview starts without input. Opening its control window
-  // promotes it to interactive use unless the user chose view-only mode.
-  if (view.session->wall_managed_ && !view.session->view_only_) {
-    view.session->control_mouse_ = true;
-    view.session->enable_mouse_control_ = true;
-    if (ui_->gallery_control_id == view.session->remote_id_)
-      ui_->gallery_previous_mouse_control = true;
-  }
   if (const auto& direct = view.session->lan_session_) {
     view.endpoint = lan::FormatEndpoint(direct->target.address, direct->target.port);
     // LAN permits simultaneous connections to the same address. Give each
@@ -1656,7 +1638,7 @@ void GuiApplication::SyncDisplayWindows(StreamView& view) {
         session.control_mouse_ && !session.view_only_ && display.window->get_display_status().empty() &&
         display.window->get_has_frame());
     const bool owns_input = controlled_remote_id_ == session.remote_id_ &&
-        ui_->gallery_control_id.empty() && ui_->input_display == slot && focus_on_stream_window_;
+        ui_->input_display == slot && focus_on_stream_window_;
     display.window->set_owns_pointer(owns_input);
     auto handle = visible ? NativeCursorWindow(display.window->window()) : nullptr;
     if (handle != display.native_cursor_window) {
@@ -1681,7 +1663,7 @@ void GuiApplication::SyncDisplayWindows(StreamView& view) {
     }
   }
   if (legacy_input.Target() >= 0 && session.peer_) {
-    const bool owns_input = controlled_remote_id_ == session.remote_id_ && ui_->gallery_control_id.empty();
+    const bool owns_input = controlled_remote_id_ == session.remote_id_;
     const int target = owns_input && ui_->input_display >= 0 && session.control_mouse_ && !session.view_only_
         ? ui_->input_display : selection.pending >= 0 ? selection.pending : selected;
     legacy_input.Select(session.peer_, target);
@@ -1920,7 +1902,7 @@ void GuiApplication::SyncStreamWindow(StreamView& view) {
   }
   if (view.sensitivity_capture == StreamView::SensitivityCapture::Active) {
     if (visible && focus_on_stream_window_ && ui_->input_display < 0 && controlled_remote_id_ == props->remote_id_ &&
-        ui_->gallery_control_id.empty() && props->control_mouse_ && !props->view_only_ &&
+        props->control_mouse_ && !props->view_only_ &&
         status == MiniRtcConnectionConnected &&
         !stream->get_local_input_active() && !stream->get_fullscreen_transitioning()) {
       FlushSensitivityCapture(view);
@@ -2466,7 +2448,7 @@ void GuiApplication::CloseDisconnectedSessions() {
       const auto target = props->lan_session_
           ? lan::FormatEndpoint(props->lan_session_->target.address, props->lan_session_->target.port)
           : FormatPeerId(props->remote_id_.c_str());
-      ui_->Window(props->wall_managed_)->set_untrusted_target(UiText(target));
+      ui_->main->set_untrusted_target(UiText(target));
     }
     DisconnectSession(props->remote_id_);
   }
@@ -2500,28 +2482,12 @@ void GuiApplication::RequestDisconnectLock(StreamView& view) {
 void GuiApplication::DisconnectSession(const std::string& id) {
   const auto props = FindRemoteSession(id);
   const std::string remote_id = props ? props->remote_id_ : id;
-  // A user disconnect also cancels work that could reconnect this device.
-  // Mark in place: this can run while SyncGallery is iterating the queue.
-  for (auto& operation : ui_->batch_operations) {
-    if (operation.id == id || (props && operation.id == props->DeviceRecordId())) {
-      operation.state = SlintUi::BatchOperation::State::Finished;
-      operation.password.reset();
-    }
-  }
   CancelPendingConnection(remote_id);
-  if (ui_->gallery_requested_auth == remote_id)
-    ui_->gallery_requested_auth.clear();
-  if (ui_->gallery_auth_id == remote_id) {
-    ui_->gallery_auth_id.clear();
-    show_connection_status_window_ = false;
-  }
   if (!props) {
     return;
   }
   if (controlled_remote_id_ == remote_id)
     ReleaseControl();
-  else if (!gallery_group_control_id_.empty())
-    ReleasePressedInput();
   keyboard_.ReleaseRemotePressedKeys(remote_id, "stream_window_closed");
   CloseRemoteSession(props);
   ResetRemoteSessionResources(props);
@@ -2534,8 +2500,7 @@ void GuiApplication::DisconnectSession(const std::string& id) {
 
 void GuiApplication::ResetPointerMotion() {
   ui_->pointer_motion = {};
-  ui_->wall->global<ui::RemoteCursor>().invoke_reset();
-  if (auto* view = FindStreamView(controlled_remote_id_); view && ui_->gallery_control_id.empty()) {
+  if (auto* view = FindStreamView(controlled_remote_id_)) {
     EndSensitivityCapture(*view);
     view->sensitivity_capture = StreamView::SensitivityCapture::Ready;
     view->sensitivity_motion = {};
@@ -2558,7 +2523,7 @@ void GuiApplication::CancelRemoteDrag() {
 void GuiApplication::CancelFileDrag(StreamView& view, bool escape_pressed) {
   auto drag = std::move(view.file_drag);
   if (!drag || drag->handed_off || !drag->outside || controlled_remote_id_ != view.session->remote_id_ ||
-      !ui_->gallery_control_id.empty() || ui_->input_display >= 0 || !ui_->pressed_mouse_buttons.count(1)) return;
+      ui_->input_display >= 0 || !ui_->pressed_mouse_buttons.count(1)) return;
   // A timed-out or superseded release might still be a file drag. Escape
   // first so releasing over the last remote folder cannot move the original.
   if ((drag->drop_target.valid() && !drag->paths) || escape_pressed) CancelRemoteDrag();
@@ -2571,7 +2536,7 @@ bool GuiApplication::HandleFileDrag(StreamView& view, int button, int kind, Vide
   auto drag = view.file_drag;
   if (!drag) return false;
   if (event == Kind::Down || view.window->get_modal_visible() || view.session->view_only_ ||
-      ui_->input_display >= 0 || !ui_->gallery_control_id.empty()) {
+      ui_->input_display >= 0) {
     CancelFileDrag(view);
     return false;
   }
@@ -2698,7 +2663,7 @@ void GuiApplication::EndSensitivityCapture(StreamView& view, std::optional<Video
   using Capture = StreamView::SensitivityCapture;
   if (view.sensitivity_capture != Capture::Active) return;
   view.sensitivity_capture = Capture::Handoff;
-  if (!keep_drag && ui_->gallery_control_id.empty() && controlled_remote_id_ == view.session->remote_id_)
+  if (!keep_drag && controlled_remote_id_ == view.session->remote_id_)
     ReleasePressedMouseButtons();
   auto& stream = view.window;
   const auto& window = stream->window();
@@ -2802,35 +2767,24 @@ bool GuiApplication::FlushSensitivityCapture(StreamView& view) {
 
 std::optional<VideoPoint> GuiApplication::MapRemotePointer(
     RemoteSession& session, float x, float y, bool apply_sensitivity) {
-  const bool gallery = !ui_->gallery_control_id.empty();
   auto* view = FindStreamView(session.remote_id_);
-  if (!gallery && !view) return std::nullopt;
+  if (!view) return std::nullopt;
   if (ui_->input_display >= 0) {
     const auto& window = view->display_windows.at(ui_->input_display).window;
     return MapVideoPoint(x, y, window->get_video_area_width(), window->get_video_area_height(),
                          window->get_source_width(), window->get_source_height(),
                          window->window().scale_factor());
   }
-  const auto width = gallery ? ui_->wall->get_gallery_video_width()
-                             : view->window->get_video_area_width();
-  const auto height = gallery ? ui_->wall->get_gallery_video_height()
-                              : view->window->get_video_area_height();
-  std::optional<VideoBounds> bounds;
-  if (gallery) {
-    std::lock_guard lock(session.video_frame_mutex_);
-    bounds = ContainedVideoBounds(width, height, session.video_width_, session.video_height_);
-  } else {
-    bounds = view->VideoFrame();
-  }
+  const auto width = view->window->get_video_area_width();
+  const auto height = view->window->get_video_area_height();
+  const auto bounds = view->VideoFrame();
   if (!bounds) return std::nullopt;
-  const float scale = gallery ? ui_->wall->window().scale_factor()
-                              : view->window->window().scale_factor();
+  const float scale = view->window->window().scale_factor();
   if (!apply_sensitivity) return bounds->Normalize({x, y}, scale);
-  if (!gallery && view->sensitivity_capture == StreamView::SensitivityCapture::Active)
+  if (view->sensitivity_capture == StreamView::SensitivityCapture::Active)
     return bounds->Normalize(view->sensitivity_motion.Position(), scale);
 
-  const auto& cursor = gallery ? ui_->wall->global<ui::RemoteCursor>()
-                               : view->window->global<ui::RemoteCursor>();
+  const auto& cursor = view->window->global<ui::RemoteCursor>();
   if (!std::isfinite(width) || !std::isfinite(height) ||
       !(width > 0 && height > 0 && x >= 0 && x < width && y >= 0 && y < height)) {
     cursor.set_adjusted_x(-1);
@@ -2839,7 +2793,7 @@ std::optional<VideoPoint> GuiApplication::MapRemotePointer(
   }
   const int percent = config_center_->GetMouseSensitivityPercent();
   if (percent != 100) {
-    auto& motion = gallery ? ui_->pointer_motion : view->sensitivity_motion;
+    auto& motion = view->sensitivity_motion;
     if (!cursor.get_adjusted()) {
       if (!bounds->Contains({x, y})) return std::nullopt;
       motion.Start({x, y}, *bounds);
@@ -2854,7 +2808,7 @@ std::optional<VideoPoint> GuiApplication::MapRemotePointer(
   cursor.set_outside_video(!point);
   // The stream takes over local hover after this callback. Do not send the
   // covered move, press or scroll to the peer.
-  if (percent != 100 && !gallery && ui_->pressed_mouse_buttons.empty() &&
+  if (percent != 100 && ui_->pressed_mouse_buttons.empty() &&
       view->window->invoke_is_local_control_area(x, y)) {
     return std::nullopt;
   }
@@ -2862,7 +2816,7 @@ std::optional<VideoPoint> GuiApplication::MapRemotePointer(
 }
 
 void GuiApplication::SyncPointerShift(bool shift) {
-  if (ui_->gallery_control_id.empty() && !start_keyboard_capturer_) return;
+  if (!start_keyboard_capturer_) return;
   if (keyboard_capturer_is_started_ && !keyboard_capturer_uses_window_events_) {
     // A native Shift edge may already be queued for the next UI tick.
     devices_.DrainCapturedKeyboardInput();
@@ -2875,7 +2829,7 @@ void GuiApplication::EndGameMouse(StreamView& view) {
   if (!view.window->get_game_mode_enabled()) return;
   view.window->set_game_mode_enabled(false);
   if (view.window->get_game_mouse_active()) {
-    if (controlled_remote_id_ == view.session->remote_id_ && ui_->gallery_control_id.empty())
+    if (controlled_remote_id_ == view.session->remote_id_)
       ReleasePressedMouseButtons(true);
     view.window->set_game_mouse_active(false);
 #ifndef __OHOS__
@@ -3013,7 +2967,7 @@ void GuiApplication::SendScrollInput(float delta_x, float delta_y, float x,
 KeyboardLayoutMode GuiApplication::CurrentKeyboardLayoutMode() {
   if (controlled_remote_id_.empty()) return KeyboardLayoutMode::Physical;
   if (auto* view = FindStreamView(controlled_remote_id_);
-      ui_->input_display < 0 && ui_->gallery_control_id.empty() && view && view->window->get_game_mode_enabled())
+      ui_->input_display < 0 && view && view->window->get_game_mode_enabled())
     return KeyboardLayoutMode::Physical;
   if (gallery_group_control_id_ != controlled_remote_id_) {
     const auto props = FindRemoteSession(controlled_remote_id_);

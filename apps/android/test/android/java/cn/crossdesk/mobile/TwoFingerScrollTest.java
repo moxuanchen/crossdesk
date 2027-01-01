@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.assertEquals;
+import cn.crossdesk.mobile.input.TwoFingerGesture;
+import cn.crossdesk.mobile.input.TwoFingerScroll;
 
 /** 双指手势分类、滚动累积与转轴迟滞的回归检查。 */
 @RunWith(AndroidJUnit4.class)

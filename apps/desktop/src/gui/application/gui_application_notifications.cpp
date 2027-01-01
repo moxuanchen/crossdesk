@@ -40,8 +40,8 @@ std::string FormatFileSize(uint64_t bytes) {
 
 }  // namespace
 
-void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
-  const auto main = ui_->Window(gallery_window);
+void GuiApplication::BindTrustedDeviceCallbacks() {
+  const auto main = ui_->main;
   main->on_trust_action([this, main](
       slint::SharedString action, slint::SharedString id, slint::SharedString key) {
     const auto message = [this](const char* text) {
@@ -105,7 +105,7 @@ void GuiApplication::BindTrustedDeviceCallbacks(bool gallery_window) {
 }
 
 void GuiApplication::SyncTrustedDevices() {
-  if (!ui_->main->get_trusted_devices_open() && !ui_->wall->get_trusted_devices_open()) return;
+  if (!ui_->main->get_trusted_devices_open()) return;
   std::vector<ui::TrustedDeviceEntry> saved, candidates;
   if (trusted_devices_) {
     for (const auto& device : trusted_devices_->List()) saved.push_back(TrustRow(device));
@@ -133,16 +133,13 @@ void GuiApplication::SyncTrustedDevices() {
     ui_->trust_candidate_model->set_vector(std::move(candidates));
     ui_->trusted_device_signature = std::move(signature);
     const auto fingerprint = TrustFingerprint(trusted_devices_ ? trusted_devices_->Fingerprint() : "");
-    for (auto& window : {ui_->main, ui_->wall}) {
-      window->set_trusted_devices(ui_->trusted_device_model);
-      window->set_trust_candidates(ui_->trust_candidate_model);
-      window->set_device_fingerprint(fingerprint);
-    }
+    ui_->main->set_trusted_devices(ui_->trusted_device_model);
+    ui_->main->set_trust_candidates(ui_->trust_candidate_model);
+    ui_->main->set_device_fingerprint(fingerprint);
   }
   if (!trusted_devices_) {
-    for (auto& window : {ui_->main, ui_->wall})
-      window->set_trusted_devices_error(UiText(localization::Literal(
-          "无法读取设备身份或可信列表，请修复后再启用。", localization_language_index_)));
+    ui_->main->set_trusted_devices_error(UiText(localization::Literal(
+        "无法读取设备身份或可信列表，请修复后再启用。", localization_language_index_)));
   }
 }
 
@@ -185,16 +182,6 @@ void GuiApplication::CancelFileTransfer(uint32_t file_id) {
   auto& info = found->second.info;
   if (info.receiving || (info.status != Status::Queued && info.status != Status::Sending))
     return;
-  // DeskHub tasks waiting for a concurrency slot have no sender yet.
-  for (auto& operation : ui_->batch_operations) {
-    if (operation.file_id == file_id &&
-        operation.state == SlintUi::BatchOperation::State::Queued) {
-      operation.state = SlintUi::BatchOperation::State::Finished;
-      info.status = Status::Cancelled;
-      info.rate_bps = 0;
-      return;
-    }
-  }
   if (transfers_.CancelSend(file_id)) {
     info.status = Status::Cancelling;
     info.rate_bps = 0;
@@ -404,9 +391,6 @@ void GuiApplication::SyncFileTransferNotifications() {
     live.insert(info.file_id);
     ui_->transfer_notifications[info.file_id].info = std::move(info);
   }
-  for (const auto& operation : ui_->batch_operations)
-    if (operation.file_id && operation.state != SlintUi::BatchOperation::State::Finished)
-      live.insert(operation.file_id);
 
   auto& ids = ui_->visible_transfer_ids;
   ids.clear();
@@ -461,7 +445,7 @@ void GuiApplication::SyncFileTransferNotifications() {
     const auto* view = FindStreamView(first.remote_id);
     const auto& anchor = view && view->Visible()
         ? view->window->window()
-        : ui_->gallery_shown ? ui_->wall->window() : ui_->main->window();
+        : ui_->main->window();
     ui_->transfer_display = DisplayForSlintWindow(anchor);
   }
   SDL_Rect bounds{};

@@ -5,23 +5,14 @@ import { TrustedDevicesDialog, TrustedDeviceEntry, TrustStrings } from "trusted_
 import { ControllerEntry, ServerPanel, ServerStrings } from "server_window.slint";
 import { LanStrings } from "lan_strings.slint";
 import { AboutPanel, AboutPage, AboutComponent, AboutStrings, AboutNavigationRow, AboutNavigationGroup, AboutRowSeparator } from "about_panel.slint";
-import { FeedbackPanel, FeedbackStrings } from "feedback_panel.slint";
 import { UiRadius } from "ui_radius.slint";
 import { WorkbenchStyle, WorkbenchButton, WorkbenchCard, WorkbenchNotice, WorkbenchTooltip } from "workbench_controls.slint";
-import { DetailPopup, DetailPopupRow } from "detail_popup.slint";
 import { GalleryStrings } from "device_strings.slint";
-import { DeviceCardBadge, DeviceCardStyle } from "device_card_actions.slint";
-import { GalleryMenuButton, GalleryMenuItem } from "gallery_menu_button.slint";
-import { DeviceGroupDialog, DeviceGroupOption } from "device_group_dialog.slint";
-import { GalleryView, GalleryTile, GalleryRecentDevice, GalleryActionDevice } from "gallery_view.slint";
-import { GalleryNetworkDialog, GalleryNetworkDevice } from "gallery_network_dialog.slint";
 import { SettingsDialog, SettingsButton, SettingsSelect, SettingsGroup, SettingsRow, SettingsToggleRow, SettingsHintArea, SettingsHintToggleRow } from "settings_controls.slint";
-import { GallerySettings } from "gallery_settings.slint";
 import { TemporaryPasswordDialog } from "temporary_password_dialog.slint";
 import { GroupFilter } from "group_filter.slint";
 import { CheckBox, ScrollView } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
-import { AnnouncementItem, MessagePanel, MessageStrings } from "message_panel.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle, ButtonStyle } from "common.slint";
 import "../assets/fonts/message_spacing.ttf";
 
@@ -163,6 +154,11 @@ component CopyButton inherits WorkbenchButton {
 }
 
 export global UiStrings {
+    in-out property <string> close: "Close";
+    in-out property <string> diagnostic-copy-current;
+    in-out property <string> diagnostic-copy-failure;
+    in-out property <string> diagnostic-copied;
+    in-out property <string> diagnostic-copy-failed;
     in-out property <string> window-minimize: "Minimize";
     in-out property <string> window-close: "Close window";
     in-out property <string> local-desktop: "Local Desktop";
@@ -180,8 +176,6 @@ export global UiStrings {
     in-out property <string> view-only: "View only";
     in-out property <string> settings: "Settings";
     in-out property <string> about: "About";
-    in-out property <string> sponsorship-title: "Sponsorship";
-    in-out property <string> sponsor-via-afdian: "AFDIAN";
     in-out property <string> ok: "OK";
     in-out property <string> bitrate-warning: "Invalid starting bitrates were reset to these defaults when loading config.ini.";
     in-out property <string> cancel: "Cancel";
@@ -490,128 +484,31 @@ component PasswordInput inherits FlatSurface {
 
 export component MainWindow inherits Window {
     title: root.window-title;
-    out property <string> window-title: root.gallery-mode ? "CrossDesk " + GalleryStrings.texts[54] : "CrossDesk";
+    out property <string> window-title: "CrossDesk";
     icon: @image-url("../../../resources/windows/crossdesk_256x256.png");
-    preferred-width: root.gallery-mode ? root.minimum-window-width : 820px;
-    preferred-height: root.gallery-mode ? root.minimum-window-height : 580px;
+    preferred-width: 820px;
+    preferred-height: 580px;
     min-width: root.minimum-window-width;
-    max-width: root.gallery-mode ? 16384px : 1120px;
+    max-width: 1120px;
     min-height: root.minimum-window-height;
-    max-height: root.gallery-mode ? 16384px : 820px;
+    max-height: 820px;
     no-frame: root.custom-titlebar;
     background: root.custom-titlebar ? transparent : UiTheme.page;
     default-font-size: ImGuiFontStyle.base;
 
-    // Fixed role for this window instance; opening DeskHub creates another window.
-    in property <bool> gallery-mode: false;
-    in-out property <bool> gallery-simplified: false;
-    changed gallery-simplified => {
-        root.reset-gallery-transient();
-        root.gallery-action("view-mode", "");
-        focus-sink.focus();
-    }
-    in property <string> gallery-controller-system;
-    in-out property <bool> gallery-network-open: false;
-    in property <int> gallery-resolution-index: 0;
-    in property <int> gallery-frame-rate-index: 0;
-    in property <int> gallery-bandwidth-index: 3;
-    in-out property <int> gallery-resolution-draft: 0;
-    in-out property <int> gallery-frame-rate-draft: 0;
-    in-out property <int> gallery-bandwidth-draft: 3;
-    in property <string> gallery-settings-error;
-    in property <[GalleryNetworkDevice]> gallery-network-devices;
-    changed gallery-network-open => {
-        if root.gallery-network-open { root.gallery-action("network-open", ""); }
-    }
-    in property <bool> gallery-fullscreen: false;
-    in property <bool> fullscreen-top-padding: false;
-    in property <bool> gallery-transitioning: false;
-    changed gallery-transitioning => {
-        if root.gallery-transitioning {
-            // Preserve the preview's keyboard focus when only changing size.
-            if !root.gallery-controlling { focus-sink.focus(); }
-            root.recent-tooltip-visible = false;
-        }
-    }
     in-out property <string> connection-input-error;
-    in property <bool> gallery-controlling: false;
-    in property <int> gallery-remote-cursor-shape: 0;
-    in property <bool> gallery-use-remote-cursor: true;
-    in property <bool> gallery-remote-cursor-suppressed: false;
-    in property <bool> gallery-group-controlling: false;
-    out property <float> gallery-video-width: gallery.video-width;
-    out property <float> gallery-video-height: gallery.video-height;
-    out property <float> gallery-preview-width: gallery.preview-width;
-    out property <float> gallery-preview-height: gallery.preview-height;
-    out property <bool> gallery-pointer-shift: gallery.pointer-shift;
-    callback gallery-pointer(PointerEventButton, PointerEventKind, length, length);
-    callback gallery-scroll(length, length, length, length);
-    callback gallery-key(string, bool, bool, bool, bool, bool);
-    in property <[GalleryTile]> gallery-tiles;
-    in property <[string]> gallery-groups;
-    in-out property <int> gallery-group-index: 0;
-    out property <int> gallery-columns: gallery.columns;
-    out property <int> gallery-rows: gallery.rows;
-    in-out property <float> gallery-tile-width: 216;
-    in-out property <float> gallery-focus-rail-height: 70.875;
-    out property <bool> gallery-resizing: gallery.resizing || gallery.focus-resizing;
-    in property <int> gallery-page: 0;
-    in property <int> gallery-pages: 1;
-    in property <int> gallery-count: 0;
-    in property <int> gallery-connected: 0;
-    in property <int> gallery-selected: 0;
-    in property <bool> gallery-selected-audio-available: false;
-    in property <bool> gallery-selected-audio-muted: false;
-    in property <int> gallery-hidden-selected: 0;
-    in property <string> gallery-notice;
-    in property <[GalleryActionDevice]> gallery-selected-devices;
-    in property <GalleryTile> gallery-focused;
-    in-out property <bool> gallery-batch: false;
-    in-out property <bool> gallery-adding: false;
-    in-out property <bool> gallery-importing: false;
-    in property <[GalleryRecentDevice]> gallery-recent-devices;
-    in property <int> gallery-recent-selected: 0;
-    in property <int> gallery-recent-available: 0;
-    in property <string> gallery-import-group;
-    callback open-gallery();
-    callback toggle-gallery-fullscreen();
-    callback gallery-action(string, string);
-    callback gallery-swap(string, string) -> bool;
-    callback gallery-add-ip(string, string, string, bool) -> bool;
-    callback gallery-add-device(string, string, string, bool) -> bool;
-    callback gallery-import-recent(string) -> bool;
-    in-out property <bool> device-group-open: false;
-    private property <string> device-group-subtitle;
-    private property <string> device-group-name;
-    in property <[DeviceGroupOption]> device-group-options;
-    in property <string> device-group-error;
-    in-out property <string> device-group-new-name;
-    callback device-group-action(string, string);
-    callback device-group-save(string) -> bool;
-    function open-device-groups(id: string, name: string, endpoint: string) {
-        root.gallery-action("release", "");
-        focus-sink.focus();
-        root.recent-tooltip-visible = false;
-        root.device-group-subtitle = endpoint == "" ? "ID  " + id : endpoint;
-        root.device-group-name = name;
-        root.device-group-new-name = "";
-        root.device-group-action("open", id);
-        root.device-group-open = true;
-    }
-
-    public function reset-gallery-transient() { gallery.reset-transient(); root.gallery-network-open = false; }
     in property <bool> custom-titlebar: false;
     in property <bool> window-active: true;
     private property <length> titlebar-height:
-        root.custom-titlebar && !root.gallery-fullscreen ? LinuxTitlebarStyle.height : 0px;
+        root.custom-titlebar ? LinuxTitlebarStyle.height : 0px;
     // FlClash desktop host layout with collapsible sidebar + dual-column dashboard.
     private property <bool> sidebar-expanded: true;
-    private property <length> sidebar-width: root.gallery-mode ? 0px : (root.sidebar-expanded ? 168px : 60px);
+    private property <length> sidebar-width: root.sidebar-expanded ? 168px : 60px;
     animate sidebar-width { duration: 250ms; easing: cubic-bezier(0.2, 0.0, 0.0, 1.0); }
     private property <int> active-nav: (root.settings-open || root.about-open) ? 1 : 0;
-    out property <length> minimum-window-width: root.gallery-mode ? 640px : 760px;
+    out property <length> minimum-window-width: 760px;
     out property <length> minimum-window-height:
-        (root.gallery-mode ? 448px : 540px + config-notice.height) + root.titlebar-height;
+        (540px + config-notice.height) + root.titlebar-height;
     in property <[ControllerEntry]> controllers;
     in-out property <int> selected-controller: 0;
     in-out property <bool> controller-panel-open: false;
@@ -690,7 +587,6 @@ export component MainWindow inherits Window {
     in-out property <bool> lan-open;
     changed lan-open => {
         if !root.lan-open { root.lan-access-password = ""; }
-        if root.lan-open { root.gallery-action("release", ""); }
     }
     in-out property <bool> lan-mode;
     callback connection-mode-changed(bool);
@@ -881,7 +777,6 @@ export component MainWindow inherits Window {
         root.rename-group-open = false;
         root.delete-open = false;
         root.disconnect-open = false;
-        root.device-group-open = false;
         root.lan-open = false;
         root.lan-access-password = "";
         root.lan-remember-password = false;
@@ -895,29 +790,6 @@ export component MainWindow inherits Window {
     changed recent-group-index => {
         root.recent-tooltip-visible = false;
     }
-    in property <[AnnouncementItem]> announcements;
-    in property <int> announcement-unread;
-    private property <string> announcement-unread-label:
-        root.announcement-unread > 99 ? "99+" : "" + root.announcement-unread;
-    in property <int> announcement-total;
-    in property <bool> announcement-loading;
-    in property <bool> announcement-failed;
-    in property <bool> announcement-read-save-failed;
-    in property <bool> announcement-delete-failed;
-    in property <bool> announcement-loaded;
-    in-out property <bool> messages-open: false;
-    in property <string> announcement-selected-id;
-    in property <string> announcement-selected-revision;
-    in property <string> announcement-selected-title;
-    in property <styled-text> announcement-selected-body;
-    in property <string> announcement-selected-date;
-    in property <bool> announcement-selected-read;
-    callback open-announcement(string, string);
-    callback open-announcement-link(string);
-    callback delete-announcement(string, string);
-    callback refresh-announcements;
-    callback read-all-announcements;
-    callback load-more-announcements;
     in property <bool> update-available: false;
     in property <UpdateDownloadState> update-download-state: idle;
     in property <int> update-download-progress: 0;
@@ -1138,7 +1010,6 @@ export component MainWindow inherits Window {
     callback close-main-window;
 
     in-out property <bool> settings-open: false;
-    in-out property <int> settings-tab: 0;
     private property <length> settings-scroll-y: 0px;
     private property <string> settings-toggle-hint;
     function update-toggle-hint(hint: string, visible: bool, px: length, py: length) {
@@ -1152,7 +1023,6 @@ export component MainWindow inherits Window {
     private property <bool> settings-toggle-hint-visible: false;
     private property <length> settings-toggle-hint-x: 0px;
     private property <length> settings-toggle-hint-y: 0px;
-    changed settings-tab => { root.settings-toggle-hint-visible = false; }
     changed settings-scroll-y => { root.settings-toggle-hint-visible = false; }
     in-out property <bool> self-host-settings-open: false;
     changed self-host-settings-open => {
@@ -1170,18 +1040,11 @@ export component MainWindow inherits Window {
     in property <string> about-source-url;
     in property <string> about-build-url;
     callback open-about-link(string);
-    callback open-feedback-github;
     callback copy-diagnostics(bool) -> bool;
     function copy-diagnostic-report(failure: bool) {
-        root.diagnostic-copy-status = root.copy-diagnostics(failure) ? FeedbackStrings.copied : FeedbackStrings.copy-failed;
+        root.diagnostic-copy-status = root.copy-diagnostics(failure) ? UiStrings.diagnostic-copied : UiStrings.diagnostic-copy-failed;
     }
     private property <string> diagnostic-copy-status;
-    callback export-diagnostic-logs;
-    in-out property <bool> feedback-open: false;
-    in property <bool> feedback-exporting: false;
-    in property <string> feedback-status;
-    in property <bool> feedback-succeeded: false;
-    in property <string> feedback-saved-path;
     function about-back() {
         if root.about-page == AboutPage.document { root.about-page = AboutPage.component; }
         else if root.about-page == AboutPage.component && root.about-component-index != 0 { root.about-page = AboutPage.components; }
@@ -1190,15 +1053,15 @@ export component MainWindow inherits Window {
     in property <bool> release-welcome-pending: false;
     in-out property <bool> release-welcome-open: false;
     // Automatic prompts must not interrupt another dialog or menu.
-    private property <bool> main-unobstructed: !root.gallery-mode
-        && !root.controller-panel-open && !root.settings-open
-        && !root.self-host-settings-open && !root.about-open && !root.feedback-open
-        && !root.update-dialog-visible && !root.messages-open
+    private property <bool> main-unobstructed:
+        !root.controller-panel-open && !root.settings-open
+        && !root.self-host-settings-open && !root.about-open
+        && !root.update-dialog-visible
         && !root.confirm-registration && root.server-notice == "" && !root.update-confirm-open
         && !root.invite-dialog-open && !root.reset-password-open && !root.alias-open && root.password-device-id == ""
         && !root.rename-group-open && !root.delete-open
         && !root.disconnect-open
-        && !root.device-group-open && !root.connection-dialog-open && !root.lan-open
+        && !root.connection-dialog-open && !root.lan-open
         && !root.permission-dialog-open && !root.wayland-notice-open
         && !root.portable-service-dialog-open
         && !root.portable-service-suppressed-notice-open
@@ -1259,7 +1122,6 @@ export component MainWindow inherits Window {
     }
     function open-rename-group(name: string) {
         if name == "" { return; }
-        root.gallery-action("release", "");
         root.recent-tooltip-visible = false;
         root.rename-group-target = name;
         root.rename-group-input = name;
@@ -1285,7 +1147,6 @@ export component MainWindow inherits Window {
     }
     function confirm-delete-group(name: string) {
         if name == "" { return; }
-        root.gallery-action("release", "");
         focus-sink.focus();
         root.recent-tooltip-visible = false;
         root.delete-group-name = name;
@@ -1293,7 +1154,6 @@ export component MainWindow inherits Window {
         root.delete-open = true;
     }
     private property <string> delete-remote-id: "";
-    private property <bool> delete-from-gallery: false;
     in-out property <bool> disconnect-open: false;
     private property <string> disconnect-remote-id: "";
     private property <string> disconnect-device-name: "";
@@ -1326,26 +1186,18 @@ export component MainWindow inherits Window {
         triggered => {
             root.dialog-focus-pending = false;
             if root.settings-open || root.autostart-guide-open
-                || root.wayland-notice-open || root.messages-open || root.about-open || root.feedback-open
+                || root.wayland-notice-open || root.about-open
                 || (root.release-welcome-open && root.main-unobstructed) {
                 focus-sink.focus();
             }
         }
     }
 
-    changed connection-dialog-open => { if root.connection-dialog-open { root.gallery-action("release", ""); } }
-    changed permission-dialog-open => { if root.permission-dialog-open { root.gallery-action("release", ""); } }
     changed settings-open => {
         root.clear-proxy-check();
         root.settings-toggle-hint-visible = false;
         if root.settings-open {
-            root.settings-tab = 0;
             root.settings-scroll-y = 0px;
-            root.gallery-network-open = false;
-            root.gallery-resolution-draft = root.gallery-resolution-index;
-            root.gallery-frame-rate-draft = root.gallery-frame-rate-index;
-            root.gallery-bandwidth-draft = root.gallery-bandwidth-index;
-            root.gallery-action("settings-open", "");
             if root.autostart-system-managed { root.refresh-autostart-status(); }
             root.dialog-focus-pending = true;
         } else {
@@ -1355,17 +1207,6 @@ export component MainWindow inherits Window {
 
     changed wayland-notice-open => {
         if root.wayland-notice-open { root.dialog-focus-pending = true; }
-    }
-
-    changed messages-open => {
-        if root.messages-open { root.dialog-focus-pending = true; }
-    }
-
-    changed feedback-open => {
-        if root.feedback-open {
-            root.gallery-action("release", "");
-            root.dialog-focus-pending = true;
-        }
     }
 
     changed about-open => {
@@ -1391,15 +1232,14 @@ export component MainWindow inherits Window {
     }
 
     window-surface := Rectangle {
-        y: root.fullscreen-top-padding ? 1phx : 0px;
         width: root.width;
-        height: root.height - self.y;
+        height: root.height;
         background: root.custom-titlebar ? LinuxTitlebarStyle.background : transparent;
-        border-radius: root.custom-titlebar && !root.gallery-fullscreen && !root.maximized
+        border-radius: root.custom-titlebar && !root.maximized
             ? LinuxTitlebarStyle.corner-radius : 0px;
         clip: root.custom-titlebar;
 
-        if root.custom-titlebar && !root.gallery-fullscreen: LinuxTitlebar {
+        if root.custom-titlebar: LinuxTitlebar {
             width: parent.width;
             z: 100;
             caption: root.title;
@@ -1422,17 +1262,13 @@ export component MainWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: root.gallery-mode ? UiTheme.surface : WorkbenchStyle.canvas;
+        background: WorkbenchStyle.canvas;
         border-width: 0px;
         border-radius: 0px;
 
         focus-sink := FocusScope {
             x: 0px; y: 0px; width: 0px; height: 0px;
             key-pressed(event) => {
-                if root.feedback-open {
-                    if event.text == Key.Escape { root.feedback-open = false; }
-                    return accept;
-                }
                 if root.autostart-guide-open {
                     if event.text == Key.Return || event.text == Key.Escape { root.autostart-guide-open = false; }
                     return accept;
@@ -1456,10 +1292,6 @@ export component MainWindow inherits Window {
                 }
                 if root.release-welcome-open && root.main-unobstructed {
                     if event.text == Key.Escape { root.dismiss-release-welcome(); }
-                    return accept;
-                }
-                if root.messages-open {
-                    if event.text == Key.Escape { root.messages-open = false; }
                     return accept;
                 }
                 if root.settings-open && !root.self-host-settings-open && !root.trusted-devices-open {
@@ -1489,7 +1321,7 @@ export component MainWindow inherits Window {
         }
 
         // [custom] FlClash Collapsible Navigation Sidebar (chromeSurface + trailing 14% hairline).
-        if !root.gallery-mode: fl-sidebar := Rectangle {
+        fl-sidebar := Rectangle {
             x: 0px; y: 0px;
             width: root.sidebar-width;
             height: parent.height;
@@ -1660,7 +1492,7 @@ export component MainWindow inherits Window {
         }
 
         // FlClash Dashboard header bar (inside right workspace).
-        if !root.gallery-mode && root.active-nav == 0: Text {
+        if root.active-nav == 0: Text {
             x: root.sidebar-width + 24px; y: 18px;
             width: max(0px, (connection-mode-switch.visible ? connection-mode-switch.x : controlled-button.visible ? controlled-button.x : parent.width - 24px) - self.x - 12px);
             height: 36px;
@@ -1671,7 +1503,7 @@ export component MainWindow inherits Window {
             z: 8;
         }
         connection-mode-switch := ModeSwitch {
-            visible: !root.gallery-mode && root.active-nav == 0 && root.ip-direct-enabled && !root.id-connections-blocked;
+            visible: root.active-nav == 0 && root.ip-direct-enabled && !root.id-connections-blocked;
             x: (controlled-button.visible ? controlled-button.x - 10px : parent.width - 24px) - self.width;
             y: 20px;
             width: min(self.label-width, 220px);
@@ -1685,7 +1517,7 @@ export component MainWindow inherits Window {
             toggled(lan) => { root.select-connection-mode(lan); }
         }
         controlled-button := WorkbenchButton {
-            visible: !root.gallery-mode && root.active-nav == 0 && root.controllers.length > 0;
+            visible: root.active-nav == 0 && root.controllers.length > 0;
             x: parent.width - self.width - 24px;
             y: 22px;
             z: 8;
@@ -1726,7 +1558,7 @@ export component MainWindow inherits Window {
             x: root.sidebar-width; y: 0px;
             width: parent.width - root.sidebar-width;
             height: parent.height - 32px;
-            visible: !root.gallery-mode && root.active-nav == 0;
+            visible: root.active-nav == 0;
 
             // Hero Local Address Card
             local-card := WorkbenchCard {
@@ -2186,61 +2018,10 @@ export component MainWindow inherits Window {
             }
 
         }
-        gallery := GalleryView {
-            y: 0px; width: parent.width;
-            height: parent.height - self.y;
-            visible: root.gallery-mode;
-            simplified: root.gallery-simplified;
-            fullscreen: root.gallery-fullscreen;
-            toggle-simplified => { root.gallery-simplified = !root.gallery-simplified; }
-            toggle-fullscreen => { root.toggle-gallery-fullscreen(); }
-            window-active: root.window-active;
-            tile-width <=> root.gallery-tile-width;
-            focus-rail-height <=> root.gallery-focus-rail-height;
-            network-open => { root.gallery-network-open = true; }
-            controlling: root.gallery-controlling;
-            remote-cursor-shape: root.gallery-remote-cursor-shape;
-            use-remote-cursor: root.gallery-use-remote-cursor;
-            remote-cursor-suppressed: root.gallery-remote-cursor-suppressed;
-            group-controlling: root.gallery-group-controlling;
-            input-suspended: root.gallery-transitioning || root.lan-open;
-            ip-direct-enabled: root.ip-direct-enabled;
-            pointer-input(button, kind, x, y) => { root.gallery-pointer(button, kind, x, y); }
-            scroll-input(dx, dy, x, y) => { root.gallery-scroll(dx, dy, x, y); }
-            key-input(text, pressed, ctrl, alt, shift, meta) => { root.gallery-key(text, pressed, ctrl, alt, shift, meta); }
-            tiles: root.gallery-tiles; groups: root.gallery-groups;
-            group-index <=> root.gallery-group-index;
-            rename-group-requested(name) => { root.open-rename-group(name); }
-            delete-group-requested(name) => { root.confirm-delete-group(name); }
-            page: root.gallery-page; pages: root.gallery-pages; count: root.gallery-count;
-            connected-count: root.gallery-connected; selected-count: root.gallery-selected;
-            selected-audio-available: root.gallery-selected-audio-available;
-            selected-audio-muted: root.gallery-selected-audio-muted;
-            hidden-selected: root.gallery-hidden-selected; notice: root.gallery-notice;
-            selected-devices: root.gallery-selected-devices;
-            focused: root.gallery-focused; batch <=> root.gallery-batch; adding <=> root.gallery-adding;
-            importing <=> root.gallery-importing; recent-devices: root.gallery-recent-devices;
-            recent-selected: root.gallery-recent-selected;
-            recent-available: root.gallery-recent-available; import-group: root.gallery-import-group;
-            action(code, value) => { root.gallery-action(code, value); }
-            swap-devices(source, target) => { root.gallery-swap(source, target) }
-            add-device(target, password, group, remember, direct) => {
-                direct ? root.gallery-add-ip(target, password, group, remember)
-                       : root.gallery-add-device(target, password, group, remember)
-            }
-            import-recent(group) => { root.gallery-import-recent(group) }
-            edit-alias(id, name) => {
-                root.alias-remote-id = id; root.alias-input = name; root.alias-open = true;
-            }
-            edit-groups(id, name, endpoint) => { root.open-device-groups(id, name, endpoint); }
-            remove-device(id) => {
-                root.delete-remote-id = id; root.delete-from-gallery = true; root.delete-open = true;
-            }
-        }
         // Reserve a row above the status bar so connections stay usable while
         // the startup correction is visible. Dialogs keep their usual priority.
         config-notice := Rectangle {
-            visible: !root.gallery-mode && (root.config-warning != "" || root.autostart-warning != "");
+            visible: root.config-warning != "" || root.autostart-warning != "";
             x: root.sidebar-width; y: parent.height - 32px - self.height;
             width: parent.width - root.sidebar-width;
             height: self.visible ? max(38px, notice-text.preferred-height + 12px) : 0px;
@@ -2257,12 +2038,12 @@ export component MainWindow inherits Window {
                 x: parent.width - self.width - 20px; y: (parent.height - self.height) / 2;
                 width: 28px; height: 28px; quiet: true;
                 icon: FontAwesomeIcons.xmark;
-                tooltip: MessageStrings.close;
+                tooltip: UiStrings.close;
                 clicked => { root.config-warning = ""; root.autostart-warning = ""; }
             }
         }
         // Show availability for the selected connection mode.
-        if !root.gallery-mode && root.active-nav == 0: status-bar := Rectangle {
+        if root.active-nav == 0: status-bar := Rectangle {
             private property <bool> online: root.host-presence == HostPresence.unused
                 ? root.signal-connected : root.host-presence == HostPresence.online;
             private property <bool> show-version: root.lan-mode || (self.online && !root.signal-tls-error);
@@ -2376,114 +2157,8 @@ export component MainWindow inherits Window {
         }
     }
 
-    // Shared device details sit outside the clipped recent list and wall rail,
-    // below the modal layer (z >= 39).
-    if (root.gallery-mode && gallery.hovered-device.id != "")
-        && !root.connection-dialog-open && !root.lan-open: device-tip := DetailPopup {
-        private property <RecentConnection> recent: root.recent-connections[root.recent-tooltip-index];
-        private property <bool> incoming: !root.gallery-mode && self.recent.incoming;
-        private property <string> device-name: root.gallery-mode ? gallery.hovered-device.name : self.recent.display-name;
-        private property <string> host-name: root.gallery-mode ? gallery.hovered-device.host-name : self.recent.host-name;
-        private property <string> endpoint: root.gallery-mode ? gallery.hovered-device.endpoint : self.recent.endpoint;
-        private property <string> group-names: root.gallery-mode ? gallery.hovered-device.group-names : self.recent.group-names;
-        private property <bool> online: root.gallery-mode ? gallery.hovered-device.online : !self.incoming && (self.recent.online || self.recent.lan || self.recent.connected);
-        private property <bool> presence-known: !root.gallery-mode || gallery.hovered-device.presence-known;
-        private property <bool> has-host-name: self.host-name != "" && self.host-name != self.device-name;
-        private property <color> status-color: self.online ? WorkbenchStyle.success : WorkbenchStyle.muted;
-        private property <length> label-width: max(tooltip-id.label-text-width, tooltip-detail-label.preferred-width);
-        private property <length> pointer-x: gallery.x + gallery.device-tooltip-x;
-        private property <length> pointer-y: gallery.y + gallery.device-tooltip-y;
-        private property <length> bottom-limit: parent.height - 8px;
-        // Follow the pointer with a gap; change sides only when space runs out.
-        x: clamp(self.pointer-x + self.width + 12px <= parent.width - 8px
-                 ? self.pointer-x + 12px : self.pointer-x - self.width - 12px,
-                 8px, max(8px, parent.width - self.width - 8px));
-        y: clamp(self.pointer-y - self.height - 12px >= 8px
-                 ? self.pointer-y - self.height - 12px : self.pointer-y + 16px,
-                 8px, max(8px, self.bottom-limit - self.height));
-        // Fit the text instead of reserving empty space for short device names.
-        width: min(self.incoming ? 300px : 220px, parent.width - 16px, max(160px,
-            tooltip-name.preferred-width + 24px,
-            self.has-host-name ? tooltip-host.preferred-width + 24px : 0px,
-            tooltip-name-label.preferred-width + tooltip-status.width + 32px,
-            self.label-width + max(tooltip-id.value-text-width, tooltip-detail.preferred-width) + 32px));
-        private property <length> content-height: tooltip-detail.y
-            + (tooltip-detail-label.visible ? max(16px, tooltip-detail.preferred-height) : 0px) + 10px;
-        height: root.gallery-mode ? self.content-height : min(self.content-height, self.bottom-limit - 8px);
-        clip: self.height < self.content-height;
-        z: 20;
-
-        tooltip-name-label := Text {
-            x: 12px; y: 10px;
-            width: tooltip-status.x - self.x - 8px; height: 18px;
-            text: UiStrings.device-name;
-            color: WorkbenchStyle.muted-text; font-size: 10px;
-            vertical-alignment: center; overflow: elide;
-        }
-        tooltip-status := Rectangle {
-            x: parent.width - self.width - 12px; y: 10px;
-            visible: !device-tip.incoming;
-            width: self.visible ? tooltip-status-text.preferred-width + 14px : 0px; height: 18px;
-            background: device-tip.online ? UiTheme.success-fill(#e9f6ef) : WorkbenchStyle.field-surface;
-            border-radius: self.height / 2;
-            tooltip-status-text := Text {
-                x: 7px; width: parent.width - 14px; height: parent.height;
-                text: device-tip.online ? UiStrings.online : device-tip.presence-known ? UiStrings.offline
-                    : GalleryStrings.texts[100];
-                color: device-tip.status-color; font-size: 10px; font-weight: 600;
-                vertical-alignment: center;
-            }
-        }
-        tooltip-name := Text {
-            x: 12px; y: 32px; width: parent.width - 24px;
-            height: self.preferred-height;
-            text: device-tip.device-name;
-            color: WorkbenchStyle.text; font-size: 12px; font-weight: 600;
-            wrap: word-wrap;
-        }
-        tooltip-host := Text {
-            x: 12px; y: tooltip-name.y + tooltip-name.height + 3px;
-            width: parent.width - 24px;
-            height: device-tip.has-host-name ? self.preferred-height : 0px;
-            visible: device-tip.has-host-name;
-            text: device-tip.host-name;
-            color: WorkbenchStyle.muted-text; font-size: 10px;
-            wrap: word-wrap;
-        }
-        tooltip-divider := SurfaceSeparator {
-            x: 12px; y: tooltip-name.y + tooltip-name.height
-                + (device-tip.has-host-name ? tooltip-host.height + 3px : 0px) + 8px;
-            width: parent.width - 24px; height: 1px;
-            outline-color: UiSurface.separator;
-        }
-        tooltip-id := DetailPopupRow {
-            x: 12px; y: tooltip-divider.y + 7px; width: parent.width - 24px;
-            label: device-tip.incoming && device-tip.recent.lan ? GalleryStrings.texts[214]
-                : device-tip.endpoint != "" ? GalleryStrings.texts[234] : UiStrings.remote-id;
-            value: device-tip.incoming ? device-tip.recent.source : device-tip.endpoint != "" ? device-tip.endpoint
-                : root.gallery-mode ? gallery.hovered-device.id : device-tip.recent.remote-id;
-            label-width: device-tip.label-width; wrap: char-wrap;
-        }
-        tooltip-detail-label := Text {
-            x: 12px; y: tooltip-detail.y;
-            width: device-tip.label-width; height: 16px;
-            visible: !device-tip.incoming || device-tip.recent.last-connected != "";
-            text: device-tip.incoming ? GalleryStrings.texts[243] : GalleryStrings.texts[101];
-            color: WorkbenchStyle.muted-text; font-size: 10px;
-            vertical-alignment: center;
-        }
-        tooltip-detail := Text {
-            x: 20px + device-tip.label-width; y: tooltip-id.y + tooltip-id.height + 4px;
-            width: parent.width - self.x - 12px; height: max(0px, parent.height - self.y - 10px);
-            text: device-tip.incoming ? device-tip.recent.last-connected : device-tip.group-names == "" ? GalleryStrings.texts[31] : device-tip.group-names;
-            color: device-tip.incoming || device-tip.group-names == "" ? WorkbenchStyle.muted-text : WorkbenchStyle.accent;
-            font-size: 10px;
-            wrap: word-wrap; overflow: elide; horizontal-alignment: right; vertical-alignment: center;
-        }
-    }
-
     // Dismiss controller panel on an outside click.
-    if !root.gallery-mode && root.controller-panel-open: TouchArea {
+    if root.controller-panel-open: TouchArea {
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -2495,7 +2170,7 @@ export component MainWindow inherits Window {
         }
     }
 
-    if !root.gallery-mode && root.controller-panel-open: ServerPanel {
+    if root.controller-panel-open: ServerPanel {
         x: controlled-button.x + controlled-button.width - self.width;
         y: controlled-button.y + controlled-button.height + 6px;
         width: self.preferred-width;
@@ -2513,61 +2188,13 @@ export component MainWindow inherits Window {
         init => { self.focus(); }
     }
 
-    if root.feedback-open: Rectangle {
-        background: UiTheme.scrim(#15223850);
-        z: 40;
-        TouchArea { clicked => { focus-sink.focus(); } }
-        FeedbackPanel {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(480px, parent.width - 40px);
-            min-height: 0px; max-height: parent.height - 32px;
-            height: min(self.preferred-dialog-height, parent.height - 32px);
-            exporting: root.feedback-exporting;
-            status: root.feedback-status;
-            succeeded: root.feedback-succeeded;
-            saved-path: root.feedback-saved-path;
-            open-github => { root.open-feedback-github(); }
-            export-logs => { root.export-diagnostic-logs(); }
-            close => { root.feedback-open = false; }
-        }
-    }
-
-    if root.messages-open: Rectangle {
-        background: UiTheme.scrim(#15223850);
-        z: 40;
-        TouchArea { clicked => { focus-sink.focus(); } }
-        MessagePanel {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            width: min(592px, parent.width - 32px);
-            height: min(400px, parent.height - 24px);
-            items: root.announcements;
-            unread-count: root.announcement-unread; total: root.announcement-total;
-            loading: root.announcement-loading; failed: root.announcement-failed; loaded: root.announcement-loaded;
-            read-save-failed: root.announcement-read-save-failed;
-            delete-failed: root.announcement-delete-failed;
-            connected: root.signal-connected;
-            selected-id: root.announcement-selected-id; selected-title: root.announcement-selected-title;
-            selected-revision: root.announcement-selected-revision;
-            selected-body: root.announcement-selected-body; selected-date: root.announcement-selected-date;
-            selected-read: root.announcement-selected-read;
-            open-message(id, revision) => { root.open-announcement(id, revision); }
-            open-link(url) => { root.open-announcement-link(url); }
-            delete-message(id, revision) => { root.delete-announcement(id, revision); }
-            load-more => { root.load-more-announcements(); }
-            read-all => { root.read-all-announcements(); }
-            close => { root.messages-open = false; }
-        }
-    }
-
     copy-timer := Timer {
         interval: root.copy-feedback == CopyFeedback.failed ? 4s : 2500ms;
         running: root.copy-feedback != CopyFeedback.idle;
         triggered => { root.copy-feedback = CopyFeedback.idle; }
     }
     // Float above the workbench while keeping modal dialogs in front.
-    if !root.gallery-mode && root.copy-feedback == CopyFeedback.failed: WorkbenchNotice {
+    if root.copy-feedback == CopyFeedback.failed: WorkbenchNotice {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 - 24px;
         width-limit: min(440px, parent.width - 40px);
@@ -2621,28 +2248,6 @@ export component MainWindow inherits Window {
                 }
             }
         }
-    }
-
-    // One editor and one callback path for recent connections and DeskHub.
-    if root.device-group-open: DeviceGroupDialog {
-        z: 40;
-        editing-enabled: !root.rename-group-open && !root.delete-open;
-        subtitle: root.device-group-subtitle;
-        device-name: root.device-group-name;
-        options: root.device-group-options;
-        error: root.device-group-error;
-        new-group <=> root.device-group-new-name;
-        toggle-group(name) => { root.device-group-action("toggle", name); }
-        rename-group(name) => { root.open-rename-group(name); }
-        delete-group(name) => { root.confirm-delete-group(name); }
-        save(name) => {
-            if root.rename-group-open || root.delete-open { return; }
-            if root.device-group-save(name) {
-                root.device-group-action("close", "");
-                root.device-group-open = false;
-            }
-        }
-        cancel => { root.device-group-action("close", ""); root.device-group-open = false; }
     }
 
     // Recent connection alias modal.
@@ -2817,7 +2422,7 @@ export component MainWindow inherits Window {
                     text: GalleryStrings.texts[217] + " · " + root.delete-group-name;
                     font-weight: 600; overflow: elide; horizontal-alignment: center;
                 }
-                DialogPromptText { prompt: root.delete-group-name != "" ? GalleryStrings.texts[218] : root.delete-from-gallery ? (root.gallery-group-index > 0 ? GalleryStrings.texts[104] : GalleryStrings.texts[105]) : UiStrings.confirm-delete; }
+                DialogPromptText { prompt: root.delete-group-name != "" ? GalleryStrings.texts[218] : UiStrings.confirm-delete; }
                 if root.delete-group-failed: Text {
                     text: GalleryStrings.texts[219]; color: UiTheme.error-text(#c53e3e); horizontal-alignment: center;
                 }
@@ -2828,8 +2433,7 @@ export component MainWindow inherits Window {
                         clicked => {
                             if root.delete-group-name != "" {
                                 if !root.delete-group(root.delete-group-name) { root.delete-group-failed = true; return; }
-                            } else if root.delete-from-gallery { root.gallery-action("remove", root.delete-remote-id); }
-                            else { root.recent-delete(root.delete-remote-id); }
+                            } else { root.recent-delete(root.delete-remote-id); }
                             root.delete-open = false;
                         }
                     }
@@ -3024,11 +2628,6 @@ export component MainWindow inherits Window {
                 padding: 24px;
                 padding-top: 32px; padding-bottom: 32px;
                 spacing: 20px;
-                if warning-dialog.pairing && root.gallery-mode: Text {
-                    text: root.untrusted-target;
-                    color: WorkbenchStyle.text; font-size: 15px; font-weight: 600;
-                    horizontal-alignment: center; wrap: word-wrap;
-                }
                 Text {
                     text: warning-dialog.pairing ? TrustStrings.pairing-required : root.offline-warning;
                     color: WorkbenchStyle.text;
@@ -3072,8 +2671,7 @@ export component MainWindow inherits Window {
                 + max(0px, invite-notice.height - 30px);
             connection-prompt-text := Text {
                 x: 24px; y: 24px; width: parent.width - 48px; height: max(46px, self.preferred-height);
-                text: root.gallery-mode && root.lan-open
-                    ? root.lan-prompt-endpoint + "\n" + root.prompt-status-text : root.prompt-status-text;
+                text: root.prompt-status-text;
                 color: WorkbenchStyle.text; font-size: 14px;
                 wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
             }
@@ -3286,26 +2884,26 @@ export component MainWindow inherits Window {
         }
     }
 
-    // [custom] Full-canvas FlClash Settings page in workspace (modal overlay only in gallery-mode).
+    // [custom] Full-canvas FlClash Settings page in workspace.
     if root.settings-open: Rectangle {
-        x: root.gallery-mode ? 0px : root.sidebar-width;
+        x: root.sidebar-width;
         y: 0px;
-        width: root.gallery-mode ? parent.width : parent.width - root.sidebar-width;
+        width: parent.width - root.sidebar-width;
         height: parent.height;
-        background: root.gallery-mode ? UiTheme.alert-scrim : UiTheme.page;
-        z: root.gallery-mode ? 45 : 35;
+        background: UiTheme.page;
+        z: 35;
         TouchArea { clicked => { focus-sink.focus(); } }
         settings-dialog := DialogSurface {
             private property <length> content-inset: 24px;
             private property <length> scrollbar-gutter: 22px;
             private property <length> error-space: settings-error.visible ? settings-error.height + 8px : 0px;
-            x: root.gallery-mode ? (parent.width - self.width) / 2 : 0px;
-            y: root.gallery-mode ? (parent.height - self.height) / 2 : 0px;
-            width: root.gallery-mode ? min(480px, parent.width - 40px) : parent.width;
-            height: root.gallery-mode ? min(500px, parent.height - 24px) : parent.height;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
             background: UiTheme.page;
-            border-radius: root.gallery-mode ? UiRadius.alert : 0px;
-            drop-shadow-blur: root.gallery-mode ? 36px : 0px;
+            border-radius: 0px;
+            drop-shadow-blur: 0px;
 
             TouchArea { clicked => { focus-sink.focus(); } }
             Text {
@@ -3314,7 +2912,7 @@ export component MainWindow inherits Window {
                 text: UiStrings.settings; font-size: 22px; font-weight: 600; color: UiTheme.on-surface;
                 vertical-alignment: center;
             }
-            if root.settings-tab == 0: settings-scroll := ScrollView {
+            settings-scroll := ScrollView {
                 x: settings-dialog.content-inset; y: 62px;
                 width: parent.width - 2 * settings-dialog.content-inset
                     + settings-dialog.scrollbar-gutter;
@@ -3825,15 +3423,6 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-            if root.settings-tab == 1: GallerySettings {
-                x: settings-dialog.content-inset; y: 108px;
-                width: parent.width - 2 * settings-dialog.content-inset;
-                height: max(0px, parent.height - 174px - settings-dialog.error-space);
-                resolution-index <=> root.gallery-resolution-draft;
-                frame-rate-index <=> root.gallery-frame-rate-draft;
-                bandwidth-index <=> root.gallery-bandwidth-draft;
-                error: root.gallery-settings-error;
-            }
             settings-error := Text {
                 visible: root.settings-save-error != "" || root.host-proxy-save-pending;
                 x: settings-dialog.content-inset; y: parent.height - 68px - self.height;
@@ -3859,7 +3448,7 @@ export component MainWindow inherits Window {
                     clicked => { if root.save-settings() { root.settings-open = false; root.self-host-settings-open = false; } }
                 }
             }
-            if root.window-active && root.settings-tab == 0 && root.settings-toggle-hint-visible: Rectangle {
+            if root.window-active && root.settings-toggle-hint-visible: Rectangle {
                 // Keep the immediate hint outside ScrollView's clipping area.
                 width: min(260px, parent.width - 16px);
                 height: max(28px, settings-toggle-hint-text.preferred-height + 12px);
@@ -4043,7 +3632,7 @@ export component MainWindow inherits Window {
             height: min(416px, parent.height - 32px);
             title: UiStrings.release-notes;
             header-status: "CrossDesk " + root.current-version;
-            close-label: MessageStrings.close;
+            close-label: UiStrings.close;
             close => { root.dismiss-release-welcome(); }
             VerticalLayout {
                 x: 24px; y: parent.content-top;
@@ -4086,7 +3675,7 @@ export component MainWindow inherits Window {
                     alignment: end;
                     SettingsButton {
                         width: max(80px, self.label-width);
-                        primary: true; text: MessageStrings.close;
+                        primary: true; text: UiStrings.close;
                         clicked => { root.dismiss-release-welcome(); }
                     }
                 }
@@ -4094,24 +3683,22 @@ export component MainWindow inherits Window {
         }
     }
 
-    // [custom] Full-canvas FlClash About page in workspace (modal overlay only in gallery-mode).
+    // [custom] Full-canvas FlClash About page in workspace.
     if root.about-open: Rectangle {
-        private property <length> dialog-width: root.gallery-mode ? min(480px, self.width - 40px) : self.width;
-        private property <length> dialog-height: root.gallery-mode ? min(520px, self.height - 32px) : self.height;
-        x: root.gallery-mode ? 0px : root.sidebar-width;
+        x: root.sidebar-width;
         y: 0px;
-        width: root.gallery-mode ? parent.width : parent.width - root.sidebar-width;
+        width: parent.width - root.sidebar-width;
         height: parent.height;
-        background: root.gallery-mode ? UiTheme.alert-scrim : UiTheme.page;
-        z: root.gallery-mode ? 46 : 36;
+        background: UiTheme.page;
+        z: 36;
         TouchArea { clicked => { focus-sink.focus(); } }
         if root.about-page != AboutPage.overview: AboutPanel {
-            embedded: !root.gallery-mode;
-            x: root.gallery-mode ? (parent.width - self.width) / 2 : 0px;
-            y: root.gallery-mode ? (parent.height - self.height) / 2 : 0px;
-            width: parent.dialog-width;
+            embedded: true;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
             min-height: 0px; max-height: parent.height;
-            height: parent.dialog-height;
+            height: parent.height;
             page <=> root.about-page;
             component-index <=> root.about-component-index;
             components: root.about-components;
@@ -4123,17 +3710,17 @@ export component MainWindow inherits Window {
             open-link(url) => { root.open-about-link(url); }
         }
         if root.about-page == AboutPage.overview: SettingsDialog {
-            x: root.gallery-mode ? (parent.width - self.width) / 2 : 0px;
-            y: root.gallery-mode ? (parent.height - self.height) / 2 : 0px;
-            width: parent.dialog-width;
+            x: 0px;
+            y: 0px;
+            width: parent.width;
             min-height: 0px; max-height: parent.height;
-            height: parent.dialog-height;
+            height: parent.height;
             background: UiTheme.page;
-            border-radius: root.gallery-mode ? UiRadius.alert : 0px;
-            drop-shadow-blur: root.gallery-mode ? 36px : 0px;
-            show-close-button: root.gallery-mode;
+            border-radius: 0px;
+            drop-shadow-blur: 0px;
+            show-close-button: false;
             title: UiStrings.about;
-            close-label: MessageStrings.close;
+            close-label: UiStrings.close;
             close => { root.about-open = false; }
 
             about-scroll := ScrollView {
@@ -4218,12 +3805,12 @@ export component MainWindow inherits Window {
                     }
                     AboutNavigationGroup {
                         AboutNavigationRow {
-                            grouped: true; title: FeedbackStrings.copy-current;
+                            grouped: true; title: UiStrings.diagnostic-copy-current;
                             clicked => { root.copy-diagnostic-report(false); }
                         }
                         AboutRowSeparator {}
                         AboutNavigationRow {
-                            grouped: true; title: FeedbackStrings.copy-failure;
+                            grouped: true; title: UiStrings.diagnostic-copy-failure;
                             clicked => { root.copy-diagnostic-report(true); }
                         }
                     }
@@ -4244,7 +3831,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     spacing: 8px;
                     // [custom] Back button returns from About sub-page to Settings.
-                    if !root.gallery-mode: SettingsButton {
+                    SettingsButton {
                         width: max(80px, self.label-width);
                         text: AboutStrings.back;
                         clicked => { root.about-open = false; }
@@ -4269,7 +3856,6 @@ export component MainWindow inherits Window {
                         clicked => { root.check-for-updates(); }
                         check-button-metrics := Text { visible: false; text: UiStrings.check-for-updates; font-size: 13px; }
                     }
-                    if root.gallery-mode: SettingsButton { width: 80px; primary: true; text: UiStrings.ok; clicked => { root.about-open = false; } }
                 }
             }
         }
@@ -4669,23 +4255,7 @@ export component MainWindow inherits Window {
     }
     }
 
-    if root.gallery-mode && root.gallery-network-open: GalleryNetworkDialog {
-        controller-system: root.gallery-controller-system;
-        x: 0px; y: root.titlebar-height;
-        width: parent.width; height: parent.height - self.y;
-        z: 100;
-        devices: root.gallery-network-devices;
-        close => { root.gallery-network-open = false; focus-sink.focus(); }
-    }
-
-    // Ignore clicks against moving cards and duplicate fullscreen requests.
-    if root.gallery-transitioning: TouchArea {
-        x: 0px; y: root.titlebar-height;
-        width: parent.width; height: parent.height - self.y;
-        z: 250;
-    }
-
-    if root.custom-titlebar && !root.gallery-fullscreen: FlatSurface {
+    if root.custom-titlebar: FlatSurface {
         x: 0px;
         y: 0px;
         width: root.width;

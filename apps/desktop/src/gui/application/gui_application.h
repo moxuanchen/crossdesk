@@ -58,7 +58,6 @@ private:
   static const char* AppVersion();
   void InitializeLogger();
   bool InitializeSettings();
-  void LoadHistoryWorkspace();
   bool InitializeSDL();
   void InitializeModules();
   void InitializeUi();
@@ -67,8 +66,8 @@ private:
   void PresentInitialMainWindow();
   void ShowMainWindow(const std::string& activation_token = {});
   bool MinimizeMainWindowToTray();
-  void BindMainCallbacks(bool gallery_window = false);
-  void BindTrustedDeviceCallbacks(bool gallery_window = false);
+  void BindMainCallbacks();
+  void BindTrustedDeviceCallbacks();
 #ifndef __OHOS__
   bool HandleFileDrag(StreamView& view, int button, int kind, VideoPoint position);
   void FinishFileDrag(StreamView& view);
@@ -90,7 +89,6 @@ private:
   uint64_t relay_generation_ = 0;
   void FinishHostProxySave(uint64_t request, bool accepted);
   uint64_t host_proxy_save_request_ = 0;
-  bool host_proxy_save_gallery_ = false;
   int host_proxy_draft_version_ = 0;
   std::string previous_host_proxy_;
   void PollHostPresence(uint64_t now);
@@ -103,8 +101,6 @@ private:
   void PollUpdateCheck();
   bool SessionWorkPending();
   std::string DiagnosticReport(bool failure) const;
-  void ExportDiagnosticLogs();
-  void PollDiagnosticExport();
   void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
   void HandlePasswordChangeResult();
@@ -114,32 +110,14 @@ private:
                     int uses = TemporaryPassword::unlimited);
   void SyncTemporaryPassword();
   bool invite_was_online_ = false;
-  void ShowGalleryWindow();
-  void CloseGalleryWindow();
-  void SyncWindowGeometry(bool gallery_window);
-  void ToggleGalleryFullscreen();
-  void RestoreWindowGeometry(bool before_show = false,
-                             bool gallery_window = false);
-  void SyncGallery();
-  void GalleryAction(const std::string& action, const std::string& value,
-                     bool gallery_window = true);
-  bool AddGalleryDevice(const std::string& id, const std::string& password,
-                        const std::string& group, bool remember_password, bool direct = false);
-  bool ImportGalleryRecent(const std::string& group);
-  void DeviceGroupAction(const std::string& action, const std::string& value,
-                         bool gallery_window);
-  bool SaveDeviceGroups(const std::string& new_group, bool gallery_window);
-  bool RenameGroup(const std::string& old_name, const std::string& new_name,
-                   bool gallery_window);
-  bool DeleteGroup(const std::string& name);
+  void SyncWindowGeometry();
+  void RestoreWindowGeometry(bool before_show = false);
   void ReleasePressedInput(bool preserve_local_ui = false);
   void ReleasePressedMouseButtons(bool relative = false, int only_button = 0);
   void EndGameMouse(StreamView& view);
   bool FlushGameMouseMotion(StreamView& view);
   void ReleaseControl(bool preserve_local_ui = false);
   void SyncAudioPlayback();
-  void SaveGalleryWindowState();
-  void SyncAnnouncements();
   void SyncConnectionDialog();
   void SyncPlatformDialogs();
   void SyncStreamWindows();
@@ -183,11 +161,11 @@ private:
   void SyncXWaylandWindowActivation();
 #endif
   void UpdateLocalization();
-  void ResetSettingsUi(bool gallery_window = false);
+  void ResetSettingsUi();
   bool SaveClipboardSyncSetting(bool enabled);
-  bool ValidateSelfHostedSettingsFromUi(bool gallery_window = false);
-  bool SaveSettingsFromUi(bool gallery_window = false);
-  bool PersistSettingsFromUi(bool gallery_window);
+  bool ValidateSelfHostedSettingsFromUi();
+  bool SaveSettingsFromUi();
+  bool PersistSettingsFromUi();
   void StopIdConnections();
   bool CanChangeIpOnlyPolicy() const;
   bool SaveNetworkAccess(bool enable_ip, bool only);
@@ -219,14 +197,14 @@ private:
   void CancelServerSwitch();
   void FinishServerSwitch(SwitchState state);
   void TickServerSwitch();
-  void ResetServerDraft(bool gallery);
-  void SelectDraftServer(bool gallery, int index);
+  void ResetServerDraft();
+  void SelectDraftServer(int index);
   void SyncServerControls();
-  std::vector<SignalServer> server_drafts_[2];
-  std::string draft_server_key_[2];
-  bool server_draft_dirty_[2]{};
-  void EditDraftServer(bool gallery, int index);
-  void RefreshServerDraft(bool gallery, int index);
+  std::vector<SignalServer> server_drafts_;
+  std::string draft_server_key_;
+  bool server_draft_dirty_ = false;
+  void EditDraftServer(int index);
+  void RefreshServerDraft(int index);
   std::string ServerCommand(const std::string& command);
 #if _WIN32 && CROSSDESK_PORTABLE
   void CheckPortableWindowsService();

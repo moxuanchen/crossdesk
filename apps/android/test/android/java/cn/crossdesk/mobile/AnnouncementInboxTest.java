@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.FutureTask;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.settings.AnnouncementInbox;
 
 public class AnnouncementInboxTest {
     private AnnouncementInbox inbox;

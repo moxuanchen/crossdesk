@@ -3,6 +3,7 @@ package cn.crossdesk.mobile;
 import org.json.JSONObject;
 import org.junit.Test;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.session.RemoteNetworkStatistics;
 
 public class NetworkStatisticsTest {
     static JSONObject report(int mode,boolean srtp,double rtt)throws Exception{

@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.session.NativeSession;
+import cn.crossdesk.mobile.update.RemoteVersionCheck;
 
 @RunWith(AndroidJUnit4.class)
 public class RemoteVersionCheckTest {

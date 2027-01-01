@@ -107,20 +107,12 @@ inline int ApplyMainWindowStrings(
   trust.set_trust(Text(localization::Literal("信任此设备", language)));
   trust.set_remove(Text(localization::Literal("移除信任", language)));
   trust.set_close(Text(localization::message_close[language]));
-  auto& feedback = window->global<ui::FeedbackStrings>();
-  feedback.set_title(Text(localization::Literal("反馈与建议", language)));
-  feedback.set_copy_current(Text(localization::Literal("复制诊断 ID", language)));
-  feedback.set_copy_failure(Text(localization::Literal("复制最近故障信息", language)));
-  feedback.set_copied(Text(localization::Literal("已复制到剪贴板", language)));
-  feedback.set_copy_failed(Text(localization::Literal("复制失败，请重试", language)));
-  feedback.set_github(Text(localization::Literal("前往 GitHub 反馈", language)));
-  feedback.set_github_hint(Text(localization::Literal("报告问题或提出功能建议。", language)));
-  feedback.set_export(Text(localization::Literal("导出诊断日志", language)));
-  feedback.set_export_hint(Text(localization::Literal("将 CrossDesk、MiniRTC 日志和基本版本信息保存为 ZIP 文件。", language)));
-  feedback.set_exporting(Text(localization::Literal("正在导出…", language)));
-  feedback.set_attachment_hint(Text(localization::Literal("请在 GitHub Issue 中附上导出的 ZIP 日志包，便于排查问题。", language)));
-  feedback.set_close(Text(localization::message_close[language]));
   auto& strings = window->global<ui::UiStrings>();
+  strings.set_close(Text(localization::message_close[language]));
+  strings.set_diagnostic_copy_current(Text(localization::Literal("复制诊断 ID", language)));
+  strings.set_diagnostic_copy_failure(Text(localization::Literal("复制最近故障信息", language)));
+  strings.set_diagnostic_copied(Text(localization::Literal("已复制到剪贴板", language)));
+  strings.set_diagnostic_copy_failed(Text(localization::Literal("复制失败，请重试", language)));
   strings.set_built_in_microphone(Text(localization::built_in_microphone[language]));
   strings.set_receive_microphone(Text(localization::receive_microphone[language]));
   strings.set_microphone_setup_description(Text(localization::microphone_setup_description[language]));
@@ -137,22 +129,6 @@ inline int ApplyMainWindowStrings(
   strings.set_save(Text(localization::save[language]));
   strings.set_copyright(Text(localization::copyright_notice[language]));
   strings.set_license(Text(localization::license_notice[language]));
-  auto& messages = window->global<ui::MessageStrings>();
-  messages.set_messages(Text(localization::messages[language]));
-  messages.set_unread(Text(localization::message_unread[language]));
-  messages.set_read(Text(localization::message_read[language]));
-  messages.set_read_all(Text(localization::message_read_all[language]));
-  messages.set_empty(Text(localization::message_empty[language]));
-  messages.set_select_message(Text(localization::message_select[language]));
-  messages.set_retry(Text(localization::Literal("重试", language)));
-  messages.set_loading(Text(localization::message_loading[language]));
-  messages.set_read_save_error(Text(localization::message_read_save_error[language]));
-  messages.set_close(Text(localization::message_close[language]));
-  messages.set_delete_message(Text(localization::message_delete[language]));
-  messages.set_delete_title(Text(localization::message_delete_title[language]));
-  messages.set_delete_confirmation(Text(localization::message_delete_confirmation[language]));
-  messages.set_delete_error(Text(localization::message_delete_error[language]));
-  messages.set_cancel(Text(localization::cancel[language]));
 
   strings.set_local_desktop(Text(localization::local_desktop[language]));
   strings.set_remote_desktop(Text(localization::remote_desktop[language]));
@@ -171,8 +147,6 @@ inline int ApplyMainWindowStrings(
   strings.set_connect(Text(localization::connect[language]));
   strings.set_settings(Text(localization::settings[language]));
   strings.set_about(Text(localization::about[language]));
-  strings.set_sponsorship_title(Text(localization::sponsorship_title[language]));
-  strings.set_sponsor_via_afdian(Text(localization::sponsor_via_afdian[language]));
   strings.set_ok(Text(localization::ok[language]));
   strings.set_bitrate_warning(Text(localization::Literal(
       "读取本地配置时，以下无效的起始码率已回落到默认值。", language)));

@@ -33,7 +33,51 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-import static cn.crossdesk.mobile.MobileUi.DANGER_FILL;
+import static cn.crossdesk.mobile.ui.MobileUi.DANGER_FILL;
+import cn.crossdesk.mobile.input.PointerSensitivity;
+import cn.crossdesk.mobile.input.RemoteKeyboardInput;
+import cn.crossdesk.mobile.input.RemoteMouseInput;
+import cn.crossdesk.mobile.input.RemotePhysicalKeyboard;
+import cn.crossdesk.mobile.input.RemoteShortcuts;
+import cn.crossdesk.mobile.input.VirtualMouseBar;
+import cn.crossdesk.mobile.input.VirtualMousePreference;
+import cn.crossdesk.mobile.session.BackgroundSession;
+import cn.crossdesk.mobile.session.ClipboardDialog;
+import cn.crossdesk.mobile.session.NativeSession;
+import cn.crossdesk.mobile.session.RemoteCursorBitmap;
+import cn.crossdesk.mobile.session.RemoteDisplayResolutions;
+import cn.crossdesk.mobile.session.RemoteNetworkStatistics;
+import cn.crossdesk.mobile.session.RemoteOrientation;
+import cn.crossdesk.mobile.session.RemotePictureInPicture;
+import cn.crossdesk.mobile.session.RemoteSessionService;
+import cn.crossdesk.mobile.session.RemoteVideoSettings;
+import cn.crossdesk.mobile.session.RemoteVideoView;
+import cn.crossdesk.mobile.session.SessionControls;
+import cn.crossdesk.mobile.session.WindowsUnlockController;
+import cn.crossdesk.mobile.settings.AboutPages;
+import cn.crossdesk.mobile.settings.DirectConnectionConfig;
+import cn.crossdesk.mobile.settings.PrivacyPolicyDocument;
+import cn.crossdesk.mobile.settings.RecentConnectionPresence;
+import cn.crossdesk.mobile.settings.RecentConnections;
+import cn.crossdesk.mobile.settings.RecentConnectionsUi;
+import cn.crossdesk.mobile.settings.RemotePreviewStore;
+import cn.crossdesk.mobile.settings.SessionSettingsUi;
+import cn.crossdesk.mobile.settings.SettingsUi;
+import cn.crossdesk.mobile.ui.FlDialog;
+import cn.crossdesk.mobile.ui.FlNavigationDock;
+import cn.crossdesk.mobile.ui.FlPressEffect;
+import cn.crossdesk.mobile.ui.FlSnapSheet;
+import cn.crossdesk.mobile.ui.FlSwitch;
+import cn.crossdesk.mobile.ui.FlToastHost;
+import cn.crossdesk.mobile.ui.FlTopBar;
+import cn.crossdesk.mobile.ui.HomeLayout;
+import cn.crossdesk.mobile.ui.MobileUi;
+import cn.crossdesk.mobile.ui.PageHost;
+import cn.crossdesk.mobile.ui.PrivacyConsentDialog;
+import cn.crossdesk.mobile.ui.SegmentedControl;
+import cn.crossdesk.mobile.ui.ThemeMode;
+import cn.crossdesk.mobile.update.AppUpdateChecker;
+import cn.crossdesk.mobile.update.AppUpdateInstaller;
 
 public final class MainActivity extends Activity implements NativeSession.Listener {
     private MobileUi ui;
@@ -66,16 +110,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private boolean loadingAccessPassword;
     private static final java.util.concurrent.ExecutorService CREDENTIAL_IO =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> new Thread(r, "CrossDesk credentials"));
-    static final String FIXED_PICTURE = "fixedPicture";
+    public static final String FIXED_PICTURE = "fixedPicture";
     private static final String AUTO_PICTURE_IN_PICTURE = "autoPictureInPicture";
     private static final String RIGHT_CTRL_AS_WIN = "rightCtrlAsWin", ALT_CAPS_AS_ALT_TAB = "altCapsAsAltTab";
     // [custom] Switchable IP-direct-only mode (default on) & configurable default direct port (default 52888).
     private static final String IP_DIRECT_ONLY = DirectConnectionConfig.IP_DIRECT_ONLY;
     private static final String DIRECT_PORT = DirectConnectionConfig.DIRECT_PORT;
     private static final int DEFAULT_DIRECT_PORT = DirectConnectionConfig.DEFAULT_DIRECT_PORT;
-    boolean isIpDirectOnly() { return DirectConnectionConfig.isIpDirectOnly(preferences); }
-    int directPort() { return DirectConnectionConfig.directPort(preferences); }
-    static String[] splitDirectEndpoint(String value) { return DirectConnectionConfig.splitDirectEndpoint(value); }
+    public boolean isIpDirectOnly() { return DirectConnectionConfig.isIpDirectOnly(preferences); }
+    public int directPort() { return DirectConnectionConfig.directPort(preferences); }
+    public static String[] splitDirectEndpoint(String value) { return DirectConnectionConfig.splitDirectEndpoint(value); }
     private SharedPreferences preferences;
     private ThemeMode.Choice themeMode;
     private String settingsDeviceId;
@@ -317,25 +361,25 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if ("home".equals(page) && remote!=null) state.putString("themeRemoteInput",remote.getText().toString());
         if ("home".equals(page) && remotePort!=null) state.putString("themeRemotePortInput",remotePort.getText().toString());
     }
-    int dp(float value){return ui.dp(value);}
-    LinearLayout column(){return ui.column();}
-    LinearLayout row(){return ui.row();}
-    TextView text(String title,int size,boolean bold){return ui.text(title,size,bold);}
-    String serverKey(){return host+":"+port;}
-    void toast(String value){showToast(value, FlToastHost.Tone.INFO);}
-    MobileUi ui(){return ui;}
-    RecentConnections history(){return history;}
-    NativeSession session(){return session;}
-    SessionControls controls(){return controls;}
-    RemoteVideoView video(){return video;}
-    String connectedRemote(){return connectedRemote;}
-    boolean isResumedForUnlock(){return resumed;}
-    RecentConnectionPresence recentPresence(){return recentPresence;}
-    RemotePreviewStore previews(){return previews;}
-    java.util.List<Runnable> previewCards(){return previewCards;}
-    SharedPreferences preferences(){return preferences;}
-    void setSettingsDeviceId(String id){settingsDeviceId=id;}
-    void showToast(String value, FlToastHost.Tone tone){
+    public int dp(float value){return ui.dp(value);}
+    public LinearLayout column(){return ui.column();}
+    public LinearLayout row(){return ui.row();}
+    public TextView text(String title,int size,boolean bold){return ui.text(title,size,bold);}
+    public String serverKey(){return host+":"+port;}
+    public void toast(String value){showToast(value, FlToastHost.Tone.INFO);}
+    public MobileUi ui(){return ui;}
+    public RecentConnections history(){return history;}
+    public NativeSession session(){return session;}
+    public SessionControls controls(){return controls;}
+    public RemoteVideoView video(){return video;}
+    public String connectedRemote(){return connectedRemote;}
+    public boolean isResumedForUnlock(){return resumed;}
+    public RecentConnectionPresence recentPresence(){return recentPresence;}
+    public RemotePreviewStore previews(){return previews;}
+    public java.util.List<Runnable> previewCards(){return previewCards;}
+    public SharedPreferences preferences(){return preferences;}
+    public void setSettingsDeviceId(String id){settingsDeviceId=id;}
+    public void showToast(String value, FlToastHost.Tone tone){
         if (toastHost != null) toastHost.show(value, tone);
         else Toast.makeText(this, value, Toast.LENGTH_SHORT).show();
     }
@@ -513,14 +557,14 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             getWindow().getDecorView().setSystemUiVisibility(flags);
         }
     }
-    EditText field(String hint,int type){
+    public EditText field(String hint,int type){
         return field(ui, hint, type);
     }
-    EditText field(MobileUi fieldUi,String hint,int type){
+    public EditText field(MobileUi fieldUi,String hint,int type){
         EditText v=new EditText(this);v.setHint(hint);v.setContentDescription(hint);v.setInputType(type);v.setSingleLine(true);v.setTextSize(15);v.setTextColor(fieldUi.ink);v.setHintTextColor(fieldUi.secondary);
         v.setPadding(dp(14),0,dp(14),0);v.setBackground(fieldUi.fieldBackground());v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);return v;
     }
-    CheckBox styledCheckBox(String label) {
+    public CheckBox styledCheckBox(String label) {
         CheckBox box = new CheckBox(this);
         box.setText(label);
         box.setTextColor(ui.ink);
@@ -591,7 +635,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         return content;
     }
-    LinearLayout formPage(String name, String title, Runnable back) {
+    public LinearLayout formPage(String name, String title, Runnable back) {
         installRoot(name, false);
         LinearLayout bar = navigationBar(title, back);
         ScrollView scroll = new ScrollView(this);
@@ -607,13 +651,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         attachTopBar(new FlTopBar(ui, bar, 54, 720), scroll, content, dp(10));
         return content;
     }
-    LinearLayout section(LinearLayout content,String title){
+    public LinearLayout section(LinearLayout content,String title){
         return section(content,title,MobileUi.SETTINGS_CARD_RADIUS);
     }
-    LinearLayout section(LinearLayout content,String title,int radius){
+    public LinearLayout section(LinearLayout content,String title,int radius){
         return section(content,title,radius,null);
     }
-    LinearLayout section(LinearLayout content,String title,int radius,String help){
+    public LinearLayout section(LinearLayout content,String title,int radius,String help){
         if(!title.isEmpty()){
             TextView label=text(title,13,true);label.setTextColor(ui.secondary);label.setPadding(dp(12),dp(12),dp(12),dp(6));
             if (Build.VERSION.SDK_INT >= 28) label.setAccessibilityHeading(true);
@@ -622,8 +666,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         LinearLayout card=column();ui.card(card,radius);content.addView(card);return card;
     }
-    void footer(LinearLayout content,String title){TextView v=text(title,12,false);v.setTextColor(ui.secondary);v.setLineSpacing(dp(3),1);v.setPadding(dp(12),dp(6),dp(12),dp(10));content.addView(v);}
-    LinearLayout link(LinearLayout parent,String title,String detail,Runnable action){
+    public void footer(LinearLayout content,String title){TextView v=text(title,12,false);v.setTextColor(ui.secondary);v.setLineSpacing(dp(3),1);v.setPadding(dp(12),dp(6),dp(12),dp(10));content.addView(v);}
+    public LinearLayout link(LinearLayout parent,String title,String detail,Runnable action){
         LinearLayout item=linkRow(parent,title,detail);
         item.setOnClickListener(v->action.run());
         return item;
@@ -641,7 +685,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private void updateHomeOrientation(){
         remoteOrientation.reset(this);
     }
-    void home(String message){
+    public void home(String message){
         backAction=null;updateHomeOrientation();installRoot("home",false);
         LinearLayout toolbar=row();toolbar.setPadding(dp(16),dp(10),dp(16),dp(4));
         toolbar.addView(ui.pageTitle("CrossDesk"),new LinearLayout.LayoutParams(0,-2,1));
@@ -819,13 +863,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         connectionDialog.setOnDismissListener(dialog -> connectionDialog = null);
     }
     private String id(){String value=remote.getText().toString().trim();return value.matches("[0-9 ]+")?value.replace(" ",""):value;}
-    static String formatId(String value) {
+    public static String formatId(String value) {
         String target = value.replace(" ", "");
         return target.matches("[0-9]{1,9}") ? target.replaceAll("(.{3})(?=.)", "$1 ") : value;
     }
     private void renderRecentConnections() { if (recentUi != null) recentUi.render(); }
     private void showRecentFilter() { if (recentUi != null) recentUi.showFilter(); }
-    LinearLayout passwordInputRow(MobileUi rowUi, String hint, int heightDp, EditText[] out) {
+    public LinearLayout passwordInputRow(MobileUi rowUi, String hint, int heightDp, EditText[] out) {
         LinearLayout passwordRow = rowUi.row();
         passwordRow.setBackground(rowUi.background(rowUi.block, 14));
         // Disable IME suggestions & allow visibility toggle so space characters in Windows lock passwords are preserved and verifiable.
@@ -864,13 +908,13 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }
         promptConnection(id(), connectViewOnly, fallbackPort, true);
     }
-    void promptConnection(String id){
+    public void promptConnection(String id){
         promptConnection(id, connectViewOnly, directPort(), false);
     }
-    void promptConnection(String id, boolean viewOnly){
+    public void promptConnection(String id, boolean viewOnly){
         promptConnection(id, viewOnly, directPort(), false);
     }
-    void promptConnection(String id, boolean viewOnly, int fallbackPort, boolean fromHomeInput){
+    public void promptConnection(String id, boolean viewOnly, int fallbackPort, boolean fromHomeInput){
         if (session != null || (passwordDialog != null && passwordDialog.isShowing()) ||
                 (privacyDialog != null && privacyDialog.isShowing())) return;
         hideKeyboard();
@@ -1232,7 +1276,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 true, checked -> recreateForTheme());
     }
 
-    void globalSessionSettings() {
+    public void globalSessionSettings() {
         SettingsUi rows = new SettingsUi(ui);
         LinearLayout content = formPage("settings-session", L10n.tr("会话设置"), this::settings);
         showProfileSelector(content, null);
@@ -1506,7 +1550,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             else if(++previewAttempts>=3)previewCapture=null;
         });
     }
-    SegmentedControl segments(String[] titles,int selected,boolean enabled,java.util.function.IntConsumer changed){
+    public SegmentedControl segments(String[] titles,int selected,boolean enabled,java.util.function.IntConsumer changed){
         return new SegmentedControl(ui,titles,selected,enabled,changed);
     }
     private boolean saveNetworkSettings(boolean custom, EditText address, EditText number, EditText proxy, boolean full) {
@@ -1557,20 +1601,20 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         View inner = doc.getChildCount() > 0 ? doc.getChildAt(0) : null;
         attachTopBar(topBar, doc, inner, dp(8));
     }
-    String applicationVersion(){
+    public String applicationVersion(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException error){return "";}
     }
-    View updateDot(){View dot=new View(this);dot.setBackground(ui.background(DANGER_FILL,4));dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return dot;}
+    public View updateDot(){View dot=new View(this);dot.setBackground(ui.background(DANGER_FILL,4));dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return dot;}
     // [custom] In IP-direct-only mode, local sessions do not contact official servers,
     // so bypass the official network consent gate for local features (unlock, clipboard, PiP).
-    boolean hasNetworkConsent(){return isIpDirectOnly() || preferences.getBoolean("networkConsent",false);}
-    void checkAppUpdates(){
+    public boolean hasNetworkConsent(){return isIpDirectOnly() || preferences.getBoolean("networkConsent",false);}
+    public void checkAppUpdates(){
         // [custom] Strictly manual update check against custom GitHub Releases;
         // allowed directly in IP-direct-only mode without official network consent.
         if (appUpdateInstaller != null && appUpdateInstaller.isBusy()) return;
         appUpdates.checkManual();
     }
-    void downloadOrInstallAppUpdate() {
+    public void downloadOrInstallAppUpdate() {
         if (appUpdateInstaller == null) return;
         if (appUpdateInstaller.isBusy()) {
             appUpdateInstaller.cancel();
@@ -1696,7 +1740,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(saved==null)source.sendFiles(pickedFiles(data));
         else if(isDocumentUri(data.getData()))source.saveFile(saved,data.getData());
     }
-    static Set<Uri> pickedFiles(Intent data){
+    public static Set<Uri> pickedFiles(Intent data){
         Set<Uri> uris=new LinkedHashSet<>();
         ClipData clip=data.getClipData();
         if(clip!=null)for(int i=0;i<clip.getItemCount();i++){
@@ -1722,7 +1766,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void controlFeedback(String message){
         toast(message);
     }
-    void updateClipboardFocus() {
+    public void updateClipboardFocus() {
         if (session == null) return;
         boolean focused = hasWindowFocus() || (clipboardDialog != null &&
                 clipboardDialog.isShowing() && clipboardDialog.getWindow().getDecorView().hasWindowFocus());
@@ -1834,7 +1878,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     @Override public void ended(String reason){
         if(session!=null)end(reason);
     }
-    void copyDiagnostics(boolean failure) {
+    public void copyDiagnostics(boolean failure) {
         String directory = new java.io.File(getNoBackupFilesDir(), "diagnostics").getAbsolutePath();
         String version = applicationVersion();
         String targetHost = host;
@@ -1908,7 +1952,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         if(!displayResolutions.pending)cancelDisplayResolutionTimeout();
         if(controls!=null)controls.displayResolutions(displayResolutions,selectedDisplay);
     }
-    RemoteVideoSettings loadVideoDefaults(SharedPreferences defaults) {
+    public RemoteVideoSettings loadVideoDefaults(SharedPreferences defaults) {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         return new RemoteVideoSettings(defaults, Math.max(metrics.widthPixels, metrics.heightPixels));
     }
@@ -2076,7 +2120,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 && !windowsUnlock.isDialogShowing() && clipboardDialog == null && hasWindowFocus();
     }
 
-    void syncKeyboardCapture() {
+    public void syncKeyboardCapture() {
         if (Build.VERSION.SDK_INT < 36 || Build.VERSION.SDK_INT_FULL < Build.VERSION_CODES_FULL.BAKLAVA_1) return;
         View focus = getCurrentFocus();
         boolean capture = acceptsRemoteKeys() && "windows".equals(hostPlatform) &&
@@ -2142,8 +2186,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         return true;
     }
 
-    void releaseKeys() { physicalKeyboard.releaseAll(); }
-    void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
+    public void releaseKeys() { physicalKeyboard.releaseAll(); }
+    public void navigateBack(){if(backAction==null)return;navigatingBack=true;try{backAction.run();}finally{navigatingBack=false;}}
     private void back() {
         if (session != null && ready) {
             if (!session.isVideoReady()) end("");

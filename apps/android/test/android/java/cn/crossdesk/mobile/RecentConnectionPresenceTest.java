@@ -5,6 +5,7 @@ import org.json.JSONObject;
 import org.junit.Test;
 import java.util.ArrayList;
 import static org.junit.Assert.*;
+import cn.crossdesk.mobile.settings.RecentConnectionPresence;
 
 public class RecentConnectionPresenceTest {
     private static JSONArray records(String... ids)throws Exception{
