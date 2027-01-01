@@ -24,7 +24,7 @@ rule("crossdesk.about_resources")
         local mini_revision = git(mini_root, {"rev-parse", "HEAD"})
         local mini_source = "https://github.com/kunkundi/minirtc" ..
             (mini_revision ~= "" and "/tree/" .. mini_revision or "")
-        local catalog = json.decode(read("apps/ios/CrossDeskMobile/Resources/ThirdPartyLicenses.json"))
+        local catalog = json.decode(read("deps/ThirdPartyLicenses.json"))
         local known = {}
         for _, component in ipairs(catalog.components) do known[component.id] = component end
 
@@ -68,13 +68,6 @@ rule("crossdesk.about_resources")
                 license = "MIT", sourceURL = "https://github.com/GPUOpen-LibrariesAndSDKs/AMF",
                 documents = {{title = "MIT", text = os.isfile(license_path) and io.readfile(license_path)
                     or read("apps/desktop/resources/windows/AMF-LICENSE.txt")}}
-            })
-        end
-        if target:is_plat("macosx") then
-            table.insert(components, {
-                id = "snug", name = "Snug (virtual display)", version = "2.8.0",
-                license = "MIT", sourceURL = "https://github.com/zephyr4123/snug/tree/v2.8.0",
-                documents = {{title = "MIT", text = read("apps/desktop/resources/macos/Snug-LICENSE.txt")}}
             })
         end
         local seen = {}

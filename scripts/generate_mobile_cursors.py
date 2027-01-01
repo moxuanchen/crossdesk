@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Android and Harmony touch-pointer vectors from the same hotspot geometry."""
+"""Build Android touch-pointer vectors from hotspot geometry."""
 import argparse
 from pathlib import Path
 import xml.etree.ElementTree as ET
@@ -72,20 +72,9 @@ def android(output):
     ET.ElementTree(root).write(target, encoding='utf-8', xml_declaration=True)
 
 
-def harmony(output):
-    output.mkdir(parents=True, exist_ok=True)
-    for value, (layers, angle) in enumerate(GLYPHS):
-        root = ET.Element('svg', xmlns='http://www.w3.org/2000/svg', width='48', height='48', viewBox='0 0 48 48')
-        group = ET.SubElement(root, 'g', transform=f'translate(24 24) rotate({angle})')
-        for path, fill, stroke, width in layers:
-            ET.SubElement(group, 'path', d=path, fill=fill, stroke=stroke, **{
-                'stroke-width': str(width), 'stroke-linecap': 'round', 'stroke-linejoin': 'round'})
-        ET.ElementTree(root).write(output / f'{value}.svg', encoding='utf-8', xml_declaration=True)
-
-
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('platform', choices=['android', 'harmony'])
+    parser.add_argument('platform', choices=['android'])
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
-    (android if args.platform == 'android' else harmony)(args.output)
+    android(args.output)

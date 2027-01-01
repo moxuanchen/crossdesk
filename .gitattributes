@@ -3,4 +3,3 @@
 *.lua linguist-language=Xmake
 PRIVACY.md text eol=lf
 deps/thirdparty/slint/patches/*.patch text eol=lf whitespace=-blank-at-eol
-apps/harmony/desktop-port/*.patch text eol=lf whitespace=-blank-at-eol

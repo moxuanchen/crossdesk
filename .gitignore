@@ -2,17 +2,15 @@
 .xmake/
 .xmake-toolchain-cache/
 build/
-apps/ios/Vendor/
-apps/ios/DerivedData*/
-apps/ios/.xmake/
 xcuserdata/
 *.xcuserstate
+
+# Python cache
+__pycache__/
+*.pyc
 
 # MacOS Cache
 .DS_Store
 
 # VSCode cache
 .vscode
-
-# CLI npm dependencies
-node_modules/

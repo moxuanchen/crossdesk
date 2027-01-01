@@ -26,18 +26,6 @@ function setup_targets()
         end
         assert(slint, "the Slint package is required to copy its runtime")
         local runtime_dir = path.join(slint:installdir(), "lib")
-        if target:is_plat("linux", "macosx") then
-            -- Same-version Slint builds can contain different platform fixes.
-            local library = target:is_plat("macosx") and "libslint_cpp.dylib" or "libslint_cpp.so"
-            local runtime = path.join(runtime_dir, library)
-            assert(os.isfile(runtime), "Slint runtime not found: " .. runtime)
-            -- Replace atomically for concurrent linkers and macOS code signing.
-            os.mkdir(target:targetdir())
-            local staged = path.join(target:targetdir(), path.filename(os.tmpfile()))
-            os.cp(runtime, staged)
-            os.mv(staged, path.join(target:targetdir(), library))
-            return
-        end
         local runtime_dll = path.join(runtime_dir, "slint_cpp.dll")
         assert(os.isfile(runtime_dll), "Slint runtime not found: " .. runtime_dll)
         import("utils.binary.deplibs")
@@ -53,11 +41,7 @@ function setup_targets()
     end
 
     rule("crossdesk.slint_runtime")
-        if is_plat("linux", "macosx") then
-            -- The linker may search the output directory before the package.
-            -- Stage the selected runtime before it can resolve an older copy.
-            before_link(copy_slint_runtime)
-        elseif is_plat("windows") then
+        if is_plat("windows") then
             after_build(copy_slint_runtime)
         end
     rule_end()
@@ -107,14 +91,9 @@ function setup_targets()
         add_packages("openssl3", {public = true})
         add_includedirs("apps/desktop/src/common", {public = true})
         add_files("apps/desktop/src/common/credential_store.cpp")
-        if is_os("macosx") then
-            add_files("apps/desktop/src/platform/macos/credential_store.mm", {mxxflags = "-fobjc-arc"})
-            add_frameworks("Foundation", "Security", {public = true})
-        elseif is_os("windows") then
+        if is_os("windows") then
             add_deps("rd_log")
             add_syslinks("Advapi32", {public = true})
-        elseif is_os("linux") then
-            add_syslinks("dl", {public = true})
         end
 
     target("desktop_common")
@@ -132,25 +111,6 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/desktop_automation.cpp",
                 "apps/desktop/src/platform/windows/drop_directory.cpp")
             add_syslinks("Advapi32", "Wtsapi32", "Ole32", "OleAut32", "Uiautomationcore", "Shell32", "Uuid", {public = true})
-        elseif is_os("macosx") then
-            add_files("apps/desktop/src/platform/macos/system_info.cpp",
-                "apps/desktop/src/platform/macos/screen_lock.cpp",
-                "apps/desktop/src/platform/macos/desktop_automation.mm")
-            add_files("apps/desktop/src/platform/macos/drop_directory.mm", {mxxflags = "-fobjc-arc"})
-            add_frameworks("AppKit", "ApplicationServices", "Security", "CoreFoundation", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/system_info.cpp",
-                "apps/desktop/src/platform/linux/screen_lock.cpp",
-                "apps/desktop/src/platform/linux/desktop_automation.cpp",
-                "apps/desktop/src/platform/linux/common/*.cpp")
-            add_includedirs("apps/desktop/src/platform/linux/common")
-            add_syslinks("Xi", "xcb", "dl", {public = true})
-            -- libatspi uses the system GLib. Importing its pkg-config GLib link
-            -- would move MiniRTC's static GLib after its iconv and PCRE2 dependencies.
-            add_packages("atspi", {public = true, links = "atspi"})
-            on_load(function (target)
-                if target:pkg("atspi") then target:add("defines", "CROSSDESK_HAS_ATSPI=1") end
-            end)
         end
         add_includedirs("apps/desktop/src/common", {public = true})
 
@@ -165,29 +125,7 @@ function setup_targets()
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/path_backend.cpp")
             add_syslinks("Shell32", "Ole32")
-        elseif is_os("macosx") then
-            add_files("apps/desktop/src/platform/macos/path_backend.cpp")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/path_backend.cpp")
         end
-
-    target("macos_keyboard_modifier_state_test")
-        set_kind("binary")
-        set_default(false)
-        add_includedirs("apps/desktop/src/platform/macos/input")
-        add_files("apps/desktop/tests/macos_keyboard_modifier_state_test.cpp")
-
-    if is_os("macosx") then
-        target("macos_keyboard_capturer_test")
-            set_kind("binary")
-            set_default(false)
-            add_includedirs("apps/desktop/src/platform/macos/input",
-                "apps/desktop/src/platform/common/input",
-                "apps/desktop/src/device_controller", "apps/desktop/src/common",
-                "apps/desktop/src/log", "libs/wire/include")
-            add_files("apps/desktop/tests/macos_keyboard_capturer_test.cpp")
-            add_frameworks("ApplicationServices", "Carbon", "IOKit")
-    end
 
     target("cursor_position_test")
         set_kind("binary")
@@ -204,9 +142,6 @@ function setup_targets()
             add_files("apps/desktop/src/platform/windows/single_instance.cpp")
             add_files("apps/desktop/src/platform/windows/gui/instance_activation.cpp")
             add_syslinks("Advapi32", "User32")
-        else
-            add_files("apps/desktop/src/platform/common/posix_single_instance.cpp")
-            add_files("apps/desktop/src/platform/common/posix_instance_activation.cpp")
         end
 
     target("repository_structure_test")
@@ -257,18 +192,6 @@ function setup_targets()
             add_syslinks("user32")
     end
 
-    if is_os("macosx") then
-        target("macos_keyboard_tap_state_test")
-            set_kind("binary")
-            set_default(false)
-            add_includedirs("apps/desktop/src/platform/macos/input",
-                "apps/desktop/src/platform/common/input",
-                "apps/desktop/src/device_controller", "apps/desktop/src/common",
-                "apps/desktop/src/log", "libs/wire/include")
-            add_files("apps/desktop/tests/macos_keyboard_tap_state_test.cpp")
-            add_frameworks("ApplicationServices", "Carbon", "IOKit")
-    end
-
     target("windows_sas_guard_test")
         set_kind("binary")
         set_default(false)
@@ -303,37 +226,6 @@ function setup_targets()
             "apps/desktop/src/gui/assets/localization")
         add_files("apps/desktop/tests/slint_ui_smoke_test.cpp")
         add_rules("crossdesk.slint_runtime")
-
-    if is_os("linux") then
-        target("linux_unicode_hex_input_test")
-            set_kind("binary")
-            set_languages("c++17")
-            set_default(false)
-            add_includedirs("apps/desktop/src/platform/linux/input", "libs/wire/include")
-            add_files("apps/desktop/tests/linux_unicode_hex_input_test.cpp")
-
-        target("linux_x11_capture_recovery_test")
-            set_kind("binary")
-            set_default(false)
-            add_packages("libyuv")
-            add_includedirs("apps/desktop/src/common", "apps/desktop/src/log",
-                "apps/desktop/src/screen_capturer", "apps/desktop/src/device_controller",
-                "apps/desktop/src/platform/linux/common", "libs/wire/include",
-                "deps/submodules/minirtc/src/api")
-            add_syslinks("X11", "Xext", "Xrandr", "Xfixes", "Xtst", "pthread")
-            add_files("apps/desktop/tests/linux_x11_capture_recovery_test.cpp")
-    end
-
-    if is_os("linux") and is_arch("x86_64") and is_config("USE_CUDA", true) then
-        target("linux_cuda_graphics_test")
-            set_kind("binary")
-            set_default(false)
-            add_packages("spdlog")
-            add_includedirs("apps/desktop/src", "apps/desktop/src/log",
-                "deps/submodules/minirtc/src/api")
-            add_files("apps/desktop/tests/linux_cuda_graphics_test.cpp",
-                "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp")
-    end
 
     target("slint_stream_render_test")
         set_kind("binary")
@@ -370,10 +262,6 @@ function setup_targets()
         add_files("apps/desktop/tests/version_checker_test.cpp",
             "apps/desktop/src/version_checker/version_checker.cpp",
             "apps/desktop/src/version_checker/linux_update_download.cpp")
-        if is_os("macosx") then
-            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-            add_frameworks("Security", "CoreFoundation")
-        end
 
     target("update_checker_test")
         set_kind("binary")
@@ -394,13 +282,6 @@ function setup_targets()
             add_includedirs("apps/desktop/src/platform/windows/input",
                 "apps/desktop/src/platform/windows/service")
             add_syslinks("Wtsapi32", "Ole32", {public = true})
-        elseif is_os("macosx") then
-            add_files("apps/desktop/src/platform/macos/privacy/*.mm")
-            add_mxxflags("-fobjc-arc")
-            add_frameworks("AppKit", "ApplicationServices", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/privacy/*.cpp")
-            add_syslinks("Xi", {public = true})
         end
 
     if is_os("windows") then
@@ -440,41 +321,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/virtual_display")
             add_syslinks("Setupapi", "RuntimeObject", "PowrProf", {public = true})
-        elseif is_os("macosx") then
-            add_deps("privacy")
-            add_mxxflags("-fobjc-arc")
-            add_files("apps/desktop/src/platform/macos/screen_capturer/*.cpp",
-                "apps/desktop/src/platform/macos/screen_capturer/*.mm",
-                "apps/desktop/src/platform/macos/virtual_display/*.mm")
-            add_includedirs("apps/desktop/src/platform/macos/screen_capturer",
-                "deps/submodules/minirtc/src/media/resolution_adapter")
-        elseif is_os("linux") then
-            add_deps("privacy")
-            add_packages("libyuv")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_linux.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_x11.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/display_resolution_linux.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_drm.cpp")
-            add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_factory.cpp")
-            if is_config("USE_WAYLAND", true) then
-                add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_wayland.cpp")
-                add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_wayland_portal.cpp")
-                add_files("apps/desktop/src/platform/linux/screen_capturer/screen_capturer_wayland_pipewire.cpp")
-            end
-            add_includedirs("apps/desktop/src/platform/linux/screen_capturer",
-                "apps/desktop/src/platform/linux/common")
         end
-
-    if is_os("linux") then
-        target("headless_console")
-            set_kind("object")
-            add_deps("rd_log", "config_center", "assets")
-            add_includedirs("apps/desktop/src", {public = true})
-            add_files("apps/desktop/src/platform/linux/headless/headless_console.cpp",
-                "apps/desktop/src/platform/linux/headless/headless_settings.cpp")
-        target_end()
-
-    end
 
     target("speaker_capturer")
         set_kind("object")
@@ -486,15 +333,6 @@ function setup_targets()
             add_syslinks("Mmdevapi", {public = true})
             add_files("apps/desktop/src/platform/windows/speaker_capturer/*.cpp")
             add_includedirs("apps/desktop/src/platform/windows/speaker_capturer")
-        elseif is_os("macosx") then
-            add_packages("libsdl3")
-            add_files("apps/desktop/src/platform/macos/speaker_capturer/*.cpp")
-            add_files("apps/desktop/src/platform/macos/speaker_capturer/*.mm",
-                {mxxflags = "-fobjc-arc"})
-            add_includedirs("apps/desktop/src/platform/macos/speaker_capturer")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/speaker_capturer/*.cpp")
-            add_includedirs("apps/desktop/src/platform/linux/speaker_capturer")
         end
 
     target("device_controller")
@@ -514,23 +352,6 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/input/keyboard",
                 "apps/desktop/src/platform/windows/input")
             add_syslinks("Wtsapi32", "oleacc", "oleaut32", "ole32", {public = true})
-        elseif is_os("macosx") then
-            add_frameworks("Carbon", {public = true})
-            add_files("apps/desktop/src/platform/macos/input/mouse/*.cpp",
-                "apps/desktop/src/platform/macos/input/keyboard/*.cpp",
-                "apps/desktop/src/platform/macos/input/device_controller_factory.cpp")
-            add_includedirs("apps/desktop/src/platform/macos/input/mouse",
-                "apps/desktop/src/platform/macos/input/keyboard",
-                "apps/desktop/src/platform/macos/input")
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/input/mouse/*.cpp",
-                "apps/desktop/src/platform/linux/input/keyboard/*.cpp",
-                "apps/desktop/src/platform/linux/input/device_controller_factory.cpp")
-            add_syslinks("Xi", "xkbcommon", {public = true})
-            add_includedirs("apps/desktop/src/platform/linux/input/mouse",
-                "apps/desktop/src/platform/linux/input/keyboard",
-                "apps/desktop/src/platform/linux/input",
-                "apps/desktop/src/platform/linux/common")
         end
 
     target("thumbnail")
@@ -550,11 +371,6 @@ function setup_targets()
             end
             add_files("apps/desktop/src/platform/windows/autostart.cpp")
             add_syslinks("Advapi32", "Ole32", "OleAut32", "Taskschd", {public = true})
-        elseif is_os("macosx") then
-            add_files("apps/desktop/src/platform/macos/autostart.mm")
-            add_frameworks("Foundation", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/autostart.cpp")
         end
         add_includedirs("apps/desktop/src")
         add_includedirs("apps/desktop/src/autostart", {public = true})
@@ -611,36 +427,14 @@ function setup_targets()
         set_kind("object")
         add_packages("nlohmann_json")
         add_deps("rd_log", "autostart", "private_file", "desktop_credentials")
-        if is_os("macosx") then add_frameworks("SystemConfiguration", {public = true}) end
-        if is_os("windows") then add_syslinks("winhttp", "crypt32", {public = true}) end
-        if is_os("linux") then
-            add_deps("linux_runtime_daemon")
-        elseif is_os("windows") then
+        if is_os("windows") then
+            add_syslinks("winhttp", "crypt32", {public = true})
             add_deps("windows_runtime_daemon")
-        elseif is_os("macosx") then
-            add_deps("macos_runtime_daemon")
         end
         add_files("apps/desktop/src/config_center/*.cpp")
         add_includedirs("apps/desktop/src", "apps/desktop/src/config_center",
             "libs/controller/include", "deps/submodules/minirtc/src/api",
             {public = true})
-
-    if is_os("linux") then
-        target("linux_runtime_daemon")
-            set_kind("static")
-            add_includedirs("apps/desktop/src", {public = true})
-            add_files("apps/desktop/src/platform/linux/runtime_daemon.cpp")
-            add_syslinks("dl", {public = true})
-    end
-
-    if is_os("macosx") then
-        target("macos_runtime_daemon")
-            set_kind("static")
-            add_includedirs("apps/desktop/src", {public = true})
-            add_files("apps/desktop/src/platform/macos/runtime_daemon.mm")
-            add_mxxflags("-fobjc-arc")
-            add_frameworks("AppKit", "CoreFoundation", {public = true})
-    end
 
     target("assets")
         set_kind("headeronly")
@@ -651,11 +445,7 @@ function setup_targets()
         set_kind("static")
         add_files("apps/desktop/src/network/https_proxy.cpp")
         add_includedirs("apps/desktop/src", {public = true})
-        if is_os("macosx") then
-            add_syslinks("curl", {public = true})
-        else
-            add_packages("libcurl", {public = true})
-        end
+        add_packages("libcurl", {public = true})
 
     target("updater_core")
         add_deps("https_proxy")
@@ -675,16 +465,6 @@ function setup_targets()
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/updater/*.cpp")
             add_syslinks("Advapi32", "Shell32", "Ole32", {public = true})
-        else
-            add_files("apps/desktop/src/platform/common/updater_posix.cpp")
-            if is_os("macosx") then
-                add_files("apps/desktop/src/platform/macos/updater/*.cpp")
-                add_syslinks("proc", {public = true})
-                add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-                add_frameworks("Security", "CoreFoundation", {public = true})
-            else
-                add_files("apps/desktop/src/platform/linux/updater/*.cpp")
-            end
         end
 
     if not is_config("CROSSDESK_PORTABLE", true) then
@@ -720,10 +500,6 @@ function setup_targets()
         end
         add_files("apps/desktop/src/version_checker/*.cpp")
         add_includedirs("apps/desktop/src/version_checker", {public = true})
-        if is_os("macosx") then
-            add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
-            add_frameworks("Security", "CoreFoundation")
-        end
 
     target("tools")
         set_kind("object")
@@ -734,19 +510,6 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/clipboard_file_offer.cpp",
                 "apps/desktop/src/platform/windows/clipboard_image.cpp")
             add_syslinks("ole32", "shlwapi", "uuid", "windowscodecs", "gdi32", {public = true})
-        elseif is_os("macosx") then
-            add_files("apps/desktop/src/platform/macos/clipboard.mm",
-                "apps/desktop/src/platform/macos/clipboard_file_offer.mm")
-            add_frameworks("CoreServices", "ImageIO", {public = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/clipboard.cpp",
-                "apps/desktop/src/platform/linux/clipboard_file_offer.cpp",
-                "apps/desktop/src/platform/linux/clipboard_fuse2_mount.cpp",
-                "apps/desktop/src/platform/linux/clipboard_fuse3_mount.cpp")
-            -- Only the FUSE headers are needed at build time. Load the runtime
-            -- dynamically so either installed major version can be used.
-            add_defines("_FILE_OFFSET_BITS=64")
-            add_packages("libsdl3")
         end
         add_includedirs("apps/desktop/src", "apps/desktop/src/tools", {public = true})
         add_includedirs("libs/controller/include", {public = true})
@@ -833,40 +596,6 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/gui/tray")
             add_includedirs("apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/screen_capturer")
-        elseif is_os("macosx") then
-            add_files("apps/desktop/resources/macos/crossdesk.icns",
-                "apps/desktop/resources/macos/status_item.svg",
-                {rule = "utils.bin2c", nozeroend = true})
-            add_files("apps/desktop/src/platform/macos/gui/runtime/*.mm",
-                "apps/desktop/src/platform/macos/gui/tray/*.mm",
-                "apps/desktop/src/platform/macos/gui/metal_video_renderer.mm",
-                "apps/desktop/src/platform/macos/gui/video_frame_scheduler.mm",
-                "apps/desktop/src/platform/macos/gui/video_renderer_factory_metal.mm")
-            add_files("apps/desktop/src/platform/macos/gui/window_drag_mac.mm",
-                "apps/desktop/src/platform/macos/gui/native_cursor_mac.mm")
-            add_mxxflags("-fobjc-arc")
-            add_frameworks("Security", "UniformTypeIdentifiers", {public = true})
-            add_includedirs("apps/desktop/src/platform/macos/gui",
-                "apps/desktop/src/platform/macos/gui/tray")
-        elseif is_os("linux") then
-            add_links("GL")
-            add_syslinks("fribidi", {public = true})
-            add_deps("headless_console")
-            add_files("apps/desktop/src/platform/linux/linux_unlock.cpp")
-            add_syslinks("systemd", {public = true})
-            remove_files("apps/desktop/src/gui/features/devices/virtual_microphone.cpp")
-            add_files("apps/desktop/src/platform/linux/virtual_microphone/crossdesk_microphone.cpp",
-                "apps/desktop/src/platform/linux/gui/tray/linux_tray.cpp",
-                "apps/desktop/src/platform/linux/gui/wayland_activation.cpp",
-                "apps/desktop/src/platform/linux/input/wayland_keyboard_state.cpp",
-                "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp",
-                "apps/desktop/src/platform/common/gui/opengl_video_renderer.cpp",
-                "apps/desktop/src/platform/common/gui/cuda_driver.cpp",
-                "apps/desktop/src/platform/common/gui/cuda_opengl_interop.cpp",
-                "apps/desktop/src/platform/common/gui/video_renderer_factory_opengl.cpp")
-            add_includedirs("apps/desktop/src/platform/common/gui",
-                "apps/desktop/src/platform/linux/gui/tray",
-                "apps/desktop/src/platform/linux/common")
         end
 
     if is_os("windows") then
@@ -968,28 +697,9 @@ function setup_targets()
                 depend.on_changed(function() os.tryrm(object) end,
                     {dependfile = target:dependfile(object) .. ".vbcable", files = {script}, values = {hash.sha256(script)}})
             end)
-        elseif is_os("macosx") then
-            -- xmake run starts the bare executable. TCC also needs the usage
-            -- description when there is no application bundle on disk.
-            add_ldflags("-Wl,-sectcreate,__TEXT,__info_plist," ..
-                path.join(os.projectdir(), "apps/desktop/resources/macos/microphone_usage.plist"), {force = true})
-        elseif is_os("linux") then
-            add_files("apps/desktop/src/platform/linux/headless/headless_session.cpp")
         end
         add_rules("crossdesk.slint_runtime")
-        if is_os("macosx") then
-            after_build(function(target)
-                import("core.project.depend")
-                local desktop = path.join(os.projectdir(), "apps/desktop")
-                local script = path.join(desktop, "scripts/macos/bundle_microphone.sh")
-                local package = path.join(target:targetdir(), "CrossDeskMicrophone.pkg")
-                depend.on_changed(function()
-                    os.vrunv("bash", {script, package})
-                end, {dependfile = target:dependfile(package), changed = not os.isfile(package),
-                    files = {script, path.join(desktop, "resources/macos/CrossDeskMicrophone-Info.plist"),
-                        path.join(desktop, "src/platform/macos/virtual_microphone/crossdesk_microphone.cpp")}})
-            end)
-        elseif is_os("windows") then
+        if is_os("windows") then
             after_build(copy_windows_driver_packages)
         end
 end
