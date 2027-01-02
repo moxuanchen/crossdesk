@@ -87,11 +87,11 @@ int main() {
   const std::string session_helper =
       ReadFile(repo_root / "apps/desktop/src/platform/windows/service/session_helper_main.cpp");
   const std::string native_session =
-      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/NativeSession.java");
+      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/session/NativeSession.java");
   const std::string remote_privacy_screen =
-      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/RemotePrivacyScreen.java");
+      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/session/RemotePrivacyScreen.java");
   const std::string android_stage =
-      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/WindowsInteractiveStage.java");
+      ReadFile(repo_root / "apps/android/app/src/main/java/cn/crossdesk/mobile/session/WindowsInteractiveStage.java");
 
   bool ok = true;
   ok &= ExpectTrue(

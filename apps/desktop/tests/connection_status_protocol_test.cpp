@@ -69,7 +69,8 @@ int main() {
   const std::string main_window =
       ReadFile(repo_root / "apps/desktop/src/gui/ui/main_window.slint");
   const std::string gui_application =
-      ReadFile(repo_root / "apps/desktop/src/gui/application/gui_application.cpp");
+      ReadFile(repo_root / "apps/desktop/src/gui/application/gui_application.cpp") + "\n" +
+      ReadFile(repo_root / "apps/desktop/src/gui/application/gui_application_internal.h");
   const std::string runtime_state_h =
       ReadFile(repo_root / "apps/desktop/src/gui/runtime/runtime_state.h");
   const std::string remote_session_h =
