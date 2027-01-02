@@ -27,7 +27,7 @@ public final class PointerSensitivityControl extends LinearLayout {
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(ui.text(L10n.tr("指针灵敏度"), 13, true), new LayoutParams(0, -2, 1));
         TextView reset = ui.action(L10n.tr("恢复默认"), ui.blue, () -> {
-            slider.setProgress((PointerSensitivity.DEFAULT - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
+            this.slider.setProgress((PointerSensitivity.DEFAULT - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
             PointerSensitivity.save(preferences, PointerSensitivity.DEFAULT);
             performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         });
