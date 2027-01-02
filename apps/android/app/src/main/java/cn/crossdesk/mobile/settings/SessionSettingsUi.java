@@ -118,7 +118,7 @@ public final class SessionSettingsUi {
                 edit.putInt(PointerSensitivity.KEY, PointerSensitivity.read(preferences));
                 for (String key : new String[]{"relativeMouse", VirtualMousePreference.KEY,
                         VirtualMousePreference.FIXED_POINTER_KEY, VirtualMousePreference.INVERT_WHEEL_KEY,
-                        "gameMode", "nativeTouch", MainActivity.FIXED_PICTURE}) {
+                        "nativeTouch", MainActivity.FIXED_PICTURE}) {
                     if (preferences.contains(key)) edit.putBoolean(key, preferences.getBoolean(key, false));
                 }
                 for (String key : new String[]{"videoPreference", RemoteVideoSettings.DEFAULT_QUALITY,
