@@ -112,6 +112,12 @@ jobs:
             "windows_service_lifetime_test",
             "windows_keyboard_capturer_test",
             "path_manager_portable_test",
+            "cursor_position_test",
+            "connection_status_protocol_test",
+            "video_callback_lifetime_test",
+            "windows_service_mouse_ipc_test",
+            "windows_mouse_controller_safety_test",
+            "windows_sas_guard_test",
             "slint_stream_render_test"
           )
           xmake b -vy @tests

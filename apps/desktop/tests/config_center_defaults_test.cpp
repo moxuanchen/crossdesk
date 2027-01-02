@@ -1,6 +1,6 @@
 #include "config_center.h"
+#include "test_check.h"
 
-#include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -31,12 +31,12 @@ int main() {
   {
     const fs::path fresh_path = dir / "fresh.ini";
     ConfigCenter cfg(fresh_path);
-    assert(cfg.IsIpDirectOnly());
-    assert(cfg.IsEnablePrivacyScreen());
-    assert(cfg.IsLockOnDisconnect());
-    assert(cfg.GetKeepAwakeMode() == KeepAwakeMode::off);
+    CROSSDESK_TEST_CHECK(cfg.IsIpDirectOnly());
+    CROSSDESK_TEST_CHECK(cfg.IsEnablePrivacyScreen());
+    CROSSDESK_TEST_CHECK(cfg.IsLockOnDisconnect());
+    CROSSDESK_TEST_CHECK(cfg.GetKeepAwakeMode() == KeepAwakeMode::off);
 #ifdef _WIN32
-    assert(cfg.GetPrivacyScreenMode() == PrivacyScreenMode::display_off);
+    CROSSDESK_TEST_CHECK(cfg.GetPrivacyScreenMode() == PrivacyScreenMode::display_off);
 #endif
   }
 
@@ -48,9 +48,9 @@ int main() {
       out << "[[[broken\x00\xff=not-valid\nip_direct_only=maybe\n";
     }
     ConfigCenter cfg(corrupt_path);
-    assert(cfg.IsIpDirectOnly());
-    assert(cfg.IsLockOnDisconnect());
-    assert(cfg.GetKeepAwakeMode() == KeepAwakeMode::off);
+    CROSSDESK_TEST_CHECK(cfg.IsIpDirectOnly());
+    CROSSDESK_TEST_CHECK(cfg.IsLockOnDisconnect());
+    CROSSDESK_TEST_CHECK(cfg.GetKeepAwakeMode() == KeepAwakeMode::off);
   }
 
   fs::remove_all(dir, ec);
