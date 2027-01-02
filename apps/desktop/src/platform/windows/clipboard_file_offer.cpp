@@ -335,9 +335,19 @@ class ClipboardApartment {
     wake_.wait(lock, [this] { return ready_; });
   }
   ~ClipboardApartment() {
-    Clear();
-    if (window_) PostMessageW(window_, WM_CLOSE, 0, 0);
-    if (worker_.joinable()) worker_.join();
+    if (offer_) offer_->Cancel();
+    offer_.reset();
+    if (window_) {
+      DWORD_PTR ignored = 0;
+      // Avoid hanging CRT atexit if the STA thread is blocked or terminated by ExitProcess.
+      SendMessageTimeoutW(window_, WM_APP + 1, 0, 0, SMTO_ABORTIFHUNG, 250, &ignored);
+      PostMessageW(window_, WM_CLOSE, 0, 0);
+    }
+    if (worker_.joinable()) {
+      DWORD wait = WaitForSingleObject(worker_.native_handle(), 500);
+      if (wait == WAIT_OBJECT_0) worker_.join();
+      else worker_.detach();
+    }
   }
   bool Set(std::shared_ptr<ClipboardFilePromise> offer) {
     Clear();

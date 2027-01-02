@@ -69,7 +69,8 @@ public final class FlSpinnerView extends View {
     }
 
     private void syncAnimation() {
-        boolean shouldRun = isAttachedToWindow() && getVisibility() == VISIBLE && ValueAnimator.areAnimatorsEnabled();
+        boolean shouldRun = isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
+                && ValueAnimator.areAnimatorsEnabled();
         if (shouldRun && animator == null) {
             animator = ValueAnimator.ofFloat(0f, 360f);
             animator.setDuration(1000);
@@ -104,6 +105,12 @@ public final class FlSpinnerView extends View {
     @Override
     protected void onVisibilityChanged(View changedView, int visibility) {
         super.onVisibilityChanged(changedView, visibility);
+        syncAnimation();
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
         syncAnimation();
     }
 }

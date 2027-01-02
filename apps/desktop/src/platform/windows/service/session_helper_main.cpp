@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -730,6 +731,7 @@ struct PrivacyDisplayGuardState {
   bool isolated = false;
   bool isolated_once = false;
   bool stopping = false;
+  bool shutting_down = false;
   bool dpms_after_restore = false;
   std::string last_error;
 
@@ -1161,6 +1163,10 @@ struct PrivacyDisplayGuardState {
 
   std::string Start(DWORD owner_pid) {
     std::lock_guard<std::mutex> command_lock(command_mutex);
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      if (shutting_down) return BuildErrorJson("service_stopping", ERROR_SHUTDOWN_IN_PROGRESS);
+    }
     if (service_stop_event && WaitForSingleObject(service_stop_event, 0) == WAIT_OBJECT_0)
       return BuildErrorJson("service_stopping", ERROR_SHUTDOWN_IN_PROGRESS);
     HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, owner_pid);
@@ -1243,6 +1249,7 @@ struct PrivacyDisplayGuardState {
     std::thread pending_worker;
     {
       std::lock_guard<std::mutex> lock(mutex);
+      shutting_down = true;
       CancelDpmsLocked();
       if (stop_event) SetEvent(stop_event);
       if (worker.joinable()) pending_worker = std::move(worker);
@@ -2988,6 +2995,10 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
     pipe_attributes = security_attributes.get();
   }
 
+  std::mutex pipe_workers_mutex;
+  std::condition_variable pipe_workers_cv;
+  std::size_t active_pipe_workers = 0;
+
   std::wstring pipe_name =
       crossdesk::GetCrossDeskSecureInputHelperPipeName(session_id);
   while (stop_event == nullptr ||
@@ -3049,9 +3060,21 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
       }
     }
 
-    std::thread(HandleSecureInputHelperPipeClient, pipe, overlapped.hEvent,
-                capture_state, virtual_display_job, privacy_display)
-        .detach();
+    {
+      std::lock_guard<std::mutex> lock(pipe_workers_mutex);
+      ++active_pipe_workers;
+    }
+    std::thread([pipe, event = overlapped.hEvent, capture_state,
+                 virtual_display_job, privacy_display, &pipe_workers_mutex,
+                 &pipe_workers_cv, &active_pipe_workers]() {
+      HandleSecureInputHelperPipeClient(pipe, event, capture_state,
+                                        virtual_display_job, privacy_display);
+      {
+        std::lock_guard<std::mutex> lock(pipe_workers_mutex);
+        --active_pipe_workers;
+      }
+      pipe_workers_cv.notify_all();
+    }).detach();
   }
 
   if (fast_input_thread.joinable()) {
@@ -3059,6 +3082,11 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
   }
   privacy_display->Shutdown();
   capture_state->lifecycle.Shutdown();
+  {
+    std::unique_lock<std::mutex> lock(pipe_workers_mutex);
+    pipe_workers_cv.wait_for(lock, std::chrono::seconds(3),
+                             [&] { return active_pipe_workers == 0; });
+  }
 }
 
 void PrintUsage() {

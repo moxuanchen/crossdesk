@@ -5,6 +5,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstring>
 #include <string>
@@ -16,7 +17,7 @@
 namespace crossdesk {
 namespace {
 
-HWND g_clipboard_window = nullptr;
+std::atomic<HWND> g_clipboard_window{nullptr};
 constexpr const char* kClipboardWindowClass = "CrossDeskClipboardMonitor";
 
 struct CloseClipboardOnExit {
@@ -29,9 +30,19 @@ struct CloseClipboardOnExit {
 };
 
 HWND ClipboardOwnerWindow() {
-  static HWND owner = CreateWindowExW(0, L"STATIC", L"CrossDesk clipboard",
-      0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
-  return owner;
+  struct ThreadOwnerWindow {
+    HWND hwnd = CreateWindowExW(0, L"STATIC", L"CrossDesk clipboard",
+        0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+    ~ThreadOwnerWindow() {
+      if (hwnd && IsWindow(hwnd)) DestroyWindow(hwnd);
+    }
+  };
+  thread_local ThreadOwnerWindow owner;
+  if (!owner.hwnd || !IsWindow(owner.hwnd)) {
+    owner.hwnd = CreateWindowExW(0, L"STATIC", L"CrossDesk clipboard",
+        0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+  }
+  return owner.hwnd;
 }
 
 LRESULT CALLBACK ClipboardWindowProc(HWND window, UINT message, WPARAM wparam,
@@ -193,16 +204,16 @@ void RunClipboardMonitor(int) {
   window_class.lpszClassName = kClipboardWindowClass;
   RegisterClassA(&window_class);
 
-  g_clipboard_window = CreateWindowA(
+  HWND window = CreateWindowA(
       kClipboardWindowClass, nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr,
       nullptr, nullptr);
-  if (!g_clipboard_window ||
-      !AddClipboardFormatListener(g_clipboard_window)) {
+  if (!window || !AddClipboardFormatListener(window)) {
     LOG_ERROR("Failed to initialize clipboard monitor window");
-    if (g_clipboard_window) DestroyWindow(g_clipboard_window);
-    g_clipboard_window = nullptr;
+    if (window) DestroyWindow(window);
+    g_clipboard_window.store(nullptr, std::memory_order_release);
     return;
   }
+  g_clipboard_window.store(window, std::memory_order_release);
 
   LOG_INFO("Clipboard event monitoring started (Windows)");
   MSG message = {};
@@ -213,14 +224,16 @@ void RunClipboardMonitor(int) {
     DispatchMessage(&message);
   }
 
-  RemoveClipboardFormatListener(g_clipboard_window);
-  DestroyWindow(g_clipboard_window);
-  g_clipboard_window = nullptr;
+  g_clipboard_window.store(nullptr, std::memory_order_release);
+  RemoveClipboardFormatListener(window);
+  DestroyWindow(window);
   UnregisterClassA(kClipboardWindowClass, GetModuleHandle(nullptr));
 }
 
 void WakeClipboardMonitor() {
-  if (g_clipboard_window) PostMessage(g_clipboard_window, WM_QUIT, 0, 0);
+  if (HWND window = g_clipboard_window.load(std::memory_order_acquire)) {
+    PostMessage(window, WM_QUIT, 0, 0);
+  }
 }
 
 }  // namespace platform

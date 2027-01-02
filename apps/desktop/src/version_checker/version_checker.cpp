@@ -9,7 +9,6 @@
 #include <nlohmann/json.hpp>
 
 #include "rd_log.h"
-#include "linux_update_download.h"
 #ifndef __OHOS__
 #include "updater/update_core.h"
 #include "updater/update_platform.h"
@@ -35,18 +34,6 @@ UpdateCheckResult ParseManifest(const std::string& body) {
       // A Linux package cannot be installed by Harmony's package manager.
       // Until the manifest has a Harmony artifact, use the release website.
       info->download_url = "https://crossdesk.cn";
-#elif defined(__linux__)
-      std::string architecture;
-#if defined(__x86_64__)
-      architecture = "amd64";
-#elif defined(__aarch64__)
-      architecture = "arm64";
-#endif
-      std::error_code error;
-      const auto executable = std::filesystem::read_symlink("/proc/self/exe", error);
-      info->download_url = LinuxUpdateDownloadUrl(
-          manifest, *info, architecture,
-          error ? std::filesystem::path{} : executable.parent_path());
 #endif
 #ifndef __OHOS__
       const auto platform = updater::PlatformKey(updater::ExecutablePath(),
@@ -56,13 +43,9 @@ UpdateCheckResult ParseManifest(const std::string& body) {
                                                  false
 #endif
       );
-#if !defined(__linux__) || !CROSSDESK_PORTABLE
       const auto download_url =
           updater::DownloadUrl(body, platform, info->version);
-#endif
-#if !defined(__linux__)
       info->download_url = download_url;
-#endif
 #if !CROSSDESK_PORTABLE
       if (download_url != updater::kReleasesPageUrl)
         info->update_envelope = updater::SignedDownload(body, platform);

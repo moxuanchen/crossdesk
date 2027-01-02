@@ -129,29 +129,50 @@ public final class SessionControls extends FrameLayout {
         // This container must remain transparent to remote touch outside its controls.
         waiting = ui.column();
         waiting.setGravity(Gravity.CENTER);
-        waiting.setPadding(ui.dp(22), ui.dp(22), ui.dp(22), ui.dp(14));
+        waiting.setPadding(ui.dp(22), ui.dp(22), ui.dp(22), ui.dp(18));
         waiting.setBackground(sessionStatusBackground());
+        SuperellipseDrawable.clipView(waiting, ui.dp(20));
         waiting.setClickable(true);
+        waiting.setVisibility(GONE);
+        // [custom] Spinner and caption share one row so the connecting card reads as a
+        // single headline instead of a stack of separate blocks.
+        LinearLayout waitingHead = ui.row();
+        waitingHead.setGravity(Gravity.CENTER);
         waitingSpinner = new FlSpinnerView(context, Color.WHITE);
-        waiting.addView(waitingSpinner, ui.size(30, 30));
-        ui.gap(waiting, 12);
+        LinearLayout.LayoutParams spinnerLayout = ui.size(22, 22);
+        spinnerLayout.setMarginEnd(ui.dp(10));
+        waitingHead.addView(waitingSpinner, spinnerLayout);
         waitingTitle = ui.text("", 18, true);
         waitingTitle.setTextColor(Color.WHITE);
         waitingTitle.setGravity(Gravity.CENTER);
+        waitingTitle.setMaxWidth(ui.dp(248));
         if (android.os.Build.VERSION.SDK_INT >= 28) waitingTitle.setAccessibilityHeading(true);
-        waiting.addView(waitingTitle);
+        waitingHead.addView(waitingTitle, ui.size(-2, -2));
+        waiting.addView(waitingHead);
         ui.gap(waiting, 6);
         waitingMessage = ui.text("", 14, false);
         waitingMessage.setTextColor(0xFFD4D6DA);
         waitingMessage.setGravity(Gravity.CENTER);
         waitingMessage.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         waitingMessage.setMaxWidth(ui.dp(280));
+        waitingMessage.setVisibility(GONE);
         waiting.addView(waitingMessage);
-        ui.gap(waiting, 8);
+        ui.gap(waiting, 12);
         waitingRetry = ui.action(L10n.tr("重试画面"), Color.WHITE, actions::retryVideo);
-        waiting.addView(waitingRetry, ui.size(-1, 48));
-        waitingExit = ui.action(L10n.tr("取消连接"), 0xFFD4D6DA, actions::cancelConnection);
-        waiting.addView(waitingExit, ui.size(-1, 48));
+        waitingRetry.setTextSize(14);
+        waitingRetry.setMinHeight(ui.dp(42));
+        waitingRetry.setBackground(FlPressEffect.inkDrawable(ui.primaryFill, ui.dp(21), true, true));
+        FlPressEffect.attachTint(waitingRetry, true);
+        waitingRetry.setVisibility(GONE);
+        LinearLayout.LayoutParams retryLp = ui.size(-1, 42);
+        retryLp.bottomMargin = ui.dp(8);
+        waiting.addView(waitingRetry, retryLp);
+        waitingExit = ui.action(L10n.tr("取消连接"), 0xFFE6E8EC, actions::cancelConnection);
+        waitingExit.setTextSize(14);
+        waitingExit.setMinHeight(ui.dp(42));
+        waitingExit.setBackground(FlPressEffect.inkDrawable(0x22FFFFFF, ui.dp(21), false, true));
+        FlPressEffect.attachTint(waitingExit, true);
+        waiting.addView(waitingExit, ui.size(-1, 42));
         LayoutParams waitingLayout = new LayoutParams(-2, -2, Gravity.CENTER);
         waitingLayout.setMargins(ui.dp(18), ui.dp(12), ui.dp(18), ui.dp(12));
         addView(waiting, waitingLayout);
@@ -168,14 +189,9 @@ public final class SessionControls extends FrameLayout {
         privacyNoticeText.setMaxWidth(ui.dp(420));
         privacyNoticeText.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         privacyNotice.addView(privacyNoticeText, new LinearLayout.LayoutParams(0, -2, 1));
-        ImageButton dismissNotice = new ImageButton(context, null, android.R.attr.borderlessButtonStyle);
-        dismissNotice.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
-        dismissNotice.setColorFilter(0xFFD4D6DA);
-        dismissNotice.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        dismissNotice.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16));
-        dismissNotice.setContentDescription(L10n.tr("知道了"));
-        dismissNotice.setOnClickListener(v -> privacyNotice.setVisibility(GONE));
-        privacyNotice.addView(dismissNotice, ui.size(48, 48));
+        View dismissNotice = ui.ghostIconButton("close", L10n.tr("知道了"), 0xFFD4D6DA, 18,
+                () -> privacyNotice.setVisibility(GONE));
+        privacyNotice.addView(dismissNotice, ui.size(44, 44));
         LayoutParams noticeLayout = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         noticeLayout.setMargins(ui.dp(12), 0, ui.dp(12), 0);
         privacyNotice.setVisibility(GONE);
@@ -208,18 +224,18 @@ public final class SessionControls extends FrameLayout {
         unlockPillKeyboard.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(14), false, true));
         unlockPillKeyboard.addView(ui.icon("keyboard", 0xFFD4D6DA), new LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
         unlockPillKeyboard.setOnClickListener(v -> toggleKeyboard());
-        LinearLayout.LayoutParams kbLp = ui.size(30, 30);
-        kbLp.leftMargin = ui.dp(4);
+        LinearLayout.LayoutParams kbLp = ui.size(40, 40);
+        kbLp.setMarginStart(ui.dp(4));
         unlockPill.addView(unlockPillKeyboard, kbLp);
         unlockPillEdit = new FrameLayout(context);
         unlockPillEdit.setContentDescription(L10n.tr("修改锁屏密码"));
         unlockPillEdit.setClickable(true);
         unlockPillEdit.setFocusable(false);
-        unlockPillEdit.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(14), false, true));
-        unlockPillEdit.addView(ui.icon("settings", 0xFFD4D6DA), new LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
+        unlockPillEdit.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(20), false, true));
+        unlockPillEdit.addView(ui.icon("settings", 0xFFD4D6DA), new LayoutParams(ui.dp(16), ui.dp(16), Gravity.CENTER));
         unlockPillEdit.setOnClickListener(v -> actions.editFillUnlock());
-        LinearLayout.LayoutParams editLp = ui.size(30, 30);
-        editLp.leftMargin = ui.dp(2);
+        LinearLayout.LayoutParams editLp = ui.size(40, 40);
+        editLp.setMarginStart(ui.dp(2));
         unlockPill.addView(unlockPillEdit, editLp);
         LayoutParams unlockLayout = new LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         unlockLayout.setMargins(ui.dp(12), ui.dp(14), ui.dp(12), 0);
@@ -300,6 +316,7 @@ public final class SessionControls extends FrameLayout {
                 : ui.background(0xEB24262A, 20);
     }
     public void showViewOnlyNotice() {
+        hideViewOnlyNotice();
         TextView notice = ui.text(L10n.tr("当前处于仅观看模式"), 20, false);
         notice.setGravity(Gravity.CENTER);
         notice.setTextColor(Color.WHITE);
@@ -377,17 +394,43 @@ public final class SessionControls extends FrameLayout {
     }
     public void connectionProgress(boolean visible, boolean connecting, String message, boolean retry) {
         boolean wasVisible = waiting.getVisibility() == VISIBLE;
-        waiting.setVisibility(visible ? VISIBLE : GONE);
-        orb.setVisibility(visible ? GONE : VISIBLE);
         if (visible) {
-            if (!wasVisible) { closeMenu(); closeKeyboard(); }
+            if (!wasVisible) {
+                closeMenu();
+                closeKeyboard();
+                waiting.animate().cancel();
+                waiting.setVisibility(VISIBLE);
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    waiting.setAlpha(0f);
+                    waiting.animate().alpha(1f).setDuration(180).start();
+                } else {
+                    waiting.setAlpha(1f);
+                }
+            }
+            orb.setVisibility(GONE);
             String title = L10n.tr(connecting ? "正在连接" : "等待远端画面");
             if (!android.text.TextUtils.equals(waitingTitle.getText(), title)) waitingTitle.setText(title);
-            if (!android.text.TextUtils.equals(waitingMessage.getText(), message)) waitingMessage.setText(message);
-            waitingSpinner.setVisibility(retry ? INVISIBLE : VISIBLE);
+            String safeMessage = message == null ? "" : message;
+            if (!android.text.TextUtils.equals(waitingMessage.getText(), safeMessage)) waitingMessage.setText(safeMessage);
+            waitingMessage.setVisibility(safeMessage.isEmpty() ? GONE : VISIBLE);
+            waitingSpinner.setVisibility(retry ? GONE : VISIBLE);
             waitingRetry.setVisibility(retry ? VISIBLE : GONE);
             String exit = L10n.tr(connecting ? "取消连接" : "断开连接");
             if (!android.text.TextUtils.equals(waitingExit.getText(), exit)) waitingExit.setText(exit);
+        } else {
+            if (wasVisible && ValueAnimator.areAnimatorsEnabled()) {
+                waiting.animate().cancel();
+                waiting.animate().alpha(0f).setDuration(160).withEndAction(() -> {
+                    waiting.setVisibility(GONE);
+                    waiting.setAlpha(1f);
+                    positionMouse();
+                    refreshUnlockPill();
+                }).start();
+            } else {
+                waiting.setVisibility(GONE);
+                waiting.setAlpha(1f);
+            }
+            orb.setVisibility(VISIBLE);
         }
         positionMouse();
         updateOrbIdleTimer();
@@ -453,13 +496,39 @@ public final class SessionControls extends FrameLayout {
         label.setVisibility(status.isEmpty() ? GONE : VISIBLE);
     }
 
-    private void closeMenu(){closeMenu(true);}
-    private void closeMenu(boolean restoreMouse){
+    private static final PathInterpolator MENU_OUT = new PathInterpolator(0.4f, 0f, 1f, 1f);
+    private static final PathInterpolator ORB_SNAP = new PathInterpolator(0.22f, 1f, 0.36f, 1f);
+    private static final android.view.animation.DecelerateInterpolator ORB_IDLE_DECEL = new android.view.animation.DecelerateInterpolator();
+
+    private void closeMenu(){closeMenu(true, true);}
+    private void closeMenu(boolean restoreMouse){closeMenu(restoreMouse, false);}
+    private void closeMenu(boolean restoreMouse, boolean animateExit){
         if (remoteList != null) { remoteList.close(); remoteList = null; }
         if (resolutionDialog != null) { resolutionDialog.dismiss(); resolutionDialog = null; }
         resolutionButton = resolutionFeedback = null;
-        if (menu != null) { menu.animate().cancel(); removeView(menu); menu = null; menuScroll = null; }
-        if (shield != null) { shield.animate().cancel(); removeView(shield); shield = null; }
+        final LinearLayout closingMenu = menu;
+        final View closingShield = shield;
+        menu = null;
+        shield = null;
+        menuScroll = null;
+        if (closingMenu != null) {
+            closingMenu.animate().cancel();
+            if (animateExit && ValueAnimator.areAnimatorsEnabled()) {
+                closingMenu.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(150)
+                        .setInterpolator(MENU_OUT).withEndAction(() -> removeView(closingMenu)).start();
+            } else {
+                removeView(closingMenu);
+            }
+        }
+        if (closingShield != null) {
+            closingShield.animate().cancel();
+            if (animateExit && ValueAnimator.areAnimatorsEnabled()) {
+                closingShield.animate().alpha(0f).setDuration(150)
+                        .setInterpolator(MENU_OUT).withEndAction(() -> removeView(closingShield)).start();
+            } else {
+                removeView(closingShield);
+            }
+        }
         videoFeedback = sendLabel = receiveLabel = transferButton = null;
         fileList = null;
         privacyFeedback = privacyCaption = null;
@@ -524,14 +593,6 @@ public final class SessionControls extends FrameLayout {
         }
         TextView title = ui.text(L10n.tr(label), filePage ? 17 : 15, true);
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-        // [custom] Display current "鼠标指针" mode as a non-interactive badge (no mode toggle button).
-        if (page.equals("controls") && (gameSession == null || !gameSession.isViewOnly())) {
-            LinearLayout modeBadge = panelUi.chip(L10n.tr("鼠标指针"), panelUi.primaryFill,
-                    FileUi.tint(panelUi.primaryFill), panelUi.primaryFill);
-            LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(-2, -2);
-            badgeLp.rightMargin = ui.dp(6);
-            header.addView(modeBadge, badgeLp);
-        }
         header.addView(panelUi.ghostIconButton("close",L10n.tr("关闭控制栏"),panelUi.secondary,18,this::closeMenu),ui.size(36,36));
         menu.addView(header);ui.gap(menu,9);
         if(page.equals("video")){videoFeedback=ui.text("",12,false);videoFeedback.setOnClickListener(v -> actions.retryVideoSettings());videoFeedback.setPadding(0,0,0,ui.dp(9));menu.addView(videoFeedback);}
@@ -927,7 +988,7 @@ public final class SessionControls extends FrameLayout {
         orbFace.animate().withLayer()
                 .translationX(idle ? (orbDockedLeft ? -halfWidth : halfWidth) : 0)
                 .alpha(idle ? 0.55f : 1f).setDuration(160)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+                .setInterpolator(ORB_IDLE_DECEL).start();
     }
     private void updateOrbIdleTimer() {
         removeCallbacks(hideIdleOrb);
@@ -940,15 +1001,26 @@ public final class SessionControls extends FrameLayout {
     }
     private void finishOrbTouch() {
         if (orbDragging) {
-            orbDockedLeft = orb.getLeft() + orb.getWidth() / 2f < getWidth() / 2f;
+            int previousLeft = orb.getLeft();
+            orbDockedLeft = previousLeft + orb.getWidth() / 2f < getWidth() / 2f;
             orbDragging = false;
+            int maxX = Math.max(0, getWidth() - orb.getMeasuredWidth());
+            int targetLeft = orbDockedLeft ? 0 : maxX;
             layoutOrb();
+            if (ValueAnimator.areAnimatorsEnabled() && Math.abs(previousLeft - targetLeft) > 1) {
+                orb.animate().cancel();
+                orb.setTranslationX(previousLeft - targetLeft);
+                orb.animate().translationX(0f).setDuration(260).setInterpolator(ORB_SNAP).start();
+                orb.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            } else {
+                orb.setTranslationX(0f);
+            }
             positionPrivacyNotice();
         }
         orbPressed = false;
         if (ValueAnimator.areAnimatorsEnabled()) {
             orbFace.animate().scaleX(1f).scaleY(1f).setDuration(160)
-                    .setInterpolator(new PathInterpolator(0.22f, 1f, 0.36f, 1f)).start();
+                    .setInterpolator(ORB_SNAP).start();
         } else {
             orbFace.setScaleX(1f);
             orbFace.setScaleY(1f);
@@ -1073,7 +1145,14 @@ public final class SessionControls extends FrameLayout {
         else updateOrbIdleTimer();
     }
     @Override protected void onAttachedToWindow(){super.onAttachedToWindow();if(android.os.Build.VERSION.SDK_INT<30)getViewTreeObserver().addOnGlobalLayoutListener(legacyKeyboardLayout);updateOrbIdleTimer();}
-    @Override protected void onDetachedFromWindow(){removeCallbacks(hideIdleOrb);getViewTreeObserver().removeOnGlobalLayoutListener(legacyKeyboardLayout);cancelMouseInput();super.onDetachedFromWindow();}
+    @Override protected void onDetachedFromWindow(){
+        if (resolutionDialog != null) { resolutionDialog.dismiss(); resolutionDialog = null; }
+        waiting.animate().cancel();
+        removeCallbacks(hideIdleOrb);
+        getViewTreeObserver().removeOnGlobalLayoutListener(legacyKeyboardLayout);
+        cancelMouseInput();
+        super.onDetachedFromWindow();
+    }
     @Override protected void onSizeChanged(int width,int height,int oldWidth,int oldHeight){super.onSizeChanged(width,height,oldWidth,oldHeight);post(this::constrainPanels);}
     private static float bound(float value,float min,float max){return Math.max(min,Math.min(value,Math.max(min,max)));}
 }

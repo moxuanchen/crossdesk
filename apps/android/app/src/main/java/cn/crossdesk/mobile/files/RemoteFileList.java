@@ -159,11 +159,24 @@ public final class RemoteFileList extends BaseAdapter {
         String name = entry.optString("name");
         if (entry.optBoolean("directory")) { open(session.remoteDirectory, name); return; }
         if (selected.remove(name) == null && selected.size() < 256) selected.put(name, entry.optLong("size"));
+        footer.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
         updateSelection();
     }
 
     private void updateSelection() {
-        footer.setVisibility(selected.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean show = !selected.isEmpty();
+        boolean wasShown = footer.getVisibility() == View.VISIBLE;
+        if (show != wasShown) {
+            footer.animate().cancel();
+            if (show) {
+                footer.setVisibility(View.VISIBLE);
+                footer.setAlpha(0f);
+                footer.animate().alpha(1f).setDuration(160).start();
+            } else {
+                footer.setVisibility(View.GONE);
+                footer.setAlpha(1f);
+            }
+        }
         count.setText(session.downloadPending ? L10n.tr("加载中…") : L10n.format("已选 {0} 项", selected.size()));
         long bytes = 0;
         for (long size : selected.values()) bytes += Math.min(Math.max(size, 0), Long.MAX_VALUE - bytes);
@@ -199,7 +212,6 @@ public final class RemoteFileList extends BaseAdapter {
         row.check.setBackground(folder ? null : checked ? row.filled : row.ring);
         row.folder = folder;
         row.checked = checked;
-        row.root.setBackground(null);
         row.root.setAlpha(folder || checked || selected.size() < 256 ? 1f : .5f);
         return row.root;
     }
@@ -223,6 +235,8 @@ public final class RemoteFileList extends BaseAdapter {
             root.setGravity(android.view.Gravity.CENTER_VERTICAL);
             root.setMinimumHeight(ui.dp(50));
             root.setPadding(ui.dp(7), ui.dp(5), ui.dp(9), ui.dp(5));
+            root.setBackground(cn.crossdesk.mobile.ui.FlPressEffect.inkDrawable(
+                    Color.TRANSPARENT, ui.dp(12), false, ui.dark));
             root.addView(badge);
             name.setPaddingRelative(ui.dp(10), 0, ui.dp(4), 0);
             name.setSingleLine();

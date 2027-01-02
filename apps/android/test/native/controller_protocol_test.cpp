@@ -36,10 +36,12 @@ int main() {
   FreeRemoteAction(enabled);
   FreeRemoteAction(host);
   for (int quality = -1; quality <= 3; ++quality)
-    for (int rate : {0, 24, 30, 60, 120})
+    for (int rate : {0, 24, 30, 60, 120, 144, 240})
       for (int preference = -1; preference <= 3; ++preference) {
         const auto message = android_controller::VideoSettingsMessage(quality, rate, preference, UINT32_MAX);
-        const bool valid = quality >= 0 && quality <= 2 && (rate == 30 || rate == 60 || rate == 120) && preference >= 0 && preference <= 2;
+        const bool valid = quality >= 0 && quality <= 2 &&
+            (rate == 30 || rate == 60 || rate == 120 || rate == 144) &&
+            preference >= 0 && preference <= 2;
         assert(message.empty() != valid);
         if (!valid) continue;
         // Decode the actual Android outgoing message with the desktop's wire parser.
@@ -51,6 +53,11 @@ int main() {
         RemoteAction reply{}; assert(reply.from_json(desktop.to_json()));
         assert(reply.type == video_settings_status && reply.vs.accepted && reply.vs.request_id == UINT32_MAX);
       }
+  // Malformed/truncated wire payloads must never crash or succeed.
+  for (const char* bad : {"", "{", "[]", "null", R"({"type":999})", R"({"type":"invalid"})", R"({"type":24,"request_id":-1})"}) {
+    RemoteAction parsed{};
+    assert(!parsed.from_json(bad));
+  }
   MiniRtcNetTrafficStats stats{};
   stats.video_inbound_stats.bitrate = 8'000'000; stats.video_inbound_stats.loss_rate = .02f;
   stats.audio_inbound_stats.bitrate = 64'000; stats.audio_outbound_stats.bitrate = 128'000;

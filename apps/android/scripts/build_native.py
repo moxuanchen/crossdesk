@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Build the native controller in isolation from desktop and iOS caches."""
 import argparse
-import fcntl
+try:
+    import fcntl
+except ImportError:  # Windows host importing helper functions without running POSIX build lock.
+    fcntl = None
 import os
 from pathlib import Path
 import shutil

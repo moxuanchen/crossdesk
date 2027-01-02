@@ -314,9 +314,9 @@ public final class AppUpdateInstaller {
     }
 
     public void onResume(Activity activity) {
-        if (pendingInstallAfterPermission && status == Status.READY
-                && activity.getPackageManager().canRequestPackageInstalls()) {
-            pendingInstallAfterPermission = false;
+        if (!pendingInstallAfterPermission) return;
+        pendingInstallAfterPermission = false;
+        if (status == Status.READY && activity.getPackageManager().canRequestPackageInstalls()) {
             install(activity);
         }
     }

@@ -256,18 +256,37 @@ function setup_targets()
     target("version_checker_test")
         set_kind("binary")
         set_default(false)
-        add_packages("cpp-httplib", "nlohmann_json")
+        add_packages("nlohmann_json")
         add_deps("rd_log", "crossdesk_wire", "updater_core")
         add_includedirs("apps/desktop/src/version_checker")
         add_files("apps/desktop/tests/version_checker_test.cpp",
-            "apps/desktop/src/version_checker/version_checker.cpp",
-            "apps/desktop/src/version_checker/linux_update_download.cpp")
+            "apps/desktop/src/version_checker/version_checker.cpp")
 
     target("update_checker_test")
         set_kind("binary")
         set_default(false)
         add_deps("version_checker")
         add_files("apps/desktop/tests/update_checker_test.cpp")
+
+    target("lan_auth_and_password_test")
+        set_kind("binary")
+        set_default(false)
+        add_includedirs("apps/desktop/src/network/lan")
+        add_files("apps/desktop/tests/lan_auth_and_password_test.cpp",
+            "apps/desktop/src/network/lan/lan_auth_limiter.cpp")
+
+    target("config_center_defaults_test")
+        set_kind("binary")
+        set_default(false)
+        add_deps("config_center")
+        add_files("apps/desktop/tests/config_center_defaults_test.cpp")
+
+    target("update_core_verification_test")
+        set_kind("binary")
+        set_default(false)
+        add_deps("updater_core")
+        add_packages("nlohmann_json")
+        add_files("apps/desktop/tests/update_core_verification_test.cpp")
 
     target("privacy")
         set_kind("object")
@@ -492,7 +511,6 @@ function setup_targets()
 
     target("version_checker")
         set_kind("object")
-        add_packages("cpp-httplib")
         add_packages("nlohmann_json", {public = true})
         add_deps("rd_log", "crossdesk_wire", "updater_core")
         if is_config("CROSSDESK_PORTABLE", true) then
@@ -631,8 +649,8 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/unlock/credential_provider.def")
             add_syslinks("Advapi32", "Wtsapi32", "Credui", "Crypt32", "Secur32", "Shlwapi", "Ole32", "Uuid")
 
-        target("crossdesk_service")
-            set_kind("binary")
+        target("windows_service_core")
+            set_kind("object")
             add_packages("nlohmann_json")
             add_includedirs("libs/wire/include")
             add_deps("rd_log", "path_manager", "windows_unattended_config",
@@ -640,10 +658,20 @@ function setup_targets()
             if is_config("CROSSDESK_PORTABLE", true) then
                 add_defines("CROSSDESK_PORTABLE=1")
             end
-            add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
-            add_files("apps/desktop/src/platform/windows/service/main.cpp",
-                "apps/desktop/src/platform/windows/service/service_host.cpp",
+            add_files("apps/desktop/src/platform/windows/service/service_host.cpp",
                 "apps/desktop/src/platform/windows/service/rdp_session_handoff.cpp")
+            add_includedirs("apps/desktop/src/platform/windows/service",
+                "apps/desktop/src/platform/windows/screen_capturer")
+
+        target("crossdesk_service")
+            set_kind("binary")
+            add_deps("windows_service_core", "rd_log", "path_manager",
+                "windows_unattended_config", "single_instance", "autostart")
+            if is_config("CROSSDESK_PORTABLE", true) then
+                add_defines("CROSSDESK_PORTABLE=1")
+            end
+            add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
+            add_files("apps/desktop/src/platform/windows/service/main.cpp")
             add_files("apps/desktop/resources/windows/crossdesk_service.rc",
                 {defines = windows_resource_defines})
             add_includedirs("apps/desktop/src/platform/windows/service",
@@ -681,8 +709,7 @@ function setup_targets()
         if is_os("windows") then
             add_files("apps/desktop/src/platform/windows/service/autostart_control.cpp",
                 "apps/desktop/src/platform/windows/service/autostart_state.cpp")
-            add_files("apps/desktop/src/platform/windows/service/service_host.cpp",
-                "apps/desktop/src/platform/windows/service/rdp_session_handoff.cpp")
+            add_deps("windows_service_core")
             add_includedirs("apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/screen_capturer")
             add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")

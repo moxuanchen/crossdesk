@@ -130,12 +130,17 @@ public final class AboutPages {
 
     public void renderUpdates() {
         if (updateStatus == null) return;
-        boolean hasUpdate = updates.updateAvailable() && updates.availablePackage != null;
+        boolean hasUpdate = updates.updateAvailable();
+        boolean hasPackage = hasUpdate && updates.availablePackage != null;
         updateRow.setVisibility(hasUpdate ? View.VISIBLE : View.GONE);
-        downloadButton.setVisibility(hasUpdate ? View.VISIBLE : View.GONE);
+        downloadButton.setVisibility(hasPackage ? View.VISIBLE : View.GONE);
         if (hasUpdate) {
-            double sizeMb = updates.availablePackage.size / (1024.0 * 1024.0);
-            updateLink.setText(String.format(java.util.Locale.US, "新版本可用：v%s（%.1f MB）", updates.availableVersion, sizeMb));
+            String label = L10n.format("新版本可用：v{0}", updates.availableVersion);
+            if (hasPackage) {
+                double sizeMb = updates.availablePackage.size / (1024.0 * 1024.0);
+                label += String.format(java.util.Locale.US, " (%.1f MB)", sizeMb);
+            }
+            updateLink.setText(label);
         }
         boolean downloading = installer != null && installer.status == AppUpdateInstaller.Status.DOWNLOADING;
         boolean verifying = installer != null && installer.status == AppUpdateInstaller.Status.VERIFYING;
@@ -150,8 +155,13 @@ public final class AboutPages {
             updateProgressTrack.setVisibility(downloading ? View.VISIBLE : View.GONE);
             if (downloading) {
                 int pct = Math.max(0, Math.min(100, installer.progress));
+                float targetScale = pct / 100f;
                 updateProgressFill.setPivotX(0f);
-                updateProgressFill.setScaleX(pct / 100f);
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    updateProgressFill.animate().scaleX(targetScale).setDuration(140).start();
+                } else {
+                    updateProgressFill.setScaleX(targetScale);
+                }
             }
         }
 

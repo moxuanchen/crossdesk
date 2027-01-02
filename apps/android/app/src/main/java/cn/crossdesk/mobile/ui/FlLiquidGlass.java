@@ -20,13 +20,11 @@ import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.view.View;
-import android.view.Window;
-import android.view.WindowManager;
 
 /**
  * [custom] Zero-dependency Liquid Glass surface & live backdrop refraction engine:
- * - API 31+: Live RenderNode backdrop blur (20dp) + vibrancy saturation boost (1.45x-1.55x)
- *   for in-window floating surfaces, and native FLAG_BLUR_BEHIND for modal dialog/sheet windows.
+ * - API 31+: Live RenderNode backdrop blur (20dp) + vibrancy saturation boost (1.48x-1.56x)
+ *   cached behind a dirty flag so animations over static pages never re-record the hierarchy.
  * - All APIs (26-36): Translucent multi-stop glass fill, convex top specular sheen,
  *   diagonal Fresnel bevel rim stroke, and optical inner glass lens for NavigationDock.
  */
@@ -35,27 +33,6 @@ public final class FlLiquidGlass {
 
     public static boolean supportsLiveBackdrop() {
         return Build.VERSION.SDK_INT >= 31;
-    }
-
-    public static boolean applyWindowBlur(Window window, MobileUi ui) {
-        if (window == null || ui == null || !ui.liquidGlass || Build.VERSION.SDK_INT < 31) return false;
-        return WindowBlurApi31.apply(window, ui);
-    }
-
-    @TargetApi(31)
-    private static final class WindowBlurApi31 {
-        public static boolean apply(Window window, MobileUi ui) {
-            WindowManager wm = ui.context.getSystemService(WindowManager.class);
-            if (wm == null || !wm.isCrossWindowBlurEnabled()) return false;
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            WindowManager.LayoutParams attrs = window.getAttributes();
-            if (attrs != null) {
-                attrs.setBlurBehindRadius(ui.dp(18));
-                window.setAttributes(attrs);
-                return true;
-            }
-            return false;
-        }
     }
 
     /**
@@ -70,6 +47,12 @@ public final class FlLiquidGlass {
             float blurRadiusPx = Math.max(4f, blurRadiusDp * density);
             this.blurPadPx = Math.round((blurRadiusDp * 0.85f) * density);
             this.impl = Build.VERSION.SDK_INT >= 31 ? new Api31Impl(blurRadiusPx, dark) : null;
+        }
+
+        public void invalidate() {
+            if (Build.VERSION.SDK_INT >= 31 && impl != null) {
+                ((Api31Impl) impl).invalidate();
+            }
         }
 
         public boolean drawBackdrop(Canvas canvas, View target, View backdropSource, Path clipPath) {
@@ -91,6 +74,13 @@ public final class FlLiquidGlass {
             private final RenderNode node;
             private final int[] targetLoc = new int[2];
             private final int[] sourceLoc = new int[2];
+            private boolean dirty = true;
+            private boolean hasCapture;
+            private int lastDx = Integer.MIN_VALUE;
+            private int lastDy = Integer.MIN_VALUE;
+            private int lastRw = -1;
+            private int lastRh = -1;
+            private int lastBg = 0;
 
             public Api31Impl(float blurRadiusPx, boolean dark) {
                 node = new RenderNode("FlLiquidGlassBackdrop");
@@ -101,6 +91,10 @@ public final class FlLiquidGlass {
                 RenderEffect blur = RenderEffect.createBlurEffect(scaledBlur, scaledBlur, Shader.TileMode.CLAMP);
                 RenderEffect vibrancy = RenderEffect.createColorFilterEffect(new ColorMatrixColorFilter(cm));
                 node.setRenderEffect(RenderEffect.createChainEffect(vibrancy, blur));
+            }
+
+            void invalidate() {
+                dirty = true;
             }
 
             public boolean draw(Canvas canvas, View target, View source, Path clipPath, int pad, int backgroundFillColor) {
@@ -116,15 +110,26 @@ public final class FlLiquidGlass {
                     if (fullW <= 0 || fullH <= 0 || fullW > 4096 || fullH > 4096) return false;
                     int rw = Math.max(1, Math.round(fullW * CAPTURE_SCALE));
                     int rh = Math.max(1, Math.round(fullH * CAPTURE_SCALE));
-                    node.setPosition(0, 0, rw, rh);
-                    RecordingCanvas rc = node.beginRecording(rw, rh);
-                    try {
-                        rc.scale(CAPTURE_SCALE, CAPTURE_SCALE);
-                        if (backgroundFillColor != 0) rc.drawColor(backgroundFillColor);
-                        rc.translate(pad - dx, pad - dy);
-                        source.draw(rc);
-                    } finally {
-                        node.endRecording();
+                    boolean geometryChanged = dx != lastDx || dy != lastDy || rw != lastRw || rh != lastRh
+                            || backgroundFillColor != lastBg;
+                    if (dirty || !hasCapture || geometryChanged || !node.hasDisplayList()) {
+                        node.setPosition(0, 0, rw, rh);
+                        RecordingCanvas rc = node.beginRecording(rw, rh);
+                        try {
+                            rc.scale(CAPTURE_SCALE, CAPTURE_SCALE);
+                            if (backgroundFillColor != 0) rc.drawColor(backgroundFillColor);
+                            rc.translate(pad - dx, pad - dy);
+                            source.draw(rc);
+                        } finally {
+                            node.endRecording();
+                        }
+                        dirty = false;
+                        hasCapture = true;
+                        lastDx = dx;
+                        lastDy = dy;
+                        lastRw = rw;
+                        lastRh = rh;
+                        lastBg = backgroundFillColor;
                     }
                     int save = canvas.save();
                     if (clipPath != null) {
@@ -162,6 +167,8 @@ public final class FlLiquidGlass {
     private static final int[] LIGHT_LENS_RIM = {0xF4FFFFFF, 0x44FFFFFF, 0xAAFFFFFF};
     private static final RectF SCRATCH_RIM = new RectF();
     private static final RectF SCRATCH_LENS_RIM = new RectF();
+    private static final int[] SCRATCH_TINT_BODY = new int[3];
+    private static final int[] SCRATCH_LENS_FILL = new int[3];
 
     /**
      * Paints the multi-layer optical Liquid Glass overlay:
@@ -183,11 +190,10 @@ public final class FlLiquidGlass {
             int topAlpha = liveBackdrop ? (dark ? 0xB8 : 0xCC) : (dark ? 0xE6 : 0xEC);
             int midAlpha = liveBackdrop ? (dark ? 0x9C : 0xB4) : (dark ? 0xD8 : 0xE0);
             int botAlpha = liveBackdrop ? (dark ? 0xAE : 0xC4) : (dark ? 0xE0 : 0xE8);
-            bodyColors = new int[]{
-                    Color.argb(topAlpha, r, g, b),
-                    Color.argb(midAlpha, r, g, b),
-                    Color.argb(botAlpha, r, g, b)
-            };
+            SCRATCH_TINT_BODY[0] = Color.argb(topAlpha, r, g, b);
+            SCRATCH_TINT_BODY[1] = Color.argb(midAlpha, r, g, b);
+            SCRATCH_TINT_BODY[2] = Color.argb(botAlpha, r, g, b);
+            bodyColors = SCRATCH_TINT_BODY;
         } else if (dark) {
             bodyColors = liveBackdrop ? DARK_BODY_LIVE : DARK_BODY_SOLID;
         } else {
@@ -239,21 +245,19 @@ public final class FlLiquidGlass {
         float r = rect.height() * 0.5f;
         SuperellipseDrawable.buildSuperellipsePath(path, rect, r, r, r, r);
 
-        int[] fillColors = dark
-                ? new int[]{
-                        blendAlpha(0x3E, 0x56, lift) << 24 | 0xFFFFFF,
-                        blendAlpha(0x1C, 0x2C, lift) << 24 | 0xFFFFFF,
-                        blendAlpha(0x28, 0x3C, lift) << 24 | 0xFFFFFF
-                }
-                : new int[]{
-                        blendAlpha(0xC6, 0xE6, lift) << 24 | 0xFFFFFF,
-                        blendAlpha(0x88, 0xAA, lift) << 24 | 0xE6ECF8,
-                        blendAlpha(0xB4, 0xD2, lift) << 24 | 0xFFFFFF
-                };
+        if (dark) {
+            SCRATCH_LENS_FILL[0] = (blendAlpha(0x3E, 0x56, lift) << 24) | 0xFFFFFF;
+            SCRATCH_LENS_FILL[1] = (blendAlpha(0x1C, 0x2C, lift) << 24) | 0xFFFFFF;
+            SCRATCH_LENS_FILL[2] = (blendAlpha(0x28, 0x3C, lift) << 24) | 0xFFFFFF;
+        } else {
+            SCRATCH_LENS_FILL[0] = (blendAlpha(0xC6, 0xE6, lift) << 24) | 0xFFFFFF;
+            SCRATCH_LENS_FILL[1] = (blendAlpha(0x88, 0xAA, lift) << 24) | 0xE6ECF8;
+            SCRATCH_LENS_FILL[2] = (blendAlpha(0xB4, 0xD2, lift) << 24) | 0xFFFFFF;
+        }
         fillPaint.setStyle(Paint.Style.FILL);
         fillPaint.setShader(new LinearGradient(
                 rect.left, rect.top, rect.left, rect.bottom,
-                fillColors, LENS_FILL_STOPS, Shader.TileMode.CLAMP));
+                SCRATCH_LENS_FILL, LENS_FILL_STOPS, Shader.TileMode.CLAMP));
         canvas.drawPath(path, fillPaint);
 
         float stroke = Math.max(1f, 0.9f * density);
@@ -289,6 +293,8 @@ public final class FlLiquidGlass {
         private final Path shapePath = new Path();
         private final Path rimPath = new Path();
         private final RectF work = new RectF();
+        private float sheenBottom;
+        private boolean shadersDirty = true;
 
         public GlassDrawable(boolean dark, float radiusPx, float density, int accentTint, boolean hasWindowBlur) {
             this.dark = dark;
@@ -296,13 +302,56 @@ public final class FlLiquidGlass {
             this.density = density;
             this.accentTint = accentTint;
             this.hasWindowBlur = hasWindowBlur;
+            rimPaint.setStyle(Paint.Style.STROKE);
+            edgePaint.setStyle(Paint.Style.STROKE);
+            edgePaint.setShader(null);
         }
 
         public void setHasWindowBlur(boolean enabled) {
             if (this.hasWindowBlur != enabled) {
                 this.hasWindowBlur = enabled;
+                shadersDirty = true;
                 invalidateSelf();
             }
+        }
+
+        private void rebuildCache() {
+            if (work.isEmpty()) return;
+            int[] bodyColors;
+            if (accentTint != 0) {
+                int r = Color.red(accentTint), g = Color.green(accentTint), b = Color.blue(accentTint);
+                int topAlpha = hasWindowBlur ? (dark ? 0xB8 : 0xCC) : (dark ? 0xE6 : 0xEC);
+                int midAlpha = hasWindowBlur ? (dark ? 0x9C : 0xB4) : (dark ? 0xD8 : 0xE0);
+                int botAlpha = hasWindowBlur ? (dark ? 0xAE : 0xC4) : (dark ? 0xE0 : 0xE8);
+                bodyColors = new int[]{
+                        Color.argb(topAlpha, r, g, b),
+                        Color.argb(midAlpha, r, g, b),
+                        Color.argb(botAlpha, r, g, b)
+                };
+            } else if (dark) {
+                bodyColors = hasWindowBlur ? DARK_BODY_LIVE : DARK_BODY_SOLID;
+            } else {
+                bodyColors = hasWindowBlur ? LIGHT_BODY_LIVE : LIGHT_BODY_SOLID;
+            }
+            fillPaint.setShader(new LinearGradient(
+                    work.left, work.top, work.left, work.bottom,
+                    bodyColors, BODY_STOPS, Shader.TileMode.CLAMP));
+            sheenBottom = work.top + Math.min(work.height() * 0.52f, 36f * density);
+            sheenPaint.setShader(new LinearGradient(
+                    work.left, work.top, work.left, sheenBottom,
+                    dark ? DARK_SHEEN_COLORS : LIGHT_SHEEN_COLORS, SHEEN_STOPS, Shader.TileMode.CLAMP));
+            float rimWidth = Math.max(1.5f, 1.25f * density);
+            float inset = rimWidth * 0.5f;
+            SCRATCH_RIM.set(work.left + inset, work.top + inset, work.right - inset, work.bottom - inset);
+            float rimRadius = Math.max(0f, radiusPx - inset);
+            SuperellipseDrawable.buildSuperellipsePath(rimPath, SCRATCH_RIM, rimRadius, rimRadius, rimRadius, rimRadius);
+            rimPaint.setStrokeWidth(rimWidth);
+            rimPaint.setShader(new LinearGradient(
+                    work.left, work.top, work.right, work.bottom,
+                    dark ? DARK_RIM_COLORS : LIGHT_RIM_COLORS, RIM_STOPS, Shader.TileMode.CLAMP));
+            edgePaint.setStrokeWidth(Math.max(1f, 0.5f * density));
+            edgePaint.setColor(dark ? 0x1CFFFFFF : 0x18000000);
+            shadersDirty = false;
         }
 
         @Override
@@ -310,17 +359,26 @@ public final class FlLiquidGlass {
             super.onBoundsChange(bounds);
             if (bounds.isEmpty()) {
                 shapePath.reset();
+                rimPath.reset();
+                work.setEmpty();
                 return;
             }
             work.set(bounds);
             SuperellipseDrawable.buildSuperellipsePath(shapePath, work, radiusPx, radiusPx, radiusPx, radiusPx);
+            shadersDirty = true;
         }
 
         @Override
         public void draw(Canvas canvas) {
             if (shapePath.isEmpty()) return;
-            paintGlassSurface(canvas, work, shapePath, rimPath, radiusPx, dark, hasWindowBlur,
-                    density, accentTint, fillPaint, sheenPaint, rimPaint, edgePaint);
+            if (shadersDirty) rebuildCache();
+            canvas.drawPath(shapePath, fillPaint);
+            int save = canvas.save();
+            canvas.clipPath(shapePath);
+            canvas.drawRect(work.left, work.top, work.right, sheenBottom, sheenPaint);
+            canvas.restoreToCount(save);
+            canvas.drawPath(rimPath, rimPaint);
+            canvas.drawPath(rimPath, edgePaint);
         }
 
         @Override

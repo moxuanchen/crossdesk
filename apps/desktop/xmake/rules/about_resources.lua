@@ -17,7 +17,7 @@ rule("crossdesk.about_resources")
             try {function() result = os.iorunv("git", table.join({"-C", directory}, args)) end}
             return result and result:trim() or ""
         end
-        local repository = "https://github.com/kunkundi/crossdesk"
+        local repository = "https://github.com/moxuanchen/crossdesk"
         local revision = git(root, {"rev-parse", "HEAD"})
         local source = repository .. (revision ~= "" and "/tree/" .. revision or "")
         local mini_root = path.join(root, "deps/submodules/minirtc")
@@ -33,7 +33,6 @@ rule("crossdesk.about_resources")
             slint = {"Slint", "https://github.com/slint-ui/slint/tree/v"},
             libsdl3 = {"SDL", "https://github.com/libsdl-org/SDL/tree/release-"},
             tinyfiledialogs = {"tinyfiledialogs", "https://sourceforge.net/projects/tinyfiledialogs/"},
-            ["cpp-httplib"] = {"cpp-httplib", "https://github.com/yhirose/cpp-httplib/tree/v"},
             openh264 = {"OpenH264", "https://github.com/cisco/openh264/tree/v"},
             miniaudio = {"miniaudio", "https://github.com/mackron/miniaudio/tree/"},
             aom = {"libaom", "https://aomedia.googlesource.com/aom/+/v"}

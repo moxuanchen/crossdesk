@@ -83,7 +83,16 @@ public final class FlDialog {
     }
 
     public Dialog show() {
-        Dialog dialog = new Dialog(ui.context, R.style.FlOverlayDialog);
+        final boolean[] dismissing = {false};
+        final FrameLayout scrim = new FrameLayout(ui.context);
+        final FrameLayout shadowWrap = new FrameLayout(ui.context);
+        Dialog dialog = new Dialog(ui.context, R.style.FlOverlayDialog) {
+            @SuppressWarnings("deprecation")
+            @Override
+            public void onBackPressed() {
+                if (cancelable) dismissAnimated(this, scrim, shadowWrap, null, dismissing, true);
+            }
+        };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(cancelable);
         dialog.setCanceledOnTouchOutside(cancelable);
@@ -91,10 +100,7 @@ public final class FlDialog {
             dialog.setOnCancelListener(ignored -> onCancel.run());
         }
 
-        final boolean[] dismissing = {false};
-        FrameLayout scrim = new FrameLayout(ui.context);
         scrim.setBackgroundColor(ui.alertScrim);
-        FrameLayout shadowWrap = new FrameLayout(ui.context);
         if (cancelable) {
             scrim.setOnClickListener(v -> dismissAnimated(dialog, scrim, shadowWrap, null, dismissing, true));
         }

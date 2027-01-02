@@ -285,6 +285,7 @@ public final class FlNavigationDock extends FrameLayout {
     }
 
     public void invalidateBackdrop() {
+        if (backdropCapturer != null) backdropCapturer.invalidate();
         if (ui.liquidGlass && getVisibility() == VISIBLE && pill.isAttachedToWindow()) {
             lastBackdropUpdateMs = android.os.SystemClock.uptimeMillis();
             pill.invalidate();

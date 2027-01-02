@@ -1167,17 +1167,17 @@ void ScreenCapturerWin::MaybeAdoptVirtualDisplay() {
   LOG_INFO("Windows capturer: adopting usbmmidd display '{}' in stream slot {}",
            virtual_name, current_monitor);
   if (privacy_) privacy_->CaptureDisplayLost();
-  // Drain callbacks while impl_ still names their backend. A topology callback
-  // can rebuild aliases and must not observe the temporary null during a swap.
-  if (impl_) impl_->Stop();
   // Public entry points dereference impl_ under impl_mutex_; take the old
-  // backend out under the lock, then tear it down without holding it.
+  // backend out under the lock, then stop and tear it down without holding it.
   std::unique_ptr<ScreenCapturer> previous;
   {
     std::lock_guard<std::mutex> lock(impl_mutex_);
     previous = std::move(impl_);
   }
-  if (previous) previous->Destroy();
+  if (previous) {
+    previous->Stop();
+    previous->Destroy();
+  }
   {
     std::lock_guard<std::mutex> lock(alias_mutex_);
     replacement_display_name_ = virtual_name;
@@ -1186,7 +1186,18 @@ void ScreenCapturerWin::MaybeAdoptVirtualDisplay() {
   const bool started = StartPreferredBackend(current_monitor);
   const bool on_desktop = started && IsCurrentSessionUserDesktopActive();
   if (started) {
-    if (!on_desktop) impl_->Stop();
+    if (!on_desktop) {
+      std::unique_ptr<ScreenCapturer> pending_stop;
+      {
+        std::lock_guard<std::mutex> lock(impl_mutex_);
+        pending_stop = std::move(impl_);
+      }
+      if (pending_stop) {
+        pending_stop->Stop();
+        std::lock_guard<std::mutex> lock(impl_mutex_);
+        if (!impl_) impl_ = std::move(pending_stop);
+      }
+    }
     virtual_display_ready_.store(false, std::memory_order_release);
     // The owner refreshes its display list and input mapping every tick from
     // GetDisplayInfoList(), so the new geometry is picked up without a hint.

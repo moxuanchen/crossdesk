@@ -10,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -32,7 +33,7 @@ public final class SegmentedControl extends LinearLayout {
     private final RectF lastThumbBounds = new RectF();
     private final RectF drawBounds = new RectF();
     private final RectF highlight = new RectF(), destination = new RectF();
-    private final float radius;
+    private final RectF scratchBounds = new RectF();
     private final IntConsumer changed;
     private int selected;
     private ValueAnimator animator;
@@ -48,7 +49,6 @@ public final class SegmentedControl extends LinearLayout {
         selected = Math.max(-1, Math.min(titles.length - 1, selection));
         int inset = ui.dp(MobileUi.SEGMENT_INSET);
         int height = ui.dp(MobileUi.SEGMENT_HEIGHT) - inset * 2;
-        radius = height * 0.5f;
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(inset, inset, inset, inset);
         setBackground(ui.background(ui.control, MobileUi.SEGMENT_HEIGHT / 2));
@@ -91,7 +91,7 @@ public final class SegmentedControl extends LinearLayout {
         }
         pressedIndex = index;
         if (pressedIndex >= 0 && pressedIndex != selected && pressedIndex < getChildCount()) {
-            getChildAt(pressedIndex).setAlpha(0.2f);
+            getChildAt(pressedIndex).setAlpha(0.68f);
         }
     }
 
@@ -109,9 +109,13 @@ public final class SegmentedControl extends LinearLayout {
     }
 
     private RectF selectedBounds() {
-        if (selected < 0) return new RectF();
+        if (selected < 0 || selected >= getChildCount()) {
+            scratchBounds.setEmpty();
+            return scratchBounds;
+        }
         View choice = getChildAt(selected);
-        return new RectF(choice.getLeft(), choice.getTop(), choice.getRight(), choice.getBottom());
+        scratchBounds.set(choice.getLeft(), choice.getTop(), choice.getRight(), choice.getBottom());
+        return scratchBounds;
     }
 
     public void enableSliding() {
@@ -168,6 +172,7 @@ public final class SegmentedControl extends LinearLayout {
 
     private void select(int index) {
         if (index == selected) return;
+        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
         setSelection(index);
         changed.accept(index);
     }

@@ -158,7 +158,7 @@ struct D3D11OpenGlVideo::Impl {
 };
 
 D3D11OpenGlVideo::D3D11OpenGlVideo() : impl_(std::make_unique<Impl>()) {}
-D3D11OpenGlVideo::~D3D11OpenGlVideo() = default;
+D3D11OpenGlVideo::~D3D11OpenGlVideo() { if (impl_) impl_->Reset(); }
 void D3D11OpenGlVideo::Reset() { impl_->Reset(); }
 
 unsigned int D3D11OpenGlVideo::Convert(const MiniRtcNativeVideoFrame& frame) {

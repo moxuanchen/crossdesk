@@ -1,0 +1,119 @@
+name: Verify Custom (Tests & Hygiene)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-and-hygiene:
+    name: Python Checks, Manifest & Repo Hygiene
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Install PyYAML
+        run: python3 -m pip install pyyaml cryptography
+      - name: Check client version consistency
+        run: python3 scripts/version.py check client
+      - name: Check localization sync
+        run: python3 localization/generate.py --check
+      - name: Run update manifest tests
+        run: python3 -m unittest discover -s .github/scripts -p "test_update_version_manifest.py" -v
+      - name: Run repository hygiene regression tests
+        run: python3 -m unittest discover -s scripts -p "test_repo_hygiene.py" -v
+      - name: Run Android notice generator check
+        run: python3 apps/android/scripts/generate_notices.py
+      - name: Check mobile cursor generator
+        run: |
+          python3 scripts/generate_mobile_cursors.py android /tmp/cd_cursors_check
+          rm -rf /tmp/cd_cursors_check
+
+  android-unit-tests:
+    name: Android JVM Unit Tests & AndroidTest Compile
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Select Android SDK directory
+        run: |
+          echo "ANDROID_HOME=${RUNNER_TEMP}/crossdesk-android-sdk" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${RUNNER_TEMP}/crossdesk-android-sdk" >> "${GITHUB_ENV}"
+      - name: Restore Android SDK
+        id: sdk-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.ANDROID_HOME }}
+          key: ${{ runner.os }}-${{ runner.arch }}-ubuntu24.04-android-sdk-v1-cli15859902-api36.1-build36.0.0-ndk28.2.13676358
+      - name: Set up Android SDK
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "15859902"
+          log-accepted-android-sdk-licenses: false
+          packages: "platform-tools platforms;android-36.1 build-tools;36.0.0 ndk;28.2.13676358"
+      - name: Run JVM unit tests
+        working-directory: apps/android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest -x buildMiniRtc
+
+  windows-core-tests:
+    name: Windows Core & Security C++ Tests
+    runs-on: windows-2022
+    env:
+      XMAKE_GLOBALDIR: D:\xmake_global
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Cache xmake dependencies
+        uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: "${{ runner.os }}-xmake-deps-custom-x64-${{ github.run_id }}"
+          restore-keys: |
+            ${{ runner.os }}-xmake-deps-custom-x64-
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: "3.1.1"
+      - name: Verify build define scopes
+        run: xmake lua apps/desktop/tests/build_define_scope_test.lua windows false
+      - name: Configure and run unit & stress tests
+        shell: pwsh
+        run: |
+          xmake f -p windows -a x64 -m release --CROSSDESK_PORTABLE=false -y
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tests = @(
+            "repository_structure_test",
+            "crossdesk_wire_test",
+            "keyboard_state_wire_test",
+            "lan_auth_and_password_test",
+            "config_center_defaults_test",
+            "update_core_verification_test",
+            "version_checker_test",
+            "update_checker_test",
+            "windows_unattended_policy_test",
+            "windows_unattended_security_test",
+            "windows_service_lifetime_test",
+            "windows_keyboard_capturer_test",
+            "path_manager_portable_test"
+          )
+          xmake b -vy @tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($t in $tests) {
+            Write-Host "Running $t..."
+            xmake r $t
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

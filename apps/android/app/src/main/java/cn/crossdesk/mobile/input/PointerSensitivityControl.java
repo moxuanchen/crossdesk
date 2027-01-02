@@ -1,7 +1,9 @@
 package cn.crossdesk.mobile.input;
 
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -22,7 +24,17 @@ public final class PointerSensitivityControl extends LinearLayout {
         this.preferences = preferences;
         setOrientation(VERTICAL);
         LinearLayout heading = ui.row();
+        heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(ui.text(L10n.tr("指针灵敏度"), 13, true), new LayoutParams(0, -2, 1));
+        TextView reset = ui.action(L10n.tr("恢复默认"), ui.blue, () -> {
+            slider.setProgress((PointerSensitivity.DEFAULT - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
+            PointerSensitivity.save(preferences, PointerSensitivity.DEFAULT);
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        });
+        reset.setTextSize(12);
+        reset.setMinHeight(ui.dp(32));
+        reset.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        heading.addView(reset, ui.size(-2, 32));
         TextView value = ui.text("", 13, true);
         value.setTextColor(ui.blue);
         value.setFontFeatureSettings("tnum");
@@ -35,15 +47,15 @@ public final class PointerSensitivityControl extends LinearLayout {
         slider.setSplitTrack(false);
         android.graphics.drawable.Drawable track = ui.background(ui.inset, 4);
         android.graphics.drawable.ClipDrawable fill = new android.graphics.drawable.ClipDrawable(
-                ui.background(ui.blue, 4), android.view.Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+                ui.background(ui.blue, 4), Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
         android.graphics.drawable.LayerDrawable progressLayers = new android.graphics.drawable.LayerDrawable(
                 new android.graphics.drawable.Drawable[]{track, fill});
         progressLayers.setId(0, android.R.id.background);
         progressLayers.setId(1, android.R.id.progress);
         progressLayers.setLayerHeight(0, ui.dp(6));
         progressLayers.setLayerHeight(1, ui.dp(6));
-        progressLayers.setLayerGravity(0, android.view.Gravity.CENTER_VERTICAL);
-        progressLayers.setLayerGravity(1, android.view.Gravity.CENTER_VERTICAL);
+        progressLayers.setLayerGravity(0, Gravity.CENTER_VERTICAL);
+        progressLayers.setLayerGravity(1, Gravity.CENTER_VERTICAL);
         slider.setProgressDrawable(progressLayers);
         android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
         thumb.setShape(android.graphics.drawable.GradientDrawable.OVAL);
@@ -53,13 +65,19 @@ public final class PointerSensitivityControl extends LinearLayout {
         slider.setThumb(thumb);
         slider.setPadding(ui.dp(12), 0, ui.dp(12), 0);
         slider.setContentDescription(L10n.tr("指针灵敏度"));
-        slider.setProgress((PointerSensitivity.read(preferences) - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
+        int initial = PointerSensitivity.read(preferences);
+        slider.setProgress((initial - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
         addView(slider, ui.size(-1, 48));
-        value.setText(String.format(Locale.getDefault(), "%.2f×", PointerSensitivity.read(preferences) / 100f));
+        value.setText(String.format(Locale.getDefault(), "%.2f×", initial / 100f));
+        reset.setVisibility(initial == PointerSensitivity.DEFAULT ? View.GONE : View.VISIBLE);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 int percent = PointerSensitivity.MINIMUM + progress * PointerSensitivity.STEP;
                 value.setText(String.format(Locale.getDefault(), "%.2f×", percent / 100f));
+                reset.setVisibility(percent == PointerSensitivity.DEFAULT ? View.GONE : View.VISIBLE);
+                if (fromUser && percent == PointerSensitivity.DEFAULT) {
+                    bar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                }
                 changed.accept(percent);
                 // Keyboard and accessibility changes have no touch-stop callback.
                 if (!trackingTouch) PointerSensitivity.save(preferences, percent);
@@ -76,13 +94,6 @@ public final class PointerSensitivityControl extends LinearLayout {
         TextView hint = ui.text(L10n.tr("按滑动距离比例移动光标，放大画面可精细定位。"), 12, false);
         hint.setTextColor(ui.secondary);
         addView(hint);
-        TextView reset = ui.action(L10n.tr("恢复默认"), ui.blue, () -> {
-            slider.setProgress((PointerSensitivity.DEFAULT - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
-            PointerSensitivity.save(preferences, PointerSensitivity.DEFAULT);
-        });
-        reset.setTextSize(13);
-        reset.setMinHeight(ui.dp(44));
-        addView(reset, ui.size(-1, 44));
     }
 
     @Override protected void onDetachedFromWindow() {

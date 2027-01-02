@@ -36,6 +36,7 @@ public class RemotePreviewStoreTest {
         store.load(server,id,image->{result.set(image);done.countDown();});assertTrue(done.await(5,TimeUnit.SECONDS));return result.get();
     }
     @Test public void offByDefaultAndConsentCannotBeBypassed()throws Exception{
+        options.edit().putBoolean("ipDirectOnly",false).commit();
         assertFalse(store.enabled());assertNull(store.begin("server","1"));store.setEnabled(true);flush();assertFalse(store.enabled());
         options.edit().putBoolean("networkConsent",true).commit();assertFalse(store.enabled());
         enable();assertNotNull(store.begin("server","1"));

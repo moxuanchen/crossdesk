@@ -36,6 +36,12 @@ public final class DirectConnectionConfig {
         return value >= 1 && value <= 65535 ? value : DEFAULT_DIRECT_PORT;
     }
 
+    public static boolean isValidPort(String portPart) {
+        if (portPart == null || !portPart.matches("[0-9]{1,5}")) return false;
+        int value = Integer.parseInt(portPart);
+        return value >= 1 && value <= 65535;
+    }
+
     public static String[] splitDirectEndpoint(String value) {
         if (value == null) return new String[]{"", ""};
         String trimmed = value.trim();
@@ -44,18 +50,22 @@ public final class DirectConnectionConfig {
             int close = trimmed.indexOf(']');
             if (close > 1) {
                 String hostPart = trimmed.substring(1, close);
-                if (close + 2 < trimmed.length() && trimmed.charAt(close + 1) == ':') {
-                    String portPart = trimmed.substring(close + 2);
-                    if (portPart.matches("[0-9]{1,5}")) return new String[]{hostPart, portPart};
+                if (close + 1 == trimmed.length()) {
+                    return new String[]{hostPart, ""};
                 }
-                return new String[]{hostPart, ""};
+                if (close + 1 < trimmed.length() && trimmed.charAt(close + 1) == ':') {
+                    String portPart = trimmed.substring(close + 2);
+                    // Preserve malformed port suffix so callers reject it rather than silently dropping it.
+                    return new String[]{hostPart, portPart};
+                }
+                return new String[]{trimmed, ""};
             }
             return new String[]{trimmed, ""};
         }
         int colon = trimmed.indexOf(':');
         if (colon > 0 && trimmed.indexOf(':', colon + 1) < 0) {
-            String portPart = trimmed.substring(colon + 1);
-            if (portPart.matches("[0-9]{1,5}")) return new String[]{trimmed.substring(0, colon), portPart};
+            // Preserve the port suffix even when malformed so callers reject it explicitly.
+            return new String[]{trimmed.substring(0, colon), trimmed.substring(colon + 1)};
         }
         return new String[]{trimmed, ""};
     }

@@ -43,14 +43,15 @@ struct NameLookup {
   }
   static bool Start(std::shared_ptr<NameLookup> lookup, std::string name,
                     unsigned port) {
-    static asio::thread_pool workers(4);
+    // Intentionally leak the pool so process exit never deadlocks waiting on a blocked getaddrinfo().
+    static auto* workers = new asio::thread_pool(4);
     static std::atomic<unsigned> pending{0};
     if (pending.fetch_add(1) >= 24) {
       --pending;
       return false;
     }
     asio::post(
-        workers, [lookup = std::move(lookup), name = std::move(name), port] {
+        *workers, [lookup = std::move(lookup), name = std::move(name), port] {
           {
             std::lock_guard lock(lookup->mutex);
             if (!lookup->deliver) {

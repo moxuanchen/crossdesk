@@ -103,6 +103,16 @@ bool PrivacyBandGuard::Start(const PrivacyScreenText& text,
   if (process_)
     return Failed("High-band broker is already running", error, ERROR_BUSY);
   if (!Available(error)) return false;
+  struct StartCleanupGuard {
+    PrivacyBandGuard* self;
+    bool committed = false;
+    ~StartCleanupGuard() {
+      if (!committed) {
+        std::string ignored;
+        self->Stop(ignored);
+      }
+    }
+  } cleanup{this};
   const auto directory = ModuleDirectory();
   if (directory.empty())
     return Failed("Resolve privacy module directory", error);
@@ -251,6 +261,7 @@ bool PrivacyBandGuard::Start(const PrivacyScreenText& text,
   if (!Windows(windows, error)) return false;
   LOG_INFO("Privacy high-band broker ready: process={}, band={}, monitors={}",
            process_id(), kPrivacyWindowBand, windows.size());
+  cleanup.committed = true;
   return true;
 }
 

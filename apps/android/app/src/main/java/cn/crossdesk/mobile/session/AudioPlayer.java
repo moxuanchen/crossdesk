@@ -82,6 +82,7 @@ public final class AudioPlayer implements AutoCloseable {
     private void play() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
         AudioTrack track = null;
+        int recoverAttempts = 0;
         try {
             track = createTrack();
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -109,14 +110,28 @@ public final class AudioPlayer implements AutoCloseable {
                     playing = true;
                 }
                 int offset = 0;
+                boolean needsRecreate = false;
                 while (offset < data.length && current == generation && !closed) {
                     int written = track.write(data, offset, data.length - offset, AudioTrack.WRITE_NON_BLOCKING);
-                    if (written < 0) break;
+                    if (written < 0) {
+                        needsRecreate = (written == AudioTrack.ERROR_DEAD_OBJECT || written == AudioTrack.ERROR_INVALID_OPERATION);
+                        break;
+                    }
                     if (written == 0) {
                         Thread.sleep(4);
                     } else {
                         offset += written;
+                        recoverAttempts = 0;
                     }
+                }
+                if (needsRecreate && !closed) {
+                    if (++recoverAttempts > 3) break;
+                    track.release();
+                    track = createTrack();
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        track.setStartThresholdInFrames(START_FRAMES);
+                    }
+                    playing = false;
                 }
             }
         } catch (InterruptedException ignored) {

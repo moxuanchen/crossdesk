@@ -459,16 +459,16 @@ public final class MobileUi {
                     }
                     break;
                 case "shield":
-                    Path shield = new Path();
-                    shield.moveTo(12, 2.5f);
-                    shield.lineTo(20, 5.8f);
-                    shield.lineTo(20, 11.8f);
-                    shield.cubicTo(20, 16.8f, 16.5f, 20.2f, 12, 21.8f);
-                    shield.cubicTo(7.5f, 20.2f, 4, 16.8f, 4, 11.8f);
-                    shield.lineTo(4, 5.8f);
-                    shield.close();
+                    scratch.reset();
+                    scratch.moveTo(12, 2.5f);
+                    scratch.lineTo(20, 5.8f);
+                    scratch.lineTo(20, 11.8f);
+                    scratch.cubicTo(20, 16.8f, 16.5f, 20.2f, 12, 21.8f);
+                    scratch.cubicTo(7.5f, 20.2f, 4, 16.8f, 4, 11.8f);
+                    scratch.lineTo(4, 5.8f);
+                    scratch.close();
                     if (filled) paint.setStyle(Paint.Style.FILL);
-                    c.drawPath(shield, paint);
+                    c.drawPath(scratch, paint);
                     break;
                 case "envelope":
                     c.drawRoundRect(2, 5, 22, 19, 2.5f, 2.5f, paint);

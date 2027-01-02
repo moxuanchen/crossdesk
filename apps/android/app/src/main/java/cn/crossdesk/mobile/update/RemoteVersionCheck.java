@@ -26,25 +26,30 @@ public final class RemoteVersionCheck {
                 throw new SecurityException("Non-HTTPS URL rejected");
             }
             HttpsURLConnection conn = (HttpsURLConnection) current.openConnection();
-            conn.setConnectTimeout(connectTimeoutMs);
-            conn.setReadTimeout(readTimeoutMs);
-            conn.setUseCaches(false);
-            conn.setInstanceFollowRedirects(false);
-            int code = conn.getResponseCode();
-            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                String location = conn.getHeaderField("Location");
-                conn.disconnect();
-                if (location == null || location.isEmpty()) {
-                    throw new IllegalStateException("Redirect missing Location header");
+            boolean handoff = false;
+            try {
+                conn.setConnectTimeout(connectTimeoutMs);
+                conn.setReadTimeout(readTimeoutMs);
+                conn.setUseCaches(false);
+                conn.setInstanceFollowRedirects(false);
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = conn.getHeaderField("Location");
+                    if (location == null || location.isEmpty()) {
+                        throw new IllegalStateException("Redirect missing Location header");
+                    }
+                    URL next = new URL(current, location);
+                    if (!"https".equalsIgnoreCase(next.getProtocol())) {
+                        throw new SecurityException("Redirect to non-HTTPS URL rejected");
+                    }
+                    current = next;
+                    continue;
                 }
-                URL next = new URL(current, location);
-                if (!"https".equalsIgnoreCase(next.getProtocol())) {
-                    throw new SecurityException("Redirect to non-HTTPS URL rejected");
-                }
-                current = next;
-                continue;
+                handoff = true;
+                return conn;
+            } finally {
+                if (!handoff) conn.disconnect();
             }
-            return conn;
         }
         throw new IllegalStateException("Too many HTTPS redirects");
     }
@@ -155,7 +160,15 @@ public final class RemoteVersionCheck {
             HttpsURLConnection active;
             synchronized (this) { cancelled = true; active = connection; connection = null; }
             main.removeCallbacks(timeout);
-            if (active != null) active.disconnect();
+            if (active != null) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    Thread closer = new Thread(active::disconnect, "CrossDesk cancel version check");
+                    closer.setDaemon(true);
+                    closer.start();
+                } else {
+                    active.disconnect();
+                }
+            }
         }
     }
 }

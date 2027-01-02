@@ -156,12 +156,20 @@ public final class WindowsUnlockController {
             ui.gap(content, 8);
             TextView clearBtn = ui.action(L10n.tr("清除已保存密码"), ui.destructive, () -> {
                 String server = activity.serverKey(), id = activity.connectedRemote();
-                credentialIo.execute(() -> activity.history().saveFillPassword(server, id, ""));
-                hasSavedPassword = false;
-                SessionControls currentControls = activity.controls();
-                if (currentControls != null) currentControls.refreshUnlockPill();
-                if (holder[0] != null) holder[0].dismiss();
-                activity.toast(L10n.tr("已清除保存的锁屏密码"));
+                credentialIo.execute(() -> {
+                    String error = activity.history().saveFillPassword(server, id, "");
+                    mainHandler.post(() -> {
+                        if (!error.isEmpty()) {
+                            activity.showToast(error, FlToastHost.Tone.ERROR);
+                            return;
+                        }
+                        hasSavedPassword = false;
+                        SessionControls currentControls = activity.controls();
+                        if (currentControls != null) currentControls.refreshUnlockPill();
+                        if (holder[0] != null) holder[0].dismiss();
+                        activity.toast(L10n.tr("已清除保存的锁屏密码"));
+                    });
+                });
             });
             FlPressEffect.attachInk(clearBtn, Color.TRANSPARENT, activity.dp(14), false, ui.dark);
             content.addView(clearBtn);
@@ -222,8 +230,19 @@ public final class WindowsUnlockController {
                     if (controls != null) controls.refreshUnlockPill();
                 });
             });
+        } else if (hasSavedPassword) {
+            String server = activity.serverKey(), id = activity.connectedRemote();
+            credentialIo.execute(() -> {
+                String error = activity.history().saveFillPassword(server, id, "");
+                mainHandler.post(() -> {
+                    if (activity.session() != session) return;
+                    if (error.isEmpty()) hasSavedPassword = false;
+                    SessionControls controls = activity.controls();
+                    if (controls != null) controls.refreshUnlockPill();
+                });
+            });
         }
-        if (session.isRemoteDesktopUnlocked() && session.hasCurrentDesktopStage()) {
+        if (session.isRemoteDesktopUnlocked()) {
             cancelPending();
             activity.toast(L10n.tr("Windows 已解锁"));
         } else if (submit) {

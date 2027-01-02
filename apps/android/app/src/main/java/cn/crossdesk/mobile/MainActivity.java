@@ -105,7 +105,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
     private LinearLayout root;
     private EditText remote, remotePort;
     private boolean connectViewOnly;
-    private TextView signalBadge, identitySummary;
+    private TextView signalBadge, identitySummary, homePortChipText;
     private String dialStatus = "";
     private boolean loadingAccessPassword;
     private static final java.util.concurrent.ExecutorService CREDENTIAL_IO =
@@ -297,8 +297,12 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         recentPresence.changed=this::renderRecentConnections;
         sessionDefaults = preferences;
         appUpdates=new AppUpdateChecker(applicationVersion(),this::renderAppUpdates);
-        // Clean up any previously staged APK on startup so no stale installer lingers.
-        AppUpdateInstaller.cleanup(this);
+        // Clean up any previously staged APK or orphaned transfer temp files off the UI thread.
+        final Context appCtx = getApplicationContext();
+        CREDENTIAL_IO.execute(() -> {
+            AppUpdateInstaller.cleanup(appCtx);
+            cn.crossdesk.mobile.files.SessionDocuments.cleanupOrphans(appCtx);
+        });
         appUpdateInstaller=new AppUpdateInstaller(this::renderAppUpdates);
         previews=RemotePreviewStore.get(this);previews.addListener(previewChanged);previews.enforceConsent();
         restoreThemePage(state);
@@ -453,6 +457,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         aboutSettingsLink = null;
         previewSettingsLink = null;
         directPortLink = null;
+        homePortChipText = null;
         previewSwitch=null;clearPreviewsButton=null;previewCleanupError=null;previewCards.clear();recentUi.clearViews();
         // Keep every page canvas opaque so PageHost slide/fade transitions occlude the underlying page cleanly.
         canvas=new FrameLayout(this);canvas.setBackgroundColor(sessionPage?Color.BLACK:ui.background);
@@ -474,10 +479,20 @@ public final class MainActivity extends Activity implements NativeSession.Listen
                 view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
                 if(controls!=null)controls.keyboardInsets(Math.max(0,insets.getInsets(WindowInsets.Type.ime()).bottom-bars.bottom),insets.isVisible(WindowInsets.Type.ime()),bars.bottom);
             } else {
-                int left = insets.getSystemWindowInsetLeft();
-                int top = insets.getSystemWindowInsetTop();
-                int right = insets.getSystemWindowInsetRight();
-                int bottom = insets.getSystemWindowInsetBottom();
+                int left, top, right, bottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets bars = insets.getInsets(
+                            WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                    left = bars.left;
+                    top = bars.top;
+                    right = bars.right;
+                    bottom = bars.bottom;
+                } else {
+                    left = insets.getSystemWindowInsetLeft();
+                    top = insets.getSystemWindowInsetTop();
+                    right = insets.getSystemWindowInsetRight();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
                 lastSafeLeft = left;
                 lastSafeTop = top;
                 lastSafeRight = right;
@@ -595,11 +610,6 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         backAction = back;
         return bar;
     }
-    private LinearLayout navigation(String title, Runnable back) {
-        LinearLayout bar = navigationBar(title, back);
-        root.addView(bar, ui.size(-1, 54));
-        return bar;
-    }
     private void rememberSettingsScroll() {
         if (root == null) return;
         ScrollView scroll = root.findViewById(R.id.page_scroll);
@@ -699,6 +709,11 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             signalBadge.setVisibility(View.GONE);
             // [custom] Show the user-configured direct port dynamically and let users tap to edit it.
             LinearLayout modeChip = ui.chip(L10n.tr("IP 直连") + " · " + directPort(), ui.blue, ui.card, ui.secondary);
+            homePortChipText = null;
+            for (int i = 0; i < modeChip.getChildCount(); i++) {
+                View child = modeChip.getChildAt(i);
+                if (child instanceof TextView tv) { homePortChipText = tv; break; }
+            }
             modeChip.setBackground(FlPressEffect.inkDrawable(ui.card, dp(14), false, ui.dark));
             FlPressEffect.attachTint(modeChip, ui.dark);
             modeChip.setClickable(true);
@@ -753,8 +768,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         clearBtn.setFocusable(true);
         clearBtn.addView(ui.icon("close", ui.mutedIcon), new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
         clearBtn.setOnClickListener(v -> { remote.setText(""); remote.requestFocus(); });
-        FrameLayout.LayoutParams clearLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.END | Gravity.CENTER_VERTICAL);
-        clearLp.rightMargin = dp(4);
+        FrameLayout.LayoutParams clearLp = new FrameLayout.LayoutParams(dp(42), dp(42), Gravity.END | Gravity.CENTER_VERTICAL);
+        clearLp.setMarginEnd(dp(2));
         entryBox.addView(clearBtn, clearLp);
 
         if (isIpDirectOnly()) {
@@ -772,7 +787,9 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             remotePort.setPadding(dp(8), 0, dp(8), 0);
             remotePort.setFontFeatureSettings("tnum");
             remotePort.setFilters(new InputFilter[]{new InputFilter.LengthFilter(5)});
-            remotePort.setText(savedParts[1]);
+            String defaultPortText = String.valueOf(directPort());
+            remotePort.setText(cn.crossdesk.mobile.settings.DirectConnectionConfig.isValidPort(savedParts[1])
+                    && !savedParts[1].equals(defaultPortText) ? savedParts[1] : "");
             remotePort.setOnEditorActionListener((v, actionId, event) -> {
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
                         || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
@@ -1482,14 +1499,19 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         });
     }
     private void editDirectPort() {
+        final String previousDefault = String.valueOf(directPort());
         DirectConnectionConfig.showPortDialog(this, ui, preferences, value -> {
-            if (directPortLink != null) directPortLink.setDetail(String.valueOf(value));
-            else if ("home".equals(page)) {
-                String hostDraft = remote == null ? "" : remote.getText().toString();
-                String portDraft = remotePort == null ? "" : remotePort.getText().toString();
-                home("");
-                if (remote != null) remote.setText(hostDraft);
-                if (remotePort != null) remotePort.setText(portDraft);
+            String nextDefault = String.valueOf(value);
+            if (directPortLink != null) directPortLink.setDetail(nextDefault);
+            if (homePortChipText != null) {
+                homePortChipText.setText(L10n.tr("IP 直连") + " · " + nextDefault);
+            }
+            if (remotePort != null) {
+                remotePort.setHint(nextDefault);
+                String currentText = remotePort.getText().toString().trim();
+                if (currentText.isEmpty() || previousDefault.equals(currentText)) {
+                    remotePort.setText(nextDefault);
+                }
             }
         });
     }
@@ -1580,7 +1602,19 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         return true;
     }
     private void privacyPage(){
-        LinearLayout content=formPage("privacy",L10n.tr("隐私与授权"),this::privacySettings);LinearLayout card=section(content,"");boolean consent=preferences.getBoolean("networkConsent",false);link(card,L10n.tr("授权状态"),consent?L10n.tr("已授权"):L10n.tr("未授权"),()->{});ui.divider(card);link(card,L10n.tr("隐私政策"),"",this::privacyPolicyPage);
+        LinearLayout content=formPage("privacy",L10n.tr("隐私与授权"),this::privacySettings);
+        LinearLayout card=section(content,"");
+        boolean consent=preferences.getBoolean("networkConsent",false);
+        LinearLayout statusRow = row();
+        statusRow.setPadding(dp(16), dp(14), dp(16), dp(14));
+        statusRow.setMinimumHeight(dp(50));
+        statusRow.addView(text(L10n.tr("授权状态"), 15, false), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView state = text(consent ? L10n.tr("已授权") : L10n.tr("未授权"), 14, true);
+        state.setTextColor(consent ? ui.green : ui.secondary);
+        statusRow.addView(state);
+        card.addView(statusRow);
+        ui.divider(card);
+        link(card,L10n.tr("隐私政策"),"",this::privacyPolicyPage);
         footer(content,L10n.tr("设备身份及选择保存的访问密码使用 Android Keystore 加密。连接记录仅保存在本机，不纳入设备备份。会话结束时清除应用内缓存的远端剪贴板文本。离开应用后通过画中画或连接通知保持会话，可在应用或通知中断开。"));
         if(consent)content.addView(ui.tonalButton(L10n.tr("撤回联网授权"),ui.destructive,()->new FlDialog(ui)
                 .title(L10n.tr("撤回联网授权？"))
@@ -2286,7 +2320,16 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         remoteServiceAvailable=retained.remoteServiceAvailable;remoteClipboard=retained.clipboard;
         videoSettings=retained.videoSettings;displayResolutions=retained.displayResolutions;ready=true;retained.attach(this);
         firstFrameSeen = retained.width > 0 && retained.height > 0;
-        windowsUnlock.setHasSavedPassword(history.hasFillPassword(serverKey(), connectedRemote));
+        final NativeSession restoredSession = retained.session;
+        final String savedServerKey = serverKey(), savedRemote = connectedRemote;
+        CREDENTIAL_IO.execute(() -> {
+            boolean saved = history.hasFillPassword(savedServerKey, savedRemote);
+            mainHandler.post(() -> {
+                if (session != restoredSession) return;
+                windowsUnlock.setHasSavedPassword(saved);
+                if (controls != null) controls.refreshUnlockPill();
+            });
+        });
         if(rebuild)sessionScreen();
         if(videoSettings.supported && videoSettings.requestId == 0) updateVideoSettings(videoSettings.selection, 0);
         if(retained.width>0&&retained.height>0)videoSize(retained.width,retained.height);
@@ -2368,7 +2411,7 @@ public final class MainActivity extends Activity implements NativeSession.Listen
         }else if(documentSession==null||documentSession!=session||isFinishing()){if(session!=null)end(isFinishing()?"":L10n.tr("远程窗口已关闭，或后台保活未能启动，会话已结束"));stopSignaling();}
         super.onStop();}
     @Override protected void onDestroy(){
-        remoteOrientation.pause();
+        remoteOrientation.reset(this);
         if (clipboardDialog != null) clipboardDialog.dismiss();
         if (Build.VERSION.SDK_INT>=35) unregisterReceiver(systemAppearance);
         releaseKeys();

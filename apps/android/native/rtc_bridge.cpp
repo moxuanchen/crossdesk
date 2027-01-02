@@ -47,12 +47,15 @@ JavaVM* vm = nullptr;
 struct Environment {
   JNIEnv* env = nullptr;
   bool attached = false;
-  Environment() {
-    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+  JNIEnv* EnsureEnv() {
+    if (!env && vm && vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
       attached = vm->AttachCurrentThread(&env, nullptr) == JNI_OK;
+      if (!attached) env = nullptr;
     }
+    return env;
   }
-  ~Environment() { if (attached) vm->DetachCurrentThread(); }
+  Environment() { EnsureEnv(); }
+  ~Environment() { if (attached && vm) vm->DetachCurrentThread(); }
 };
 std::string String(JNIEnv* env, jstring value) {
   if (!value) return {};
@@ -96,23 +99,52 @@ struct Session {
   std::shared_ptr<const CapturedCursorImage> published_bitmap;
 
   // Keep event submission ordered across RTC callbacks and local input.
-  void PublishCursor(bool position_update = false) {
+  // Call with cursor_mutex held; this helper captures a snapshot and invokes JNI unlocked.
+  struct CursorUpdate {
+    bool send = false;
+    bool appearance_changed = false;
+    bool position_update = false;
+    RemoteCursorShape shape = RemoteCursorShape::default_cursor;
+    std::shared_ptr<const CapturedCursorImage> bitmap;
+    float display_scale = 1.f;
+    int32_t display_id = 0;
+    float state_x = 0.f, state_y = 0.f;
+    float pos_x = 0.f, pos_y = 0.f;
+  };
+  CursorUpdate PrepareCursorLocked(bool position_update = false) {
+    CursorUpdate update{};
     const auto shape = cursor.Shape();
     const auto bitmap = cursor.Bitmap(shape);
     const bool appearance_changed = shape != published_shape || bitmap != published_bitmap;
-    // A heartbeat can confirm a position ignored during a local drag. A late
-    // bitmap or shape-only packet must never replay that position as input.
-    if (!appearance_changed && !position_update) return;
+    if (!appearance_changed && !position_update) return update;
+    if (stopping) return update;
     const auto& state = cursor.State();
     const auto position = HostCursorPositionFor(state, bool(bitmap));
+    update.send = true;
+    update.appearance_changed = appearance_changed;
+    update.position_update = position_update;
+    update.shape = shape;
+    update.bitmap = bitmap;
+    update.display_scale = appearance_changed && bitmap ? cursor.DisplayScale(*bitmap) : 1.f;
+    update.display_id = position.display_id;
+    update.state_x = state.x;
+    update.state_y = state.y;
+    update.pos_x = position.x;
+    update.pos_y = position.y;
+    published_shape = shape;
+    published_bitmap = bitmap;
+    return update;
+  }
+  void DispatchCursor(const CursorUpdate& update) {
+    if (!update.send || stopping) return;
     thread_local Environment scope;
-    auto* env = scope.env;
+    auto* env = scope.EnsureEnv();
     if (!env || stopping) return;
     jintArray colors = nullptr;
-    if (appearance_changed && bitmap) {
-      std::vector<jint> argb(size_t(bitmap->width) * bitmap->height);
+    if (update.appearance_changed && update.bitmap) {
+      std::vector<jint> argb(size_t(update.bitmap->width) * update.bitmap->height);
       for (size_t i = 0; i < argb.size(); ++i) {
-        const auto* p = &bitmap->rgba[i * 4];
+        const auto* p = &update.bitmap->rgba[i * 4];
         argb[i] = static_cast<jint>((uint32_t(p[3]) << 24) | (uint32_t(p[0]) << 16) |
                                    (uint32_t(p[1]) << 8) | p[2]);
       }
@@ -120,21 +152,34 @@ struct Session {
       if (colors) env->SetIntArrayRegion(colors, 0, argb.size(), argb.data());
     }
     if (!env->ExceptionCheck())
-      env->CallVoidMethod(owner, cursor_method, static_cast<jint>(shape), colors,
-          bitmap ? static_cast<jint>(bitmap->width) : 0, bitmap ? static_cast<jint>(bitmap->height) : 0,
-          bitmap ? bitmap->hotspot_x : 0, bitmap ? bitmap->hotspot_y : 0,
-          appearance_changed && bitmap ? cursor.DisplayScale(*bitmap) : 1.f,
-          static_cast<jboolean>(appearance_changed), static_cast<jboolean>(position_update),
-          position.display_id, state.x, state.y, position.x, position.y);
+      env->CallVoidMethod(owner, cursor_method, static_cast<jint>(update.shape), colors,
+          update.bitmap ? static_cast<jint>(update.bitmap->width) : 0,
+          update.bitmap ? static_cast<jint>(update.bitmap->height) : 0,
+          update.bitmap ? update.bitmap->hotspot_x : 0,
+          update.bitmap ? update.bitmap->hotspot_y : 0,
+          update.display_scale,
+          static_cast<jboolean>(update.appearance_changed),
+          static_cast<jboolean>(update.position_update),
+          update.display_id, update.state_x, update.state_y, update.pos_x, update.pos_y);
     if (colors) env->DeleteLocalRef(colors);
-    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
-    published_shape = shape;
-    published_bitmap = bitmap;
+    if (env->ExceptionCheck()) env->ExceptionClear();
+  }
+  void PublishCursor(bool position_update = false) {
+    CursorUpdate update;
+    {
+      std::lock_guard lock(cursor_mutex);
+      update = PrepareCursorLocked(position_update);
+    }
+    DispatchCursor(update);
   }
   void NotePointerInput() {
-    std::lock_guard lock(cursor_mutex);
-    cursor.NoteInput();
-    PublishCursor();
+    CursorUpdate update;
+    {
+      std::lock_guard lock(cursor_mutex);
+      cursor.NoteInput();
+      update = PrepareCursorLocked();
+    }
+    DispatchCursor(update);
   }
   ANativeWindow* window = nullptr;
   uint32_t width = 0, height = 0;
@@ -244,7 +289,6 @@ struct Session {
     return true;
   }
   ~Session() {
-    microphone.Stop();
     // API calls and destruction share the Java RTC executor. Release any
     // delivered input even when queued Java key-up events were cancelled.
     if (controller) {
@@ -277,10 +321,16 @@ struct Session {
     if (controller) {
       MiniRtcDestroyPeer(&controller);
     }
+    // Stop microphone only after controller peer callbacks have ceased.
+    microphone.Stop();
     if (identity) MiniRtcDestroyPeer(&identity);
     Environment scope;
     Surface(scope.env, nullptr);
-    if (scope.env) scope.env->DeleteGlobalRef(owner);
+    if (scope.env && owner) {
+      if (scope.env->ExceptionCheck()) scope.env->ExceptionClear();
+      scope.env->DeleteGlobalRef(owner);
+      owner = nullptr;
+    }
   }
 };
 
@@ -311,8 +361,7 @@ void SignalMessage(const char* data, size_t size, void* user) {
       ctx->owner->Event(11, message);
     return;
   }
-  if (type == "announcements" || type == "announcements_changed") ctx->owner->Event(8, data, size);
-  else if (type == "presence" || type == "presence_update") {
+  if (type == "presence" || type == "presence_update") {
     message["generation"] = generation;
     ctx->owner->Event(9, message);
   }
@@ -341,16 +390,18 @@ void Data(const char* data, size_t size, const char* sender, size_t sender_size,
     if (size > kMaxCursorImageBase64 + 1024) return;
     RemoteAction action{};
     if (action.from_json(std::string(data, size))) {
+      struct ActionGuard { RemoteAction& a; ~ActionGuard() { FreeRemoteAction(a); } } guard{action};
+      Session::CursorUpdate update;
       if (action.type == ControlType::cursor_image) {
         std::lock_guard lock(ctx->owner->cursor_mutex);
         ctx->owner->cursor.Store(action.cursor_bitmap);
-        ctx->owner->PublishCursor();
+        update = ctx->owner->PrepareCursorLocked();
       } else if (name == kMouseStream && action.type == ControlType::cursor_state) {
         std::lock_guard lock(ctx->owner->cursor_mutex);
         if (ctx->owner->cursor.Observe(action.cs))
-          ctx->owner->PublishCursor(action.cs.position_update);
+          update = ctx->owner->PrepareCursorLocked(action.cs.position_update);
       }
-      FreeRemoteAction(action);
+      ctx->owner->DispatchCursor(update);
     }
     return;
   }
@@ -369,10 +420,15 @@ void Data(const char* data, size_t size, const char* sender, size_t sender_size,
     if (response.consumed) return;
     RemoteAction action{};
     if (action.from_json(std::string(data, size))) {
+      struct ActionGuard { RemoteAction& a; ~ActionGuard() { FreeRemoteAction(a); } } guard{action};
       if (action.type == ControlType::host_infomation) {
-        std::lock_guard lock(ctx->owner->cursor_mutex);
-        ctx->owner->cursor.platform = action.i.platform;
-        ctx->owner->PublishCursor();
+        Session::CursorUpdate update;
+        {
+          std::lock_guard lock(ctx->owner->cursor_mutex);
+          ctx->owner->cursor.platform = action.i.platform;
+          update = ctx->owner->PrepareCursorLocked();
+        }
+        ctx->owner->DispatchCursor(update);
       }
       if (action.type == microphone_status) {
         if (sender) ctx->owner->microphone.Reply(std::string_view(sender, sender_size), action.microphone);
@@ -380,7 +436,6 @@ void Data(const char* data, size_t size, const char* sender, size_t sender_size,
       }
       const auto message = action.to_json();
       ctx->owner->Event(4, message.data(), message.size());
-      FreeRemoteAction(action);
     }
   }
   if (name == kClipboardStream && web_clipboard::ValidText({data, size}, kMaxClipboardBytes))
@@ -646,6 +701,10 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     s->cursor_method = env->GetMethodID(cls, "onNativeCursor", "(I[IIIIIFZZIFFFF)V");
     s->audio_method = env->GetMethodID(cls, "onNativeAudio", "([B)V");
     s->frame_method = env->GetMethodID(cls, "onNativeVideoFrame", "(JDII)V");
+    if (!s->event_method || !s->cursor_method || !s->audio_method || !s->frame_method || env->ExceptionCheck()) {
+      env->DeleteLocalRef(cls);
+      return 0;
+    }
     auto proxy_field = env->GetFieldID(cls, "signalingProxy", "Ljava/lang/String;");
     if (!proxy_field) return 0;
     auto full = env->GetFieldID(cls, "proxyRemoteSession", "Z");
@@ -689,10 +748,9 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     auto params = Parameters(s.get(), false);
     s->identity = mobile_controller::CreateIdPeer(params, s->proxy, s->proxy_remote_session,
                                                  s->cache_directory.c_str());
+    if (!s->identity) return 0;
     MiniRtcSetDiagnosticDirectory(s->identity, (std::filesystem::path(s->log_path).parent_path() / "diagnostics").c_str());
-    const auto announcement_cache = std::filesystem::path(s->log_path).parent_path() / "announcement_catalog";
-    MiniRtcSetAnnouncementCacheDirectory(s->identity, announcement_cache.c_str());
-    if (!s->identity || MiniRtcInit(s->identity) != 0) return 0;
+    if (MiniRtcInit(s->identity) != 0) return 0;
     auto* raw = s.release();
     RegisterLiveSession(raw);
     return reinterpret_cast<jlong>(raw);
@@ -748,14 +806,23 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nConnect)(
   for (const char* name : {kMouseStream, kKeyboardStream, kControlStream,
                           kCursorImageStream, kClipboardStream, kFileStream, kFileFeedbackStream}) MiniRtcAddDataStream(s->controller, name, true);
   if (s->remote.find(':') != std::string::npos) {
-    return s->direct.Start(s->controller, s->remote, String(env, password),
+    const bool ok = s->direct.Start(s->controller, s->remote, String(env, password),
         String(env, expectedKey), saved, [s](MiniRtcConnectionStatus status, const std::string& detail) {
           s->Event(2, {{"status", status}, {"detail", detail}});
         });
+    if (!ok) MiniRtcDestroyPeer(&s->controller);
+    return ok;
   }
-  if (MiniRtcInit(s->controller) != 0) return false;
+  if (MiniRtcInit(s->controller) != 0) {
+    MiniRtcDestroyPeer(&s->controller);
+    return false;
+  }
   const auto join = s->remote + "@" + String(env, password);
-  return MiniRtcJoinConnection(s->controller, join.c_str()) == 0;
+  if (MiniRtcJoinConnection(s->controller, join.c_str()) != 0) {
+    MiniRtcDestroyPeer(&s->controller);
+    return false;
+  }
+  return true;
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nWindowsUnlock)(
     JNIEnv* env, jclass, jlong handle, jstring target, jbyteArray password, jboolean blank) {
@@ -985,20 +1052,6 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPumpFiles)(JNIEnv*, jclass, jl
   s->files.Pump();
   return s->files.Sending();
 }
-extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nAnnouncementRequest)(
-    JNIEnv* env, jclass, jlong handle, jbyteArray data) {
-  auto* s = From(handle);
-  if (!s || !s->identity || s->stopping || !data) return false;
-  const auto size = env->GetArrayLength(data);
-  if (size <= 0 || size > 4096) return false;
-  std::string bytes(size, '\0');
-  env->GetByteArrayRegion(data, 0, size, reinterpret_cast<jbyte*>(bytes.data()));
-  if (env->ExceptionCheck()) return false;
-  auto message = json::parse(bytes, nullptr, false);
-  if (!message.is_object() || !message.contains("type") ||
-      !message["type"].is_string() || message["type"] != "announcements_list") return false;
-  return MiniRtcSendSignalMessage(s->identity, bytes.data(), bytes.size()) == 0;
-}
 extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nPresenceRequest)(
     JNIEnv* env, jclass, jlong handle, jbyteArray data) {
   auto* s = From(handle);
@@ -1053,12 +1106,14 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nRefreshWaitingVideo)(JNIEnv*, 
     if (!s->window || s->width != 0) return false;
   }
   const auto id = s->remote.find(':') == std::string::npos ? s->remote : s->direct.RemotePeerId();
+  if (id.empty()) return false;
   const auto stream = MakeDisplayStreamId(s->display.load());
   MiniRtcRequestRemoteVideoKeyFrame(s->controller, id.data(), id.size(), stream.c_str());
   return true;
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nVerifySignaling)(JNIEnv*, jclass, jlong handle, jboolean after_background) {
   auto* session = From(handle);
+  if (!session) return;
   const auto verify = after_background ? MiniRtcResumeSignal : MiniRtcVerifySignal;
   if (session->identity) verify(session->identity);
   if (session->controller && session->remote.find(':') == std::string::npos)

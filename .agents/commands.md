@@ -17,6 +17,9 @@ python localization/generate.py --check
 # 3. 更新清单合并与 Ed25519 签验单元测试
 python -m unittest discover -s .github/scripts -p "test_update_version_manifest.py" -v
 
+# 3b. 仓库卫生与架构边界回归测试（死依赖、fa_solid_900.h 单 TU、wire 边界、Spinner 等）
+python -m unittest discover -s scripts -p "test_repo_hygiene.py" -v
+
 # 4. Android 第三方许可生成校验（输出到已忽略的 apps/android/app/build/）
 python apps/android/scripts/generate_notices.py
 

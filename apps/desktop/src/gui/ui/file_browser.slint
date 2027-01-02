@@ -421,7 +421,7 @@ component BrowserPane inherits WorkbenchCard {
             }
             if root.busy: Rectangle {
                 width: parent.width; height: parent.height; background: WorkbenchStyle.surface.with-alpha(0.9);
-                VerticalLayout { alignment: center; spacing: 12px; Spinner { width: 24px; height: 24px; } Text { text: root.status; horizontal-alignment: center; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.base; } }
+                VerticalLayout { alignment: center; spacing: 12px; Spinner { width: 24px; height: 24px; indeterminate: root.busy; } Text { text: root.status; horizontal-alignment: center; color: WorkbenchStyle.muted; font-size: ImGuiFontStyle.base; } }
             }
             if root.drop-hover: FlatSurface {
                 width: parent.width; height: parent.height;

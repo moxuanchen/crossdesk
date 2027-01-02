@@ -101,7 +101,27 @@ public final class PrivacyConsentDialog extends Dialog {
 
         shadowWrap.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         FrameLayout container = new FrameLayout(activity);
-        container.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+        final int basePad = ui.dp(8);
+        container.setPadding(basePad, basePad, basePad, basePad);
+        container.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left = basePad, top = basePad, right = basePad, bottom = basePad;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                        android.view.WindowInsets.Type.systemBars()
+                                | android.view.WindowInsets.Type.displayCutout());
+                left += bars.left;
+                top += bars.top;
+                right += bars.right;
+                bottom += bars.bottom;
+            } else {
+                left += insets.getSystemWindowInsetLeft();
+                top += insets.getSystemWindowInsetTop();
+                right += insets.getSystemWindowInsetRight();
+                bottom += insets.getSystemWindowInsetBottom();
+            }
+            view.setPadding(left, top, right, bottom);
+            return insets;
+        });
         container.addView(shadowWrap, new FrameLayout.LayoutParams(-1, -1));
         setContentView(container);
 

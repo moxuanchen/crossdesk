@@ -382,8 +382,6 @@ int GuiApplication::Run(bool login_launch, bool apply_autostart_on_launch) {
   if (!activation_error.empty()) LOG_WARN("{}", activation_error);
 #endif
   cache_path_ = PathToUtf8(path_manager_->GetCachePath());
-  announcements_.SetStorageDirectory(path_manager_->GetCachePath() /
-                                     "announcement_reads");
   if (!config_center_)
     config_center_ = std::make_unique<ConfigCenter>(path_manager_->GetCachePath() / "config.ini");
 #if defined(__linux__) && !defined(__OHOS__)
@@ -404,6 +402,12 @@ int GuiApplication::Run(bool login_launch, bool apply_autostart_on_launch) {
     if (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive()) {
       LOG_INFO("Waiting for the unlocked user desktop before attaching GUI features");
       do {
+        MSG msg{};
+        if (PeekMessageW(&msg, nullptr, WM_QUIT, WM_QUIT, PM_NOREMOVE) ||
+            GetSystemMetrics(SM_SHUTTINGDOWN)) {
+          LOG_INFO("Aborting desktop wait due to session shutdown");
+          return 0;
+        }
         Sleep(250);
       } while (IsUnattendedEnabled() && !IsCurrentSessionUserDesktopActive());
     }
@@ -2989,117 +2993,6 @@ void GuiApplication::SyncMainWindow() {
       ui_->main->set_offline_warning(UiText(localization::Literal(
           "无法保存密码，请检查系统凭据库后重试。", localization_language_index_)));
   }
-
-  const bool lan_mode = ui_->main->get_lan_mode();
-  const bool incoming = ui_->main->get_recent_incoming();
-  const auto is_connected = [this](const std::string& id) {
-    const auto props = FindRemoteSession(id);
-    return props && props->connection_status_ == MiniRtcConnectionConnected &&
-           !props->closing_;
-  };
-  const auto preview_size = ui_->recent_preview_resolution.Update(
-      gallery::PreviewResolution::Viewport(
-          ui_->main->get_recent_preview_width(),
-          ui_->main->get_recent_preview_height(),
-          ui_->main->window().scale_factor()),
-      gallery::PreviewResolutionDebouncer::Clock::now());
-  const bool save_previews = config_center_->IsSaveRemotePreviews();
-  if (!(preview_size == ui_->recent_preview_size) || !save_previews) {
-    ui_->recent_preview_size = preview_size;
-    ui_->recent_preview_images.clear();
-  }
-  const auto matches_view = [&](const Thumbnail::RecentConnection& connection) {
-    const bool is_lan = connection.incoming_lan || !connection.lan.address.empty();
-    return lan_mode == is_lan && incoming == !connection.controller_id.empty();
-  };
-  std::ostringstream signature_builder;
-  signature_builder << save_previews << '\n'
-                    << preview_size.width << ':' << preview_size.height << '\n'
-                    << lan_mode << ':' << incoming << '\n';
-  for (const auto& [key, connection] : recent_connections_) {
-    if (!matches_view(connection)) continue;
-    signature_builder << key << '\0' << connection.remote_id << '\0'
-                      << connection.lan.address << ':' << connection.lan.port << '\0'
-                      << connection.remote_host_name << '\0'
-                      << static_cast<int>(connection.platform) << '\0'
-                      << settings_.RecentConnectionDisplayName(connection) << '\0';
-    if (incoming) {
-      signature_builder << connection.controller_id << '\0' << connection.connected_at << '\n';
-      continue;
-    }
-    signature_builder << device_presence_cache_.IsOnline(connection.remote_id)
-                      << '\0' << is_connected(connection.remote_id)
-                      << '\n';
-  }
-  const std::string signature = signature_builder.str();
-  if (ui_->recent_model_signature == signature) {
-    return;
-  }
-  ui_->recent_model_signature = signature;
-
-  std::vector<ui::RecentConnection> model;
-  model.reserve(recent_connections_.size());
-  for (const auto& [_, connection] : recent_connections_) {
-    if (!matches_view(connection)) continue;
-    // Slint-generated scalar fields have no defaults. With no image,
-    // has_thumbnail must remain false so the remote platform is rendered.
-    ui::RecentConnection item{};
-    item.remote_id = UiText(connection.remote_id);
-    item.host_name = UiText(connection.remote_host_name);
-    item.display_name = UiText(settings_.RecentConnectionDisplayName(connection));
-    // Count UTF-8 leading bytes to keep the last eight code points of a long name.
-    const char* const name_begin = item.display_name.begin();
-    const char* suffix = item.display_name.end();
-    int suffix_length = 0;
-    while (suffix != name_begin && suffix_length < 8) {
-      --suffix;
-      if ((static_cast<unsigned char>(*suffix) & 0xC0) != 0x80) ++suffix_length;
-    }
-    if (suffix != name_begin) item.name_suffix = suffix;
-    item.platform = UiText(HostPlatformName(connection.platform));
-    item.lan = lan_mode;
-    item.incoming = incoming;
-    if (incoming) {
-      item.source = UiText(connection.controller_id);
-      item.last_connected = LocalDateTime(connection.connected_at);
-      model.push_back(std::move(item));
-      continue;
-    }
-    if (item.lan)
-      item.endpoint = UiText(lan::FormatEndpoint(connection.lan.address,
-                                                 connection.lan.port));
-    item.online =
-        !item.lan && device_presence_cache_.IsOnline(connection.remote_id);
-    item.connected = is_connected(connection.remote_id);
-    if (save_previews && !connection.image_path.empty()) {
-      const auto path = connection.image_path.string();
-      auto cached = ui_->recent_preview_images.find(path);
-      if (cached == ui_->recent_preview_images.end()) {
-        std::vector<unsigned char> rgba;
-        int image_width = 0, image_height = 0;
-        if (thumbnail_->DecodeImage(connection.image_path, preview_size.width,
-                                    preview_size.height, &rgba, &image_width,
-                                    &image_height)) {
-          slint::SharedPixelBuffer<slint::Rgba8Pixel> pixels(image_width,
-                                                           image_height);
-          std::memcpy(pixels.begin(), rgba.data(), rgba.size());
-          cached = ui_->recent_preview_images.emplace(
-              path, slint::Image(std::move(pixels))).first;
-        }
-      }
-      if (cached != ui_->recent_preview_images.end()) {
-        item.thumbnail = cached->second;
-        item.has_thumbnail = true;
-      }
-    }
-    model.push_back(std::move(item));
-  }
-  // LoadThumbnail already orders connections by last update time. Keep that
-  // order within each presence group while placing online devices first.
-  std::stable_partition(
-      model.begin(), model.end(),
-      [](const ui::RecentConnection& connection) { return connection.online; });
-  ui_->recent_model->set_vector(std::move(model));
 }
 
 void GuiApplication::SyncConnectionDialog() {
@@ -3114,6 +3007,7 @@ void GuiApplication::SyncConnectionDialog() {
     show_connection_status_window_ = false;
     ui_->main->set_connection_pending(false);
     ui_->main->set_connection_dialog_open(false);
+    ui_->main->set_connection_dialog_target("");
     ui_->connection_password_initialized = false;
     return;
   }
@@ -3121,6 +3015,12 @@ void GuiApplication::SyncConnectionDialog() {
   if (ui_->connection_dialog_remote_id != id)
     ui_->connection_password_initialized = false;
   ui_->connection_dialog_remote_id = id;
+  // [custom] The caption names the device being dialed; the input box may still
+  // hold an unrelated draft when the connection started from the history list.
+  const std::string display_target = props && props->lan_session_
+      ? lan::FormatEndpoint(props->lan_session_->target.address, props->lan_session_->target.port)
+      : (id.rfind("lan/", 0) == 0 ? std::string{} : FormatPeerId(id.c_str()));
+  ui_->main->set_connection_dialog_target(UiText(display_target));
   auto& dialog = ui_->main;
   const auto status = props ? props->connection_status_.load() : MiniRtcConnectionClosed;
   const auto auth = props ? props->connection_auth_.Get() : ConnectionAuthState::Snapshot{};

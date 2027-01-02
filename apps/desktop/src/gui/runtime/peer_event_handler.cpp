@@ -242,10 +242,6 @@ void PeerEventHandler::OnSignalMessage(const char* message, size_t size,
     const auto props = runtime->FindRemoteSession(j["transmission_id"].get<std::string>());
     if (props && props->peer_events_.get() == handler && !props->closing_)
       props->connection_auth_.Rejected(j);
-  } else if (type == "announcements_changed") {
-    runtime->announcements_.Refresh(j.contains("reset_pages") && j["reset_pages"] == true);
-  } else if (type == "announcements") {
-    runtime->announcements_.Receive(j);
   } else if (type == "presence") {
     if (j.contains("devices") && j["devices"].is_array()) {
       for (auto& dev : j["devices"]) {
@@ -341,7 +337,6 @@ void PeerEventHandler::OnSignalStatus(MiniRtcSignalStatus status, const char* us
   if (runtime->managed_host_frontend_ && handler->viewer_target_.empty()) return;
   std::string client_id(user_id, user_id_size);
   if (handler->viewer_target_.empty() && client_id == runtime->client_id_) {
-    runtime->announcements_.SetConnected(status == MiniRtcSignalConnected);
     runtime->signal_status_ = status;
     runtime->device_presence_cache_.SetSignalConnected(
         status == MiniRtcSignalConnected);

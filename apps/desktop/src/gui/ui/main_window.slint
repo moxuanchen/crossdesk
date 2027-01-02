@@ -11,7 +11,7 @@ import { GalleryStrings } from "device_strings.slint";
 import { SettingsDialog, SettingsButton, SettingsSelect, SettingsGroup, SettingsRow, SettingsToggleRow, SettingsHintArea, SettingsHintToggleRow } from "settings_controls.slint";
 import { TemporaryPasswordDialog } from "temporary_password_dialog.slint";
 import { GroupFilter } from "group_filter.slint";
-import { CheckBox, ScrollView } from "std-widgets.slint";
+import { CheckBox, ScrollView, Spinner } from "std-widgets.slint";
 import { RoundedLineEdit } from "rounded_line_edit.slint";
 import { FontAwesomeIcons, IconButton, CompactComboBox, ImGuiCheckBox, CompactButton, PrimaryButton, SecondaryButton, ToggleSwitch, SectionTitle, DialogSurface, ImGuiFontStyle, ControlStyle, ButtonStyle } from "common.slint";
 import "../assets/fonts/message_spacing.ttf";
@@ -445,6 +445,7 @@ component PasswordInput inherits FlatSurface {
     border-radius: UiRadius.control;
     clip: true;
     forward-focus: editor;
+    animate background, outline-color { duration: 150ms; easing: ease-out; }
 
     init => { root.previous-text = root.text; }
 
@@ -453,11 +454,11 @@ component PasswordInput inherits FlatSurface {
         text <=> root.text;
         input-type: InputType.text;
         single-line: true;
-        color: UiTheme.primary-text(#202124);
+        color: UiTheme.on-surface;
         font-size: root.text-size;
         vertical-alignment: center;
         selection-foreground-color: white;
-        selection-background-color: UiTheme.pick(#2463c7, ButtonStyle.selected);
+        selection-background-color: UiTheme.primary;
         edited => {
             // Validate the resulting text so typing, paste, and replacement
             // all obey the limit while deletion and selection still work.
@@ -712,6 +713,9 @@ export component MainWindow inherits Window {
     private property <bool> prompt-password-required: root.lan-open || root.connection-password-required;
     private property <bool> prompt-validating: root.lan-open ? root.lan-connecting : root.connection-validating;
     private property <bool> prompt-pending: root.lan-open ? root.lan-connecting : root.connection-pending;
+    // [custom] Show activity indicator for in-flight connects and password validations.
+    private property <bool> prompt-busy: (root.prompt-pending && !root.prompt-password-required) || root.prompt-validating;
+    private property <string> prompt-target: root.lan-open ? root.lan-prompt-endpoint : root.connection-dialog-target;
     private property <string> prompt-status-text: !root.lan-open ? root.connection-status-text
         : root.lan-connecting ? GalleryStrings.texts[56]
         : root.lan-retry-after > 0 ? GalleryStrings.retry-after(root.lan-retry-after)
@@ -824,6 +828,8 @@ export component MainWindow inherits Window {
     in-out property <string> autostart-warning: "";
     in property <bool> connection-dialog-open: false;
     in property <string> connection-status-text: "";
+    // [custom] Target of the pending device-ID connection, shown under the caption.
+    in property <string> connection-dialog-target: "";
     in property <bool> connection-pending: false;
     in property <string> connection-retry-label;
     in property <bool> connection-password-required: false;
@@ -1961,9 +1967,20 @@ export component MainWindow inherits Window {
 
                     VerticalLayout {
                         x: 18px; y: 62px; width: parent.width - 36px; height: 96px; spacing: 8px;
-                        // Privacy screen quick toggle
-                        Rectangle {
-                            height: 44px; border-radius: UiRadius.control; background: UiTheme.block;
+                        // Privacy screen quick toggle (full-row clickable with hover layer)
+                        privacy-quick-row := Rectangle {
+                            height: 44px; border-radius: UiRadius.control;
+                            background: privacy-row-touch.has-hover && root.privacy-setting-available
+                                ? ControlStyle.hover : UiTheme.block;
+                            animate background { duration: 140ms; easing: ease-out; }
+                            privacy-row-touch := TouchArea {
+                                enabled: root.privacy-setting-available;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.privacy-on-connect-enabled = !root.privacy-on-connect-enabled;
+                                    root.save-settings();
+                                }
+                            }
                             HorizontalLayout {
                                 padding-left: 12px; padding-right: 10px; spacing: 8px;
                                 Text {
@@ -1981,9 +1998,20 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        // Auto lock on disconnect quick toggle
-                        Rectangle {
-                            height: 44px; border-radius: UiRadius.control; background: UiTheme.block;
+                        // Auto lock on disconnect quick toggle (full-row clickable with hover layer)
+                        lock-quick-row := Rectangle {
+                            height: 44px; border-radius: UiRadius.control;
+                            background: lock-row-touch.has-hover && root.lock-on-disconnect-available
+                                ? ControlStyle.hover : UiTheme.block;
+                            animate background { duration: 140ms; easing: ease-out; }
+                            lock-row-touch := TouchArea {
+                                enabled: root.lock-on-disconnect-available;
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.lock-on-disconnect-enabled = !root.lock-on-disconnect-enabled;
+                                    root.save-settings();
+                                }
+                            }
                             HorizontalLayout {
                                 padding-left: 12px; padding-right: 10px; spacing: 8px;
                                 Text {
@@ -2666,91 +2694,114 @@ export component MainWindow inherits Window {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(parent.width - 32px, max(340px, prompt-actions.preferred-width + 48px));
-            height: (root.prompt-password-required && !root.prompt-validating ? 236px : 168px)
-                + max(0px, connection-prompt-text.preferred-height - 46px)
-                + max(0px, invite-notice.height - 30px);
-            connection-prompt-text := Text {
-                x: 24px; y: 24px; width: parent.width - 48px; height: max(46px, self.preferred-height);
-                text: root.prompt-status-text;
-                color: WorkbenchStyle.text; font-size: 14px;
-                wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
-            }
-            if !root.lan-open && root.connection-password-required && !root.connection-validating: PasswordInput {
-                x: (parent.width - self.width) / 2; y: connection-prompt-text.y + connection-prompt-text.height + 16px;
-                width: 164px; height: 36px; text-size: 16px; max-length: 9;
-                border-radius: UiRadius.control;
-                text <=> root.connection-password;
-                accepted => { root.submit-connection-password(); }
-            }
-            if root.lan-open && !root.lan-connecting: PasswordInput {
-                x: (parent.width - self.width) / 2; y: connection-prompt-text.y + connection-prompt-text.height + 16px;
-                width: 164px; height: 36px; text-size: 16px; max-length: 9;
-                border-radius: UiRadius.control;
-                text <=> root.lan-access-password;
-                accepted => { root.submit-connection-password(); }
-            }
-            invite-notice := Text {
-                visible: root.prompt-password-required && !root.prompt-validating && root.entering-invite;
-                x: 20px; y: connection-prompt-text.y + connection-prompt-text.height + 62px;
-                width: parent.width - 40px; height: self.visible ? self.preferred-height : 0px; text: GalleryStrings.texts[269]; wrap: word-wrap;
-                font-size: 12px; color: WorkbenchStyle.muted-text; horizontal-alignment: center; vertical-alignment: center;
-            }
-            if root.prompt-password-required && !root.prompt-validating && !root.entering-invite: Rectangle {
-                x: (parent.width - self.width) / 2; y: connection-prompt-text.y + connection-prompt-text.height + 64px;
-                width: remember-label.preferred-width + 29px; height: 21px;
-                if root.lan-open: ImGuiCheckBox { x: 0px; y: 0px; checked <=> root.lan-remember-password; }
-                if !root.lan-open: ImGuiCheckBox { x: 0px; y: 0px; checked <=> root.connection-remember-password; }
-                remember-label := Text {
-                    x: 29px; height: parent.height;
-                    text: UiStrings.remember-password;
-                    color: WorkbenchStyle.muted-text; font-size: 12px; vertical-alignment: center;
-                }
-                TouchArea {
-                    x: 29px; width: parent.width - 29px; height: parent.height;
-                    clicked => {
-                        if root.lan-open { root.lan-remember-password = !root.lan-remember-password; }
-                        else { root.connection-remember-password = !root.connection-remember-password; }
+            height: prompt-body.preferred-height;
+            border-radius: UiRadius.alert;
+            prompt-body := VerticalLayout {
+                padding: 24px;
+                spacing: 12px;
+                if root.prompt-busy: HorizontalLayout {
+                    alignment: center;
+                    Spinner {
+                        width: 26px; height: 26px;
+                        indeterminate: root.prompt-busy;
                     }
                 }
-            }
-            fingerprint-label := Text {
-                visible: false; accessible-role: none;
-                text: GalleryStrings.texts[224]; font-size: 13px; font-weight: 500;
-            }
-            prompt-actions := HorizontalLayout {
-                x: 24px; y: parent.height - 60px; width: parent.width - 48px; height: 36px;
-                spacing: 12px; alignment: center;
-                private property <length> available-width: root.width - 80px;
-                // Reserve room for Cancel, then share the remaining space between the two trust actions.
-                private property <length> trust-space: self.available-width - 112px - 2 * self.spacing;
-                private property <length> fingerprint-width: min(self.trust-space / 2, max(112px, fingerprint-label.preferred-width + 20px));
-                private property <length> pair-limit: (self.available-width - self.spacing) / 2;
-                if root.lan-open && root.lan-key-change != "": WorkbenchButton {
-                    width: parent.fingerprint-width;
-                    text: GalleryStrings.texts[224];
-                    clicked => { root.lan-copy-text(root.lan-key-change); }
+                VerticalLayout {
+                    spacing: 4px;
+                    connection-prompt-text := Text {
+                        text: root.prompt-status-text;
+                        color: WorkbenchStyle.text;
+                        font-size: root.prompt-busy ? 15px : 14px;
+                        font-weight: root.prompt-busy ? 600 : 400;
+                        wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    if root.prompt-busy && root.prompt-target != "": Text {
+                        text: root.prompt-target;
+                        color: WorkbenchStyle.muted-text; font-size: 12px;
+                        wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+                    }
                 }
-                if root.prompt-password-required || root.prompt-pending: WorkbenchButton {
-                    width: 112px;
-                    text: UiStrings.cancel;
-                    clicked => { root.cancel-connection-prompt(); }
+                if !root.lan-open && root.connection-password-required && !root.connection-validating: HorizontalLayout {
+                    alignment: center;
+                    PasswordInput {
+                        width: 180px; height: 36px; text-size: 16px; max-length: 9;
+                        border-radius: UiRadius.control;
+                        text <=> root.connection-password;
+                        accepted => { root.submit-connection-password(); }
+                    }
                 }
-                if root.prompt-password-required && !root.prompt-validating: WorkbenchButton {
-                    width: min(root.lan-open && root.lan-key-change != "" ? parent.trust-space - parent.fingerprint-width : parent.pair-limit,
-                        max(112px, self.content-width));
-                    primary: true; text: root.lan-open && root.lan-key-change != "" ? GalleryStrings.texts[223] : root.entering-invite ? UiStrings.connect : UiStrings.ok;
-                    enabled: !root.lan-open ? (root.connection-password.character-count > 0 && (root.connection-password.character-count <= 6 || root.entering-invite)) : (root.lan-retry-after == 0 && (root.lan-access-password.character-count == 6 || root.entering-invite));
-                    clicked => { root.submit-connection-password(); }
+                if root.lan-open && !root.lan-connecting: HorizontalLayout {
+                    alignment: center;
+                    PasswordInput {
+                        width: 180px; height: 36px; text-size: 16px; max-length: 9;
+                        border-radius: UiRadius.control;
+                        text <=> root.lan-access-password;
+                        accepted => { root.submit-connection-password(); }
+                    }
                 }
-                if !root.prompt-password-required && !root.prompt-pending: WorkbenchButton {
-                    width: min(parent.pair-limit, max(112px, self.content-width));
-                    primary: root.connection-retry-label == ""; text: UiStrings.ok;
-                    clicked => { root.connection-acknowledge(); }
+                if root.prompt-password-required && !root.prompt-validating && root.entering-invite: Text {
+                    text: GalleryStrings.texts[269]; wrap: word-wrap;
+                    font-size: 12px; color: WorkbenchStyle.muted-text; horizontal-alignment: center;
                 }
-                if !root.lan-open && !root.prompt-pending && root.connection-retry-label != "": WorkbenchButton {
-                    width: min(parent.pair-limit, max(112px, self.content-width));
-                    primary: true; text: root.connection-retry-label;
-                    clicked => { root.connection-retry(); }
+                if root.prompt-password-required && !root.prompt-validating && !root.entering-invite: HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: remember-label.preferred-width + 29px; height: 21px;
+                        if root.lan-open: ImGuiCheckBox { x: 0px; y: 0px; checked <=> root.lan-remember-password; }
+                        if !root.lan-open: ImGuiCheckBox { x: 0px; y: 0px; checked <=> root.connection-remember-password; }
+                        remember-label := Text {
+                            x: 29px; height: parent.height;
+                            text: UiStrings.remember-password;
+                            color: WorkbenchStyle.muted-text; font-size: 12px; vertical-alignment: center;
+                        }
+                        TouchArea {
+                            x: 29px; width: parent.width - 29px; height: parent.height;
+                            clicked => {
+                                if root.lan-open { root.lan-remember-password = !root.lan-remember-password; }
+                                else { root.connection-remember-password = !root.connection-remember-password; }
+                            }
+                        }
+                    }
+                }
+                fingerprint-label := Text {
+                    visible: false; height: 0px; accessible-role: none;
+                    text: GalleryStrings.texts[224]; font-size: 13px; font-weight: 500;
+                }
+                prompt-actions := HorizontalLayout {
+                    height: 36px;
+                    spacing: 12px; alignment: center;
+                    private property <length> available-width: root.width - 80px;
+                    // Reserve room for Cancel, then share the remaining space between the two trust actions.
+                    private property <length> trust-space: self.available-width - 112px - 2 * self.spacing;
+                    private property <length> fingerprint-width: min(self.trust-space / 2, max(112px, fingerprint-label.preferred-width + 20px));
+                    private property <length> pair-limit: (self.available-width - self.spacing) / 2;
+                    if root.lan-open && root.lan-key-change != "": WorkbenchButton {
+                        width: parent.fingerprint-width;
+                        text: GalleryStrings.texts[224];
+                        clicked => { root.lan-copy-text(root.lan-key-change); }
+                    }
+                    if root.prompt-password-required || root.prompt-pending: WorkbenchButton {
+                        width: 112px;
+                        text: UiStrings.cancel;
+                        clicked => { root.cancel-connection-prompt(); }
+                    }
+                    if root.prompt-password-required && !root.prompt-validating: WorkbenchButton {
+                        width: min(root.lan-open && root.lan-key-change != "" ? parent.trust-space - parent.fingerprint-width : parent.pair-limit,
+                            max(112px, self.content-width));
+                        primary: true; text: root.lan-open && root.lan-key-change != "" ? GalleryStrings.texts[223] : root.entering-invite ? UiStrings.connect : UiStrings.ok;
+                        enabled: !root.lan-open ? (root.connection-password.character-count > 0 && (root.connection-password.character-count <= 6 || root.entering-invite)) : (root.lan-retry-after == 0 && (root.lan-access-password.character-count == 6 || root.entering-invite));
+                        clicked => { root.submit-connection-password(); }
+                    }
+                    if !root.prompt-password-required && !root.prompt-pending: WorkbenchButton {
+                        width: min(parent.pair-limit, max(112px, self.content-width));
+                        primary: root.connection-retry-label == ""; text: UiStrings.ok;
+                        clicked => { root.connection-acknowledge(); }
+                    }
+                    if !root.lan-open && !root.prompt-pending && root.connection-retry-label != "": WorkbenchButton {
+                        width: min(parent.pair-limit, max(112px, self.content-width));
+                        primary: true; text: root.connection-retry-label;
+                        clicked => { root.connection-retry(); }
+                    }
                 }
             }
         }
@@ -3007,27 +3058,10 @@ export component MainWindow inherits Window {
                                 icon-plate: UiTheme.glyph-settings-plate;
                                 icon-ink: UiTheme.glyph-settings-ink;
                                 checked <=> root.desktop-realtime-rate-control;
+                                divider: root.auto-virtual-display-available;
                                 hover-changed(show, px, py) => {
                                     root.update-toggle-hint(UiStrings.desktop-rate-control-hint, show, px, py);
                                 }
-                            }
-                            SettingsHintToggleRow {
-                                label: UiStrings.pause-video-when-minimized;
-                                icon-glyph: FontAwesomeIcons.minus;
-                                icon-plate: UiTheme.glyph-system-plate;
-                                icon-ink: UiTheme.glyph-system-ink;
-                                checked <=> root.pause-video-when-minimized;
-                                hover-changed(show, px, py) => {
-                                    root.update-toggle-hint(UiStrings.pause-video-when-minimized-hint, show, px, py);
-                                }
-                            }
-                            SettingsToggleRow {
-                                label: UiStrings.use-remote-cursor;
-                                icon-glyph: FontAwesomeIcons.computer-mouse;
-                                icon-plate: UiTheme.glyph-accent-plate;
-                                icon-ink: UiTheme.glyph-accent-ink;
-                                checked <=> root.use-remote-cursor;
-                                divider: root.auto-virtual-display-available;
                             }
                             if root.auto-virtual-display-available: SettingsToggleRow {
                                 label: UiStrings.auto-virtual-display; divider: false;
@@ -3055,9 +3089,10 @@ export component MainWindow inherits Window {
                                 }
                             }
                             if !root.can-change-ip-only: Rectangle {
-                                height: 88px;
-                                Text {
-                                    x: 16px; width: parent.width - 32px; height: 84px;
+                                height: max(44px, ip-policy-notice.preferred-height + 16px);
+                                ip-policy-notice := Text {
+                                    x: 16px; width: parent.width - 32px; height: self.preferred-height;
+                                    y: (parent.height - self.height) / 2;
                                     color: UiTheme.on-surface-variant; font-size: 12px; wrap: word-wrap;
                                     vertical-alignment: center;
                                     text: GalleryStrings.texts[249];
@@ -3070,16 +3105,17 @@ export component MainWindow inherits Window {
                                 icon-ink: UiTheme.glyph-data-ink;
                                 checked <=> root.lan-listen-all-draft;
                                 enabled: root.ip-direct-enabled-draft;
+                                divider: !root.ip-only-draft;
                             }
-                            if root.proxy-mode-index == 0 || root.proxy-mode-index == 3: SettingsToggleRow {
+                            if !root.ip-only-draft && (root.proxy-mode-index == 0 || root.proxy-mode-index == 3): SettingsToggleRow {
                                 label: UiStrings.force-relay;
                                 icon-glyph: FontAwesomeIcons.rotate;
                                 icon-plate: UiTheme.glyph-settings-plate;
                                 icon-ink: UiTheme.glyph-settings-ink;
                                 checked <=> root.force-relay-enabled;
-                                enabled: !root.settings-session-active && !root.ip-only-draft;
+                                enabled: !root.settings-session-active;
                             }
-                            if root.proxy-mode-index == 1 || root.proxy-mode-index == 2: SettingsToggleRow {
+                            if !root.ip-only-draft && (root.proxy-mode-index == 1 || root.proxy-mode-index == 2): SettingsToggleRow {
                                 label: UiStrings.force-relay;
                                 icon-glyph: FontAwesomeIcons.rotate;
                                 icon-plate: UiTheme.glyph-settings-plate;
@@ -3087,7 +3123,7 @@ export component MainWindow inherits Window {
                                 checked: true;
                                 enabled: false;
                             }
-                            SettingsRow {
+                            if !root.ip-only-draft: SettingsRow {
                                 label: UiStrings.signal-server-label; label-reserve: 248px;
                                 icon-glyph: FontAwesomeIcons.code;
                                 icon-plate: UiTheme.glyph-system-plate;
@@ -3096,17 +3132,18 @@ export component MainWindow inherits Window {
                                     x: server-manage.x - self.width - 8px; y: (parent.height - self.height) / 2;
                                     width: max(120px, server-manage.x - 148px); maximum-popup-height: 230px;
                                     model: root.server-options; current-index <=> root.server-index;
-                                    enabled: !root.settings-session-active && !root.ip-only-draft;
+                                    enabled: !root.settings-session-active;
                                     selected(index) => { root.select-server(index); }
                                 }
                                 server-manage := SettingsButton {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2;
                                     width: max(68px, self.label-width); height: 30px;
                                     text: UiStrings.server-manage;
+                                    enabled: !root.settings-session-active;
                                     clicked => { root.self-host-settings-open = true; }
                                 }
                             }
-                            SettingsRow {
+                            if !root.ip-only-draft: SettingsRow {
                                 label: UiStrings.network-proxy; label-reserve: 216px;
                                 icon-glyph: FontAwesomeIcons.sliders;
                                 icon-plate: UiTheme.glyph-accent-plate;
@@ -3114,13 +3151,13 @@ export component MainWindow inherits Window {
                                 divider: root.proxy-mode-index != 0;
                                 SettingsSelect {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; width: 180px;
-                                    enabled: !root.settings-session-active && !root.ip-only-draft;
+                                    enabled: !root.settings-session-active;
                                     model: root.legacy-proxy-available ? [UiStrings.proxy-off, UiStrings.proxy-system, UiStrings.proxy-manual, UiStrings.proxy-legacy] : [UiStrings.proxy-off, UiStrings.proxy-system, UiStrings.proxy-manual];
                                     current-index <=> root.proxy-mode-index;
                                 }
                             }
                             proxy-row := Rectangle {
-                                visible: root.proxy-mode-index != 0;
+                                visible: !root.ip-only-draft && root.proxy-mode-index != 0;
                                 private property <bool> editable: root.proxy-mode-index >= 2 && !root.settings-session-active && !root.ip-only-draft;
                                 private property <length> field-width: max(180px, proxy-hint-metrics.preferred-width + 24px);
                                 private property <bool> stacked: proxy-label.preferred-width + self.field-width + 44px > self.width;
@@ -3151,37 +3188,39 @@ export component MainWindow inherits Window {
                                     placeholder-text: root.proxy-mode-index == 3 ? "http://proxy:8080" : "socks5://proxy:1080";
                                 }
                             }
-                            if root.proxy-mode-index == 2: SettingsRow {
+                            if !root.ip-only-draft && root.proxy-mode-index == 2: SettingsRow {
                                 label: UiStrings.proxy-user; label-reserve: 192px;
                                 RoundedLineEdit { x: parent.width - 176px; y: (parent.height - self.height) / 2; width: 160px; height: 32px;
-                                    enabled: !root.settings-session-active && !root.ip-only-draft;
+                                    enabled: !root.settings-session-active;
                                     text <=> root.proxy-username; }
                             }
-                            if root.proxy-mode-index == 2: SettingsRow {
+                            if !root.ip-only-draft && root.proxy-mode-index == 2: SettingsRow {
                                 label: UiStrings.proxy-password; label-reserve: 192px;
                                 RoundedLineEdit { x: parent.width - 176px; y: (parent.height - self.height) / 2; width: 160px; height: 32px;
-                                    enabled: !root.settings-session-active && !root.ip-only-draft;
+                                    enabled: !root.settings-session-active;
                                     placeholder-text: root.proxy-has-password ? "••••••••" : "";
                                     input-type: InputType.password; text <=> root.proxy-password; }
                             }
-                            if root.proxy-mode-index == 2 && root.proxy-username != "": Rectangle {
-                                height: 88px;
-                                Text { x: 16px; width: parent.width - 32px; height: parent.height;
+                            if !root.ip-only-draft && root.proxy-mode-index == 2 && root.proxy-username != "": Rectangle {
+                                height: max(40px, proxy-cred-hint.preferred-height + 16px);
+                                proxy-cred-hint := Text { x: 16px; width: parent.width - 32px; height: self.preferred-height;
+                                    y: (parent.height - self.height) / 2;
                                     wrap: word-wrap; vertical-alignment: center; font-size: 12px;
                                     text: UiStrings.proxy-credential-hint; color: UiTheme.on-surface-variant; }
                             }
-                            if root.proxy-mode-index != 0: SettingsRow {
+                            if !root.ip-only-draft && root.proxy-mode-index != 0: SettingsRow {
                                 divider: root.proxy-check-result != "";
                                 SettingsButton {
                                     x: parent.width - self.width - 16px; y: (parent.height - self.height) / 2; height: 30px;
                                     width: self.label-width + 16px; text: UiStrings.proxy-check;
-                                    enabled: !root.proxy-check-pending && !root.ip-only-draft;
+                                    enabled: !root.proxy-check-pending;
                                     clicked => { root.check-proxy(); }
                                 }
                             }
-                            if root.proxy-check-result != "": Rectangle {
-                                height: 88px;
-                                Text { x: 16px; width: parent.width - 32px; height: parent.height;
+                            if !root.ip-only-draft && root.proxy-check-result != "": Rectangle {
+                                height: max(40px, proxy-check-text.preferred-height + 16px);
+                                proxy-check-text := Text { x: 16px; width: parent.width - 32px; height: self.preferred-height;
+                                    y: (parent.height - self.height) / 2;
                                     wrap: word-wrap; vertical-alignment: center; font-size: 12px;
                                     text: root.proxy-check-result; color: UiTheme.on-surface; }
                             }
@@ -3314,13 +3353,6 @@ export component MainWindow inherits Window {
                         }
                         SettingsGroup {
                             title: GalleryStrings.texts[122];
-                            SettingsToggleRow {
-                                label: UiStrings.save-remote-previews;
-                                icon-glyph: FontAwesomeIcons.file-lines;
-                                icon-plate: UiTheme.glyph-data-plate;
-                                icon-ink: UiTheme.glyph-data-ink;
-                                checked <=> root.save-remote-previews;
-                            }
                             SettingsRow {
                                 label: UiStrings.file-save-path; enabled: !root.settings-session-active; divider: false;
                                 icon-glyph: FontAwesomeIcons.folder-open;
@@ -3403,9 +3435,12 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.service-autostart-platform: Text {
-                            text: root.service-autostart-hint; wrap: word-wrap;
-                            font-size: 11px; color: WorkbenchStyle.muted-text;
+                        if root.service-autostart-platform: HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px;
+                            Text {
+                                text: root.service-autostart-hint; wrap: word-wrap;
+                                font-size: 11px; color: WorkbenchStyle.muted-text;
+                            }
                         }
                         // [custom] About sub-page entry inside Settings.
                         AboutNavigationGroup {
@@ -3838,15 +3873,13 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     // [custom] Manual check-for-updates and install buttons restored for custom GitHub Releases.
-                    if root.update-available: WorkbenchButton {
-                        width: max(80px, about-update-button-metrics.preferred-width + 24px);
-                        height: 32px;
+                    if root.update-available: SettingsButton {
+                        width: max(88px, about-update-button-metrics.preferred-width + 28px);
                         primary: true;
-                        text-size: 12px;
                         text: root.update-action-text;
                         enabled: !root.update-install-busy;
                         clicked => { root.open-download(); root.about-open = false; root.update-open = true; }
-                        about-update-button-metrics := Text { visible: false; text: root.update-action-text; font-size: 12px; }
+                        about-update-button-metrics := Text { visible: false; text: root.update-action-text; font-size: 13px; }
                     }
                     SettingsButton {
                         width: max(116px, check-button-metrics.preferred-width + 28px);

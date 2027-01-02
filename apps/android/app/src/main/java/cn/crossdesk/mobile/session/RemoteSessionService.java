@@ -24,6 +24,7 @@ public final class RemoteSessionService extends Service {
     private static BackgroundSession current;
     private static RemoteSessionService running;
     private BackgroundSession owned;
+    private boolean foregroundStarted;
     private PowerManager.WakeLock wakeLock;
 
     public static BackgroundSession current() { return current; }
@@ -58,16 +59,48 @@ public final class RemoteSessionService extends Service {
         wakeLock = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CrossDesk:RemoteSession");
         wakeLock.setReferenceCounted(false);
     }
+    private void startMinimalForeground() {
+        if (foregroundStarted) return;
+        try {
+            Notification notification = new Notification.Builder(this, CHANNEL)
+                    .setSmallIcon(R.drawable.ic_remote_session)
+                    .setContentTitle(L10n.tr("CrossDesk 远程连接"))
+                    .setOngoing(false)
+                    .setShowWhen(false)
+                    .setCategory(Notification.CATEGORY_SERVICE)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .build();
+            if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(NOTIFICATION, notification);
+            foregroundStarted = true;
+        } catch (RuntimeException error) {
+            Log.w("CrossDesk", "Minimal foreground promotion failed", error);
+        }
+    }
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         BackgroundSession value = current;
-        if (value == null || value.ended || value.session.isClosed()) { stopSelf(startId); return START_NOT_STICKY; }
-        if (intent == null || !value.token.equals(intent.getStringExtra("session"))) return START_NOT_STICKY;
+        if (value == null || value.ended || value.session.isClosed()) {
+            startMinimalForeground();
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        if (intent == null || !value.token.equals(intent.getStringExtra("session"))) {
+            startMinimalForeground();
+            if (owned == null) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         owned = value;
-        if (STOP.equals(intent.getAction())) { value.finish(L10n.tr("已从通知断开远程连接")); return START_NOT_STICKY; }
+        if (STOP.equals(intent.getAction())) {
+            startMinimalForeground();
+            value.finish(L10n.tr("已从通知断开远程连接"));
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         try {
             Notification notification = notification();
             if (Build.VERSION.SDK_INT >= 34) startForeground(NOTIFICATION, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(NOTIFICATION, notification);
+            foregroundStarted = true;
             update();
         } catch (RuntimeException error) {
             Log.w("CrossDesk", "Background session foreground promotion failed", error);

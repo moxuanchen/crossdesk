@@ -138,9 +138,9 @@ public class PrivacyConsentTest {
         PrivacyPolicyDocument policy=new PrivacyPolicyDocument(context);
         boolean chinese=context.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("zh");
         assertTrue("Bundled policy must be available offline",policy.available);
-        assertTrue("Missing policy date in the app language",policy.text.contains(chinese?"更新日期：":"Updated:"));
-        assertTrue("Missing deletion section in the app language",policy.text.contains(chinese?"查询与删除请求":"Access and deletion requests"));
-        assertFalse("Policy includes another language",policy.text.contains(chinese?"Access and deletion requests":"查询与删除请求"));
+        assertTrue("Missing policy date in the app language",policy.text.contains(chinese?"更新日期：":"Last updated:"));
+        assertTrue("Missing consent withdrawal section in the app language",policy.text.contains(chinese?"撤回联网授权":"withdraw network consent"));
+        assertFalse("Policy includes another language",policy.text.contains(chinese?"withdraw network consent":"撤回联网授权"));
         assertFalse(new PrivacyPolicyDocument(" \n").available);
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
             scenario.onActivity(activity->{

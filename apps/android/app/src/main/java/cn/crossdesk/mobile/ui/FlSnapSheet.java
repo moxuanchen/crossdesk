@@ -41,25 +41,30 @@ public final class FlSnapSheet {
 
     public static Dialog show(MobileUi baseUi, View content, boolean cancelable, boolean showHandle, boolean secure, Runnable onCancel, EditText initialFocus) {
         MobileUi sheetUi = baseUi.elevated();
-        Dialog dialog = new Dialog(baseUi.context, R.style.FlOverlayDialog);
+        boolean wide = baseUi.context.getResources().getConfiguration().screenWidthDp >= 600;
+        int cornerDp = wide ? 28 : 38;
+        int cornerPx = baseUi.dp(cornerDp);
+        final boolean[] dismissing = {false};
+
+        final FrameLayout root = new FrameLayout(baseUi.context);
+        root.setBackgroundColor(baseUi.modalScrim);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+
+        final FrameLayout shadowWrap = new FrameLayout(baseUi.context);
+        Dialog dialog = new Dialog(baseUi.context, R.style.FlOverlayDialog) {
+            @SuppressWarnings("deprecation")
+            @Override
+            public void onBackPressed() {
+                if (cancelable) dismiss(this, root, shadowWrap, wide, dismissing, true);
+            }
+        };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setCancelable(cancelable);
         dialog.setCanceledOnTouchOutside(cancelable);
         if (onCancel != null) {
             dialog.setOnCancelListener(ignored -> onCancel.run());
         }
-
-        boolean wide = baseUi.context.getResources().getConfiguration().screenWidthDp >= 600;
-        int cornerDp = wide ? 28 : 38;
-        int cornerPx = baseUi.dp(cornerDp);
-        final boolean[] dismissing = {false};
-
-        FrameLayout root = new FrameLayout(baseUi.context);
-        root.setBackgroundColor(baseUi.modalScrim);
-        root.setClipChildren(false);
-        root.setClipToPadding(false);
-
-        FrameLayout shadowWrap = new FrameLayout(baseUi.context);
         shadowWrap.setClipChildren(false);
         shadowWrap.setClipToPadding(false);
         shadowWrap.setBackground(new SuperellipseDrawable.Shadow(

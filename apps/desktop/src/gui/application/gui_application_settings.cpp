@@ -193,7 +193,6 @@ void GuiApplication::StopIdConnections() {
   // Never close or recreate the LAN manager, its sessions, or the local host
   // IPC proxy. The Windows SYSTEM process closes its own network peer.
   if (!managed_host_frontend_) CloseConnectionPeer();
-  else announcements_.Reset();
 #ifdef _WIN32
   local_reconnect_deadline_ = 0;
   local_reconnect_on_attach_ = false;

@@ -13,7 +13,9 @@
 namespace crossdesk::android_controller {
 class MicrophoneInput : public mobile_controller::MicrophoneSamples {
  public:
+  ~MicrophoneInput() { Stop(); }
   bool Start() {
+    if (stream_) Stop();
     AAudioStreamBuilder* builder = nullptr;
     if (AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return false;
     AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_INPUT);
@@ -27,7 +29,15 @@ class MicrophoneInput : public mobile_controller::MicrophoneSamples {
     }, this);
     const auto result = AAudioStreamBuilder_openStream(builder, &stream_);
     AAudioStreamBuilder_delete(builder);
-    return result == AAUDIO_OK && AAudioStream_requestStart(stream_) == AAUDIO_OK;
+    if (result != AAUDIO_OK) {
+      stream_ = nullptr;
+      return false;
+    }
+    if (AAudioStream_requestStart(stream_) != AAUDIO_OK) {
+      Stop();
+      return false;
+    }
+    return true;
   }
   void Stop() {
     if (!stream_) return;

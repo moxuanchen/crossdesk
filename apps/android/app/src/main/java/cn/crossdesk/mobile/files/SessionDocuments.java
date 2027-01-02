@@ -22,43 +22,60 @@ public final class SessionDocuments {
         this.context=context.getApplicationContext();
         directory=new File(context.getCacheDir(),"transfers/"+UUID.randomUUID());
     }
+    public static void cleanupOrphans(Context context) {
+        File transfers = new File(context.getCacheDir(), "transfers");
+        if (!transfers.isDirectory()) return;
+        File[] children = transfers.listFiles();
+        if (children != null) {
+            for (File child : children) remove(child);
+        }
+    }
     public void prepare(Uri uri,Prepared callback){
-        io.execute(()->{
-            File staged=null;
-            String name=null;
-            try{
-                if(closed)return;
-                try(Cursor cursor=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
-                    if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
+        if (closed) return;
+        try {
+            io.execute(()->{
+                File staged=null;
+                String name=null;
+                try{
+                    if(closed)return;
+                    try(Cursor cursor=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+                        if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
+                    }
+                    name=safeName(name);
+                    Files.createDirectories(directory.toPath());
+                    staged=File.createTempFile("sending-",".part",directory);
+                    try(InputStream input=context.getContentResolver().openInputStream(uri);OutputStream output=new FileOutputStream(staged)){
+                        if(input==null)throw new IOException("No input");
+                        copy(input,output);
+                    }
+                    if(closed){Files.deleteIfExists(staged.toPath());return;}
+                    callback.ready(staged,name);
+                }catch(Exception error){
+                    if(staged!=null)staged.delete();
+                    if(!closed)callback.failed(name);
                 }
-                name=safeName(name);
-                Files.createDirectories(directory.toPath());
-                staged=File.createTempFile("sending-",".part",directory);
-                try(InputStream input=context.getContentResolver().openInputStream(uri);OutputStream output=new FileOutputStream(staged)){
-                    if(input==null)throw new IOException("No input");
-                    copy(input,output);
-                }
-                if(closed){Files.deleteIfExists(staged.toPath());return;}
-                callback.ready(staged,name);
-            }catch(Exception error){
-                if(staged!=null)staged.delete();
-                if(!closed)callback.failed(name);
-            }
-        });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
     public void save(File file,Uri uri,java.util.function.Consumer<Boolean> completion){
-        io.execute(()->{
-            boolean success=false;
-            try{
-                if(closed)return;
-                try(InputStream input=new FileInputStream(file);OutputStream output=context.getContentResolver().openOutputStream(uri,"wt")){
-                    if(output==null)throw new IOException("No output");
-                    copy(input,output);
+        if (closed) return;
+        try {
+            io.execute(()->{
+                boolean success=false;
+                try{
+                    if(closed)return;
+                    try(InputStream input=new FileInputStream(file);OutputStream output=context.getContentResolver().openOutputStream(uri,"wt")){
+                        if(output==null)throw new IOException("No output");
+                        copy(input,output);
+                    }
+                    success=true;
+                }catch(Exception ignored){
+                    try { android.provider.DocumentsContract.deleteDocument(context.getContentResolver(), uri); }
+                    catch (Exception deleteIgnored) { }
                 }
-                success=true;
-            }catch(Exception ignored){ }
-            if(!closed)completion.accept(success);
-        });
+                if(!closed)completion.accept(success);
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
     private void copy(InputStream input,OutputStream output)throws IOException{
         byte[] bytes=new byte[64*1024];int count;
@@ -70,6 +87,12 @@ public final class SessionDocuments {
         return value.isEmpty()||value.equals(".")||value.equals("..")||value.getBytes(StandardCharsets.UTF_8).length>240?"file":value;
     }
     // Called after native file handles have closed. Queue cleanup behind any provider I/O.
-    public void close(){closed=true;io.execute(()->remove(directory));io.shutdown();}
+    public synchronized void close(){
+        if (closed) return;
+        closed=true;
+        try { io.execute(()->remove(directory)); }
+        catch (java.util.concurrent.RejectedExecutionException ignored) { }
+        io.shutdown();
+    }
     private static void remove(File file){File[] children=file.listFiles();if(children!=null)for(File child:children)remove(child);file.delete();}
 }

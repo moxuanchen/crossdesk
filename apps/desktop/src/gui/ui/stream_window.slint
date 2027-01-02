@@ -173,10 +173,10 @@ component ControlBarButton inherits Rectangle {
     // Share the fill with the slash cutout so every icon stays legible while
     // transitioning between idle, hover and pressed states.
     private property <color> button-fill: root.muted ? ControlStyle.disabled
-        : root.button-pressed ? (root.danger ? #7a271a : root.selected ? ControlStyle.selected-pressed : ControlStyle.pressed)
-        : root.button-hovered ? (root.danger ? (root.selected ? #912018 : ButtonStyle.danger-hover)
+        : root.button-pressed ? (root.danger ? UiTheme.destructive-pressed : root.selected ? ControlStyle.selected-pressed : ControlStyle.pressed)
+        : root.button-hovered ? (root.danger ? (root.selected ? UiTheme.destructive-pressed : ButtonStyle.danger-hover)
             : root.selected ? ControlStyle.selected-hover : ControlStyle.hover)
-        : root.danger ? (root.selected ? ButtonStyle.danger-hover : #d92d20)
+        : root.danger ? (root.selected ? ButtonStyle.danger-hover : UiTheme.destructive)
         : root.selected ? ControlStyle.selected : ControlStyle.surface;
     private property <color> button-foreground: root.muted ? UiTheme.inactive-text(#8a8f96)
         : root.danger ? white : root.selected ? ControlStyle.selected-text : UiTheme.secondary-text(#303f55);

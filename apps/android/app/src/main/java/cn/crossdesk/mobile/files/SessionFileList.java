@@ -150,7 +150,8 @@ public final class SessionFileList extends BaseAdapter {
             int color = entry.state == SessionFiles.State.COMPLETED ? ui.blue : ui.red;
             if (action.getBackground() == null || color != action.getCurrentTextColor()) {
                 action.setTextColor(color);
-                action.setBackground(ui.background(FileUi.tint(color), 10));
+                action.setBackground(cn.crossdesk.mobile.ui.FlPressEffect.inkDrawable(
+                        FileUi.tint(color), ui.dp(10), false, ui.dark));
             }
             action.setText(L10n.tr(entry.state == SessionFiles.State.COMPLETED ? "保存" : "重试"));
             action.setContentDescription(action.getText() + " · " + entry.name + " · #" + entry.number);

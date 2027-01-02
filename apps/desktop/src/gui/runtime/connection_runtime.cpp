@@ -774,7 +774,6 @@ void GuiRuntime::CloseServerController(const std::string& remote_id) {
 void GuiRuntime::CloseConnectionPeer() {
   signal_retry_at_ = {};
   if (!HasRegistration()) {
-    announcements_.Reset();
     return;
   }
   {
@@ -801,7 +800,6 @@ void GuiRuntime::CloseConnectionPeer() {
   }
 #endif
   transfers_.Cancel(peer_events_.get());
-  announcements_.Reset();
   std::vector<std::string> controllers;
   {
     std::shared_lock lock(connection_status_mutex_);
