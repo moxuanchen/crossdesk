@@ -27,7 +27,6 @@
 #include <vector>
 #include "controller_protocol.h"
 #include "microphone_input.h"
-#include <mobile_game_input.h>
 #include <mobile_id_proxy.h>
 #include <mobile_cursor_presentation.h>
 #include "mobile_direct_connection.h"
@@ -94,6 +93,7 @@ struct Session {
   int cached_display_index = 0;
   std::mutex display_stream_mutex;
   mobile_controller::MobileCursorPresentation cursor;
+  uint64_t cursor_seq = 0;
   RemoteCursorShape published_shape = RemoteCursorShape::default_cursor;
   std::shared_ptr<const CapturedCursorImage> published_bitmap;
 
@@ -101,6 +101,7 @@ struct Session {
   // Call with cursor_mutex held; this helper captures a snapshot and invokes JNI unlocked.
   struct CursorUpdate {
     bool send = false;
+    uint64_t seq = 0;
     bool appearance_changed = false;
     bool position_update = false;
     RemoteCursorShape shape = RemoteCursorShape::default_cursor;
@@ -120,6 +121,7 @@ struct Session {
     const auto& state = cursor.State();
     const auto position = HostCursorPositionFor(state, bool(bitmap));
     update.send = true;
+    update.seq = ++cursor_seq;
     update.appearance_changed = appearance_changed;
     update.position_update = position_update;
     update.shape = shape;
@@ -151,7 +153,8 @@ struct Session {
       if (colors) env->SetIntArrayRegion(colors, 0, argb.size(), argb.data());
     }
     if (!env->ExceptionCheck())
-      env->CallVoidMethod(owner, cursor_method, static_cast<jint>(update.shape), colors,
+      env->CallVoidMethod(owner, cursor_method, static_cast<jlong>(update.seq),
+          static_cast<jint>(update.shape), colors,
           update.bitmap ? static_cast<jint>(update.bitmap->width) : 0,
           update.bitmap ? static_cast<jint>(update.bitmap->height) : 0,
           update.bitmap ? update.bitmap->hotspot_x : 0,
@@ -189,25 +192,8 @@ struct Session {
     if (surface_picture) surface_picture->RenderSurface(nullptr);
     surface_picture.reset();
   }
-  mobile_controller::GameInput game;
-  // A touch control and the captured mouse can hold the same button. Only
-  // the first press and the last release should reach the host.
   static int MouseButtonIndex(int flag) {
     return flag >= MouseFlag::left_down && flag <= MouseFlag::middle_up ? (flag - 1) / 2 : -1;
-  }
-  bool GameHoldsMouseButton(int flag) const {
-    const int button = MouseButtonIndex(flag);
-    return button >= 0 && game.Holds(-1 - button);
-  }
-  void GameEvent(int control, float x, float y, int binding) {
-    game.Update(static_cast<mobile_controller::GameControl>(control), x, y, binding, game_pointer,
-                [this](const RemoteAction& action) {
-      if (action.type == mouse) {
-        const int button = MouseButtonIndex(action.m.flag);
-        if (button >= 0 && buttons[button] == ButtonState::relative_down) return;
-      }
-      Send(action.type == mouse ? kMouseStream : kKeyboardStream, action.to_json());
-    });
   }
   std::set<int> pressed_keys;
   enum class ButtonState { up, absolute_down, relative_down };
@@ -216,7 +202,7 @@ struct Session {
     const int button = MouseButtonIndex(flag);
     if (button >= 0) buttons[button] = (flag & 1) ? down_state : ButtonState::up;
   }
-  mobile_controller::GamePointer game_pointer;
+  float last_mouse_x = 0.5f, last_mouse_y = 0.5f;
   android_controller::LatestFrameWorker<VideoPicture> renderer{
       [this](VideoPicture picture) { RenderVideo(this, std::move(picture)); }};
   android_controller::FileTransferSession files{
@@ -291,7 +277,6 @@ struct Session {
     // API calls and destruction share the Java RTC executor. Release any
     // delivered input even when queued Java key-up events were cancelled.
     if (controller) {
-      GameEvent(static_cast<int>(mobile_controller::GameControl::reset), 0, 0, 0);
       for (int key : pressed_keys) {
         RemoteAction action{}; action.type = keyboard;
         action.k = {static_cast<size_t>(key), 0, false, key_up};
@@ -305,7 +290,7 @@ struct Session {
         } else {
           RemoteAction action{};
           action.type = mouse;
-          action.m = {game_pointer.x, game_pointer.y, 0, flag};
+          action.m = {last_mouse_x, last_mouse_y, 0, flag};
           Send(kMouseStream, action.to_json());
         }
       }
@@ -686,7 +671,7 @@ extern "C" JNIEXPORT jlong JNICALL JNI_METHOD(nCreate)(
     s->owner = env->NewGlobalRef(owner);
     auto cls = env->GetObjectClass(owner);
     s->event_method = env->GetMethodID(cls, "onNativeEvent", "(I[B)V");
-    s->cursor_method = env->GetMethodID(cls, "onNativeCursor", "(I[IIIIIFZZIFFFF)V");
+    s->cursor_method = env->GetMethodID(cls, "onNativeCursor", "(JI[IIIIIFZZIFFFF)V");
     s->audio_method = env->GetMethodID(cls, "onNativeAudio", "([B)V");
     s->frame_method = env->GetMethodID(cls, "onNativeVideoFrame", "(JDII)V");
     if (!s->event_method || !s->cursor_method || !s->audio_method || !s->frame_method || env->ExceptionCheck()) {
@@ -866,7 +851,7 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointer)(
   action.m = {std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f), wheel, static_cast<MouseFlag>(flag)};
   const bool is_move = (flag == MouseFlag::move);
   if (is_move) action.pointer_sequence = ++s->pointer_sequence;
-  s->game_pointer.x = action.m.x; s->game_pointer.y = action.m.y;
+  s->last_mouse_x = action.m.x; s->last_mouse_y = action.m.y;
   s->NotePointerInput();
   s->TrackMouseButton(flag, Session::ButtonState::absolute_down);
   // Send non-relative cursor moves over unreliable kDataStream to avoid SCTP HoL stalling.
@@ -878,7 +863,7 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointerPrecise)(
   RemoteAction action{}; action.type = mouse;
   action.m = {std::clamp(x, 0.f, 1.f), std::clamp(y, 0.f, 1.f), 0, static_cast<MouseFlag>(flag)};
   action.m.wheel_delta = std::clamp(wheel_delta, -2400, 2400);
-  s->game_pointer.x = action.m.x; s->game_pointer.y = action.m.y;
+  s->last_mouse_x = action.m.x; s->last_mouse_y = action.m.y;
   s->NotePointerInput();
   s->Send(kMouseStream, action.to_json(), true);
 }
@@ -889,7 +874,7 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointerRelative)(
   if (message.empty()) return;
   s->NotePointerInput();
   s->TrackMouseButton(flag, Session::ButtonState::relative_down);
-  if (!s->GameHoldsMouseButton(flag)) s->Send(kMouseStream, message);
+  s->Send(kMouseStream, message);
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nKey)(JNIEnv*, jclass, jlong handle, jint key, jboolean down) {
   auto* s = From(handle); if (!s) return;

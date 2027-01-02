@@ -127,6 +127,9 @@ public final class AudioPlayer implements AutoCloseable {
                 if (needsRecreate && !closed) {
                     if (++recoverAttempts > 3) break;
                     track.release();
+                    track = null;
+                    Thread.sleep(100L * recoverAttempts);
+                    if (closed) break;
                     track = createTrack();
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         track.setStartThresholdInFrames(START_FRAMES);

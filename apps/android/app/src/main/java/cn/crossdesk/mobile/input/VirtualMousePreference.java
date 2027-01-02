@@ -34,10 +34,10 @@ public final class VirtualMousePreference {
     }
 
     /**
-     * Game mode and picture-in-picture temporarily hide the bar
+     * Picture-in-picture and the waiting overlay temporarily hide the bar
      * without overwriting the user’s visibility preference.
      */
-    public static boolean shown(boolean preference, boolean gameMode, boolean pictureInPicture, boolean waiting) {
-        return preference && !gameMode && !pictureInPicture && !waiting;
+    public static boolean shown(boolean preference, boolean pictureInPicture, boolean waiting) {
+        return preference && !pictureInPicture && !waiting;
     }
 }

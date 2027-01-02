@@ -55,6 +55,7 @@ public final class FlToastHost extends FrameLayout {
     }
 
     public void invalidateBackdrop() {
+        if (backdropCapturer != null) backdropCapturer.invalidate();
         if (ui.liquidGlass && currentCard != null && currentCard.isAttachedToWindow()) {
             currentCard.invalidate();
         }
@@ -63,6 +64,7 @@ public final class FlToastHost extends FrameLayout {
     public void show(String message, Tone tone) {
         if (message == null || message.isEmpty()) return;
         dismissImmediate();
+        if (backdropCapturer != null) backdropCapturer.invalidate();
 
         int bg;
         int fg;

@@ -1509,8 +1509,8 @@ public final class MainActivity extends Activity implements NativeSession.Listen
             if (remotePort != null) {
                 remotePort.setHint(nextDefault);
                 String currentText = remotePort.getText().toString().trim();
-                if (currentText.isEmpty() || previousDefault.equals(currentText)) {
-                    remotePort.setText(nextDefault);
+                if (previousDefault.equals(currentText) || nextDefault.equals(currentText)) {
+                    remotePort.setText("");
                 }
             }
         });

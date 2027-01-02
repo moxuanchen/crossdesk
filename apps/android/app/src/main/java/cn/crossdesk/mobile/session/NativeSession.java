@@ -292,6 +292,7 @@ public final class NativeSession implements AutoCloseable {
     private boolean presenceRequested;
     private volatile boolean closed;
     private boolean cursorPosted, pendingPositionUpdate;
+    private long lastCursorAppearanceSeq, lastCursorPositionSeq;
     private int pendingCursorDisplay;
     private float pendingCursorX, pendingCursorY;
     private Runnable pendingAppearance;
@@ -697,23 +698,29 @@ public final class NativeSession implements AutoCloseable {
     }
     // A move must not displace a pending bitmap change before the UI runs.
     @SuppressWarnings("unused") private synchronized void onNativeCursor(
-            int shape, int[] colors, int width, int height, int hotX, int hotY, float scale,
+            long seq, int shape, int[] colors, int width, int height, int hotX, int hotY, float scale,
             boolean appearanceChanged, boolean positionUpdate, int display,
             float x, float y, float visualX, float visualY) {
         if (closed) return;
         // Only the viewer uses glyph offsets. Mouse input needs the exact hotspot.
         boolean viewer = viewOnly;
-        if (positionUpdate || viewer) {
+        if ((positionUpdate || viewer) && seq > lastCursorPositionSeq) {
+            lastCursorPositionSeq = seq;
             pendingPositionUpdate = true;
             pendingCursorDisplay = display;
             pendingCursorX = viewer ? visualX : x;
             pendingCursorY = viewer ? visualY : y;
         }
-        if (appearanceChanged) pendingAppearance = () -> {
-            cursorShape = shape;
-            cursorBitmap = colors == null ? null : new RemoteCursorBitmap(colors, width, height, hotX, hotY, scale);
-        };
-        if (!cursorPosted) cursorPosted = main.post(applyCursor);
+        if (appearanceChanged && seq > lastCursorAppearanceSeq) {
+            lastCursorAppearanceSeq = seq;
+            pendingAppearance = () -> {
+                cursorShape = shape;
+                cursorBitmap = colors == null ? null : new RemoteCursorBitmap(colors, width, height, hotX, hotY, scale);
+            };
+        }
+        if (!cursorPosted && (pendingPositionUpdate || pendingAppearance != null)) {
+            cursorPosted = main.post(applyCursor);
+        }
     }
     @SuppressWarnings("unused") private void onNativeAudio(byte[] pcm) {
         AudioPlayer player = audio;

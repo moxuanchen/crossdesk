@@ -60,6 +60,7 @@ public final class SessionControls extends FrameLayout {
     private final LinearLayout waiting;
     private final TextView waitingTitle, waitingMessage, waitingRetry, waitingExit;
     private final FlSpinnerView waitingSpinner;
+    private boolean waitingVisible;
     private View shield;
     private LinearLayout menu;
     private final RemoteKeyboard keyboard;
@@ -221,7 +222,7 @@ public final class SessionControls extends FrameLayout {
         unlockPillKeyboard.setContentDescription(L10n.tr("键盘"));
         unlockPillKeyboard.setClickable(true);
         unlockPillKeyboard.setFocusable(false);
-        unlockPillKeyboard.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(14), false, true));
+        unlockPillKeyboard.setBackground(FlPressEffect.inkDrawable(Color.TRANSPARENT, ui.dp(20), false, true));
         unlockPillKeyboard.addView(ui.icon("keyboard", 0xFFD4D6DA), new LayoutParams(ui.dp(15), ui.dp(15), Gravity.CENTER));
         unlockPillKeyboard.setOnClickListener(v -> toggleKeyboard());
         LinearLayout.LayoutParams kbLp = ui.size(40, 40);
@@ -365,7 +366,7 @@ public final class SessionControls extends FrameLayout {
     private void positionMouse(){
         if(mouseBar==null)return;
         boolean visible = gameSession != null && !gameSession.isViewOnly() &&
-                VirtualMousePreference.shown(mouseVisible, false, pictureInPicture, waiting.getVisibility() != GONE);
+                VirtualMousePreference.shown(mouseVisible, pictureInPicture, waiting.getVisibility() != GONE);
         if (!visible) {
             if (mouseBar.getVisibility() == VISIBLE) cancelMouseInput();
             mouseBar.setVisibility(GONE);
@@ -395,13 +396,16 @@ public final class SessionControls extends FrameLayout {
     public void connectionProgress(boolean visible, boolean connecting, String message, boolean retry) {
         boolean wasVisible = waiting.getVisibility() == VISIBLE;
         if (visible) {
+            waitingVisible = true;
+            waiting.animate().cancel();
             if (!wasVisible) {
                 closeMenu();
                 closeKeyboard();
-                waiting.animate().cancel();
+            }
+            if (!wasVisible || waiting.getAlpha() < 1f) {
                 waiting.setVisibility(VISIBLE);
                 if (ValueAnimator.areAnimatorsEnabled()) {
-                    waiting.setAlpha(0f);
+                    if (!wasVisible) waiting.setAlpha(0f);
                     waiting.animate().alpha(1f).setDuration(180).start();
                 } else {
                     waiting.setAlpha(1f);
@@ -418,9 +422,11 @@ public final class SessionControls extends FrameLayout {
             String exit = L10n.tr(connecting ? "取消连接" : "断开连接");
             if (!android.text.TextUtils.equals(waitingExit.getText(), exit)) waitingExit.setText(exit);
         } else {
+            waitingVisible = false;
             if (wasVisible && ValueAnimator.areAnimatorsEnabled()) {
                 waiting.animate().cancel();
                 waiting.animate().alpha(0f).setDuration(160).withEndAction(() -> {
+                    if (waitingVisible) return;
                     waiting.setVisibility(GONE);
                     waiting.setAlpha(1f);
                     positionMouse();
@@ -521,6 +527,8 @@ public final class SessionControls extends FrameLayout {
             }
         }
         if (closingShield != null) {
+            closingShield.setClickable(false);
+            closingShield.setOnClickListener(null);
             closingShield.animate().cancel();
             if (animateExit && ValueAnimator.areAnimatorsEnabled()) {
                 closingShield.animate().alpha(0f).setDuration(150)
