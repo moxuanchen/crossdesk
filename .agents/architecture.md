@@ -39,29 +39,23 @@ crossdesk/
    - `crossdesk_unlock`（`credential_provider.cpp`）配合 `mobile_windows_unlock.cpp` 与 Android `MainActivity` 填充状态机完成远程解锁；Windows `keyboard_capturer.cpp` 对空格发送 `VK_SPACE`。
 3. **隐私物理熄屏与断开自动锁屏**
    - Windows 默认 `privacy_display_off = true`（`PrivacyScreenMode::display_off`）、`lock_on_disconnect = true`、`keep_awake = off`。
-   - 物理熄屏与遮罩由 `apps/desktop/src/platform/windows/privacy/`（`privacy_backend_win.cpp`、`privacy_display_off.cpp`、`band_module/`、`cursor_helper/`）协同控制。
+   - `apps/desktop/src/platform/windows/privacy/`（`privacy_backend_win.cpp`、`privacy_display_off.cpp`、`privacy_ccd_isolation.h`、`band_module/`、`cursor_helper/`）协同控制；`privacy_ccd_isolation.h` 供 `privacy_display_off.cpp` 与 `session_helper_main.cpp` 共用，不得暴露为 `public = true`。
 4. **双端独立版本号与手动覆盖更新**
    - 版本与补丁号配置在 `.github/custom-versions.json`；两工作流共享 `crossdesk-custom-release-publish` 并发组串行合并签名 `version.json`。
    - 发布入口固定为 `releases/latest/download/version.json`，双端均只在用户主动检查时下载、验签 Ed25519 + SHA-256 并原地覆盖安装。
 
 ## 已知结构债（后续重构目标）
-- **仍偏大的核心文件**（已完成 `GuiApplication` 与 `MainActivity` 大幅拆分、清理桌面端死 UI 代码并完成 Android 75 个 Java 文件按功能分包）：
+- **仍偏大的核心文件**（已完成 `GuiApplication` 与 `MainActivity` 大幅拆分、清理桌面端死 UI/CLI/MCP 与 Android 游戏模式死代码，并完成 Android 按功能分包）：
   - `apps/desktop/src/gui/application/gui_application.cpp`（~3.6k 行，已拆出 `gui_application_internal.h`、`gui_application_settings.cpp`、`gui_application_notifications.cpp`、`gui_application_stream.cpp` 并移除死 UI 模块 `gui_application_gallery.cpp`）
-  - `apps/desktop/src/gui/ui/main_window.slint`（~4.2k 行）、`stream_window.slint`（~3.1k 行）
-  - `apps/desktop/src/platform/windows/service/service_host.cpp`（~3.2k 行）、`session_helper_main.cpp`（~3.0k 行）
-  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.4k 行）、`session/RemoteVideoView.java`（~1.5k 行）、`session/SessionControls.java`（~1.1k 行）、`session/NativeSession.java`（~1.0k 行）
-- **Android 已按功能分包（7 个包，75 个 Java 文件）**：
-  - 根包 `cn.crossdesk.mobile`（4：`CrossDeskApplication`、`MainActivity`、`L10n`、`LocalizationKeys`）
-  - `ui/`（16：FlClash 视觉组件、主题、页面宿主与弹窗）
-  - `session/`（18：JNI `NativeSession`、前台服务、音视频、画面与视口、悬浮菜单、剪贴板、Windows 解锁）
-  - `files/`（5：远端文件浏览与传输）
-  - `input/`（16：触控/虚拟鼠标、软硬键盘、快捷键与双指手势）
-  - `settings/`（12：直连配置、最近连接、凭据存储、设置/关于页与隐私政策）
-  - `update/`（4：Ed25519 更新检查、覆盖安装与 `UpdateFileProvider`）
+  - `apps/desktop/src/gui/ui/main_window.slint`（~4.3k 行）、`stream_window.slint`（~3.1k 行）
+  - `apps/desktop/src/platform/windows/service/service_host.cpp`（~3.2k 行）、`session_helper_main.cpp`（~3.1k 行，已提取共用 `privacy_ccd_isolation.h`）
+  - `apps/android/app/src/main/java/cn/crossdesk/mobile/MainActivity.java`（~2.4k 行）、`session/RemoteVideoView.java`（~1.3k 行，已移除未使用的游戏模式分支）、`session/SessionControls.java`（~1.1k 行）、`session/NativeSession.java`（~1.0k 行）
 - **跨边界引用**（`secure_text_input.h` 已下沉至 `libs/wire/include/`）：
   - `apps/android/native/xmake.lua` 仍直接编译 `apps/desktop/src/gui/runtime/cursor_image_decode.cpp`（依赖 `thumbnail/stb_image.h`）。
 - **遗留命名文件**（仍被引用，勿盲删）：
-  - `apps/desktop/src/version_checker/linux_update_download.{h,cpp}`（被 `version_checker.cpp` 和 `version_checker_test` 引用）
   - `apps/desktop/src/gui/ui/linux_titlebar.slint`（被 `crossdesk_ui.slint`、`main_window.slint`、`stream_window.slint` 引用）
   - `apps/desktop/src/gui/ui/device_strings.slint`（`GalleryStrings` 全局文案表仍被主窗口与弹窗引用）
-  - `apps/desktop/src/gui/features/gallery/` 仅保留被运行时/设置复用的工具头（`gallery_window_state.h`、`gallery_workspace.h`、`gallery_storage.{h,cpp}`、`gallery_stream_settings.h`、`preview_bandwidth.h`、`preview_resolution.h`）
+  - `apps/desktop/src/gui/features/gallery/` 仅保留被运行时/设置复用的工具头（`gallery_window_state.h`、`gallery_workspace.h`、`gallery_storage.{h,cpp}`、`gallery_stream_settings.h`、`preview_resolution.h`）
+- **自动化验证与卫生门禁**：
+  - `scripts/test_repo_hygiene.py`：本地与 CI 共用卫生检查（`PRIVACY.md`、版本清单、`targets.lua` 私有边界等）。
+  - `.github/workflows/ci-verify.yml`：手动触发验证 Python/卫生检查、Android JVM 单元测试（`apps/android/test/unit/java/`）+ `androidTest` 编译，以及 Windows 核心/安全 C++ 测试与 `slint_stream_render_test`。
