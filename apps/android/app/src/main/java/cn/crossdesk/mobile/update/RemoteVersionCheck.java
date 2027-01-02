@@ -2,20 +2,19 @@ package cn.crossdesk.mobile.update;
 
 import android.os.Handler;
 import android.os.Looper;
-import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.URL;
 import java.util.function.Consumer;
 import javax.net.ssl.HttpsURLConnection;
-import cn.crossdesk.mobile.session.NativeSession;
 
-/** One check per desktop session. State and completion callbacks run on main. */
+/** Shared HTTPS manifest fetcher and redirect guard used by in-app update checking and installation. */
 public final class RemoteVersionCheck {
-    public static final String NOTICE = "被控端版本过低，请升级到最新版本。";
     public static final String RELEASE_URL =
             "https://github.com/moxuanchen/crossdesk/releases/latest/download/version.json";
     private static final int MAX_HTTPS_REDIRECTS = 6;
+
+    private RemoteVersionCheck() {}
 
     // [custom] Open an HTTPS URL following only HTTPS redirects (never downgrading to HTTP).
     public static HttpsURLConnection openFollowingHttpsRedirects(
@@ -53,53 +52,9 @@ public final class RemoteVersionCheck {
         }
         throw new IllegalStateException("Too many HTTPS redirects");
     }
+
     public interface Cancellation { void cancel(); }
     public interface Fetcher { Cancellation fetch(Consumer<byte[]> completion); }
-
-    private final Fetcher fetcher;
-    private final Runnable notify;
-    private boolean connected, receivedHostInfo, attempted;
-    private String version = "";
-    private long generation;
-    private Cancellation request;
-
-    public RemoteVersionCheck(Runnable notify) { this(ReleaseRequest::start, notify); }
-    public RemoteVersionCheck(Fetcher fetcher, Runnable notify) {
-        this.fetcher = fetcher;
-        this.notify = notify;
-    }
-
-    public void connected() { connected = true; check(); }
-
-    public void hostInfo(JSONObject info) {
-        receivedHostInfo = true;
-        Object value = info.opt("app_version");
-        version = value instanceof String && NativeSession.nValidAppVersion((String)value)
-                ? (String)value : "";
-        check();
-    }
-
-    private void check() {
-        if (!connected || !receivedHostInfo || attempted) return;
-        attempted = true;
-        // iOS treats missing/invalid peer versions as legacy, without a request.
-        if (version.isEmpty()) { notify.run(); return; }
-        long currentGeneration = generation;
-        String currentVersion = version;
-        request = fetcher.fetch(data -> {
-            if (generation != currentGeneration || !connected) return;
-            request = null;
-            if (data != null && NativeSession.nHasAppUpdate(currentVersion, data)) notify.run();
-        });
-    }
-
-    public void reset() {
-        ++generation;
-        connected = receivedHostInfo = attempted = false;
-        version = "";
-        if (request != null) request.cancel();
-        request = null;
-    }
 
     public static final class ReleaseRequest implements Cancellation, Runnable {
         private static final int MAX_BYTES = 256 * 1024;

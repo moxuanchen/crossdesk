@@ -28,7 +28,6 @@
 #include "controller_protocol.h"
 #include "microphone_input.h"
 #include <mobile_game_input.h>
-#include <mobile_game_layout.h>
 #include <mobile_id_proxy.h>
 #include <mobile_cursor_presentation.h>
 #include "mobile_direct_connection.h"
@@ -616,17 +615,6 @@ extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nValidAppVersion)(
   return version && env->GetStringUTFLength(version) < 64 &&
          crossdesk::IsValidAppVersion(String(env, version));
 }
-extern "C" JNIEXPORT jboolean JNICALL JNI_METHOD(nHasAppUpdate)(
-    JNIEnv* env, jclass, jstring version, jbyteArray release_json) {
-  if (!release_json) return false;
-  const auto size = env->GetArrayLength(release_json);
-  if (size <= 0 || size > 256 * 1024) return false;
-  std::string data(size, '\0');
-  env->GetByteArrayRegion(release_json, 0, size, reinterpret_cast<jbyte*>(data.data()));
-  if (env->ExceptionCheck()) return false;
-  const auto latest = crossdesk::ParseVersionInfoJSON(data);
-  return latest && crossdesk::AvailableAppUpdate(String(env, version), *latest).has_value();
-}
 extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(nCheckMobileUpdate)(
     JNIEnv* env, jclass, jstring version, jbyteArray release_json) {
   if (!version || !release_json) return nullptr;
@@ -893,20 +881,6 @@ extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointerPrecise)(
   s->game_pointer.x = action.m.x; s->game_pointer.y = action.m.y;
   s->NotePointerInput();
   s->Send(kMouseStream, action.to_json(), true);
-}
-extern "C" JNIEXPORT jstring JNICALL JNI_METHOD(gameLayout)(JNIEnv* env, jclass, jbyteArray request) {
-  if (!request) return nullptr;
-  std::string bytes(env->GetArrayLength(request), '\0');
-  env->GetByteArrayRegion(request, 0, bytes.size(), reinterpret_cast<jbyte*>(bytes.data()));
-  if (env->ExceptionCheck()) return nullptr;
-  return env->NewStringUTF(mobile_controller::UpdateGameLayout(bytes).c_str());
-}
-extern "C" JNIEXPORT void JNICALL JNI_METHOD(nGameInput)(
-    JNIEnv*, jclass, jlong handle, jint control, jfloat x, jfloat y, jint binding, jboolean relative) {
-  if (auto* s = From(handle)) {
-    s->game_pointer.relative = relative;
-    s->GameEvent(control, x, y, binding);
-  }
 }
 extern "C" JNIEXPORT void JNICALL JNI_METHOD(nPointerRelative)(
     JNIEnv*, jclass, jlong handle, jint flag, jfloat dx, jfloat dy, jint wheel) {

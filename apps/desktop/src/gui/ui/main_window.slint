@@ -120,13 +120,6 @@ component ModeSwitch inherits WorkbenchButton {
     }
 }
 
-component RecentActionButton inherits WorkbenchButton {
-    width: 32px; height: 24px;
-    icon-size: 16px;
-    vertical-hit-padding: 2px;
-    tooltip-above: true;
-}
-
 component CopyButton inherits WorkbenchButton {
     in property <CopyFeedback> feedback;
     in property <string> success-description: copied-label.text;

@@ -19,10 +19,17 @@ class RepoHygieneTest(unittest.TestCase):
             "apps/desktop/src/gui/runtime/announcement_inbox.cpp",
             "apps/desktop/src/gui/features/gallery/preview_bandwidth.h",
             "apps/android/app/src/main/java/cn/crossdesk/mobile/settings/AnnouncementInbox.java",
+            "apps/android/test/android/java/cn/crossdesk/mobile/RemoteVersionCheckTest.java",
+            "libs/controller/include/mobile_game_layout.h",
+            "libs/controller/src/mobile_game_layout.cpp",
             "libs/controller/src/controller_session.cpp",
         ]
         for rel in forbidden:
             self.assertFalse((ROOT / rel).exists(), f"Dead file reappeared: {rel}")
+
+    def test_removed_slint_dead_components_stay_removed(self):
+        main_slint = (ROOT / "apps/desktop/src/gui/ui/main_window.slint").read_text(encoding="utf-8")
+        self.assertNotIn("component RecentActionButton", main_slint)
 
     def test_no_unused_cpp_httplib_or_non_windows_defines(self):
         options = (ROOT / "apps/desktop/xmake/options.lua").read_text(encoding="utf-8")

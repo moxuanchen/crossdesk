@@ -26,11 +26,7 @@ public final class PointerSensitivityControl extends LinearLayout {
         LinearLayout heading = ui.row();
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.addView(ui.text(L10n.tr("指针灵敏度"), 13, true), new LayoutParams(0, -2, 1));
-        TextView reset = ui.action(L10n.tr("恢复默认"), ui.blue, () -> {
-            this.slider.setProgress((PointerSensitivity.DEFAULT - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
-            PointerSensitivity.save(preferences, PointerSensitivity.DEFAULT);
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
-        });
+        TextView reset = ui.action(L10n.tr("恢复默认"), ui.blue, () -> {});
         reset.setTextSize(12);
         reset.setMinHeight(ui.dp(32));
         reset.setPadding(ui.dp(8), 0, ui.dp(8), 0);
@@ -42,6 +38,11 @@ public final class PointerSensitivityControl extends LinearLayout {
         addView(heading);
 
         slider = new SeekBar(ui.context);
+        reset.setOnClickListener(v -> {
+            slider.setProgress((PointerSensitivity.DEFAULT - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
+            PointerSensitivity.save(preferences, PointerSensitivity.DEFAULT);
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        });
         slider.setMax((PointerSensitivity.MAXIMUM - PointerSensitivity.MINIMUM) / PointerSensitivity.STEP);
         slider.setKeyProgressIncrement(1);
         slider.setSplitTrack(false);

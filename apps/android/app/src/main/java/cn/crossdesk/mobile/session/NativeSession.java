@@ -794,7 +794,6 @@ public final class NativeSession implements AutoCloseable {
             if (connected && supportsRelativeMouse) nPointerRelative(handle, flag, dx, dy, wheel);
         });
     }
-    public static native String gameLayout(byte[] request);
     public boolean supportsTextInput() { return supportsTextInput; }
     public boolean supportsNativeTouch() { return supportsNativeTouch; }
     public boolean supportsNativePen() { return supportsNativePen; }
@@ -806,13 +805,6 @@ public final class NativeSession implements AutoCloseable {
         });
     }
     public boolean supportsRelativeMouse() { return supportsRelativeMouse; }
-    public void gameInput(int control, float x, float y, int binding) {
-        if (!acceptsRemoteInput()) return;
-        execute(() -> {
-            if (connected && (control != 2 || supportsRelativeMouse))
-                nGameInput(handle, control, x, y, binding, supportsRelativeMouse);
-        });
-    }
     public void key(int code, boolean down) {
         if (viewOnly || (down && !acceptsRemoteInput())) return;
         execute(() -> { if (connected) nKey(handle, code, down); });
@@ -952,7 +944,6 @@ public final class NativeSession implements AutoCloseable {
         });
     }
     public static native boolean nValidAppVersion(String version);
-    public static native boolean nHasAppUpdate(String version, byte[] releaseJson);
     public static native String nCheckMobileUpdate(String version, byte[] releaseJson);
     // [custom] Verify Ed25519 update manifest signature via linked OpenSSL 3.
     public static native boolean nVerifyEd25519(byte[] payload, String signatureHex, String publicKeyHex);
@@ -974,7 +965,6 @@ public final class NativeSession implements AutoCloseable {
     private static native void nTouch(long handle, int display, float[] points, boolean pen);
     private static native void nPointer(long handle, float x, float y, int flag, int wheel);
     private static native void nPointerPrecise(long handle, float x, float y, int flag, int wheelDelta);
-    private static native void nGameInput(long handle, int control, float x, float y, int binding, boolean relative);
     private static native void nPointerRelative(long handle,int flag,float dx,float dy,int wheel);
     private static native void nKey(long handle, int code, boolean down);
     private static native void nText(long handle,byte[] text);
