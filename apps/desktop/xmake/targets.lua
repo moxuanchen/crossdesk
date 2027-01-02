@@ -285,7 +285,7 @@ function setup_targets()
         set_kind("binary")
         set_default(false)
         add_deps("updater_core")
-        add_packages("nlohmann_json")
+        add_packages("openssl3", "nlohmann_json")
         add_files("apps/desktop/tests/update_core_verification_test.cpp")
 
     target("privacy")

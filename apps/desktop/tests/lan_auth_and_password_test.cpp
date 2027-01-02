@@ -1,7 +1,7 @@
 #include "lan_auth_limiter.h"
+#include "test_check.h"
 
 #include <atomic>
-#include <cassert>
 #include <chrono>
 #include <iostream>
 #include <mutex>
@@ -24,12 +24,12 @@ void TestRateLimitAndRecovery() {
 
   for (int i = 0; i < 5; ++i) {
     const auto r = limiter.Verify("192.168.1.10", "host-1", [] { return false; });
-    assert(!r.authenticated);
-    assert(r.retry_after == 0);
+    CROSSDESK_TEST_CHECK(!r.authenticated);
+    CROSSDESK_TEST_CHECK(r.retry_after == 0);
   }
   const auto blocked = limiter.Verify("192.168.1.10", "host-1", [] { return true; });
-  assert(!blocked.authenticated);
-  assert(blocked.retry_after > 0);
+  CROSSDESK_TEST_CHECK(!blocked.authenticated);
+  CROSSDESK_TEST_CHECK(blocked.retry_after > 0);
 
   // After window expiry, valid authentication succeeds again.
   {
@@ -37,8 +37,8 @@ void TestRateLimitAndRecovery() {
     now += DeviceAuthLimiter::kWindow + std::chrono::seconds(1);
   }
   const auto recovered = limiter.Verify("192.168.1.10", "host-1", [] { return true; });
-  assert(recovered.authenticated);
-  assert(recovered.retry_after == 0);
+  CROSSDESK_TEST_CHECK(recovered.authenticated);
+  CROSSDESK_TEST_CHECK(recovered.retry_after == 0);
 }
 
 void TestMemoryBoundWithManyFakeSources() {
@@ -46,11 +46,11 @@ void TestMemoryBoundWithManyFakeSources() {
   for (int i = 0; i < 10000; ++i) {
     const std::string ip = "10.0." + std::to_string((i >> 8) & 0xFF) + "." + std::to_string(i & 0xFF);
     const auto r = limiter.Verify(ip, "target-a", [] { return false; });
-    assert(!r.authenticated);
+    CROSSDESK_TEST_CHECK(!r.authenticated);
   }
   // Must stay responsive without crashing or exhausting memory.
   const auto ok = limiter.Verify("127.0.0.1", "target-b", [] { return true; });
-  assert(ok.authenticated);
+  CROSSDESK_TEST_CHECK(ok.authenticated);
 }
 
 void TestConcurrentStress() {
@@ -70,7 +70,7 @@ void TestConcurrentStress() {
     });
   }
   for (auto& th : threads) th.join();
-  assert(passed.load() > 0);
+  CROSSDESK_TEST_CHECK(passed.load() > 0);
 }
 
 }  // namespace

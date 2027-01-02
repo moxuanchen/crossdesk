@@ -20,6 +20,7 @@ class RepoHygieneTest(unittest.TestCase):
             "apps/desktop/src/gui/features/gallery/preview_bandwidth.h",
             "apps/android/app/src/main/java/cn/crossdesk/mobile/settings/AnnouncementInbox.java",
             "apps/android/test/android/java/cn/crossdesk/mobile/RemoteVersionCheckTest.java",
+            "libs/controller/include/mobile_game_input.h",
             "libs/controller/include/mobile_game_layout.h",
             "libs/controller/src/mobile_game_layout.cpp",
             "libs/controller/src/controller_session.cpp",
@@ -102,6 +103,22 @@ class RepoHygieneTest(unittest.TestCase):
         for path in workflows:
             doc = yaml.safe_load(path.read_text(encoding="utf-8"))
             self.assertIsInstance(doc, dict, f"Invalid workflow YAML: {path.name}")
+
+    def test_release_cpp_tests_avoid_cassert(self):
+        checked = [
+            "apps/desktop/tests/config_center_defaults_test.cpp",
+            "apps/desktop/tests/lan_auth_and_password_test.cpp",
+            "apps/desktop/tests/update_core_verification_test.cpp",
+            "apps/android/test/native/controller_protocol_test.cpp",
+            "apps/android/test/native/video_pipeline_test.cpp",
+        ]
+        for rel in checked:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("<cassert>", text, f"Forbidden <cassert> in {rel}")
+            self.assertIsNone(
+                re.search(r"\bassert\s*\(", text),
+                f"Forbidden bare assert() in {rel}",
+            )
 
     def test_localization_resources_in_sync(self):
         proc = subprocess.run(
