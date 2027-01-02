@@ -3,7 +3,18 @@
 #include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
+#include <string>
+
+#ifdef _WIN32
+namespace crossdesk {
+bool SupportsServiceAutostart() { return false; }
+bool IsServiceAutostartEnabled() { return false; }
+bool ServiceAutostartMatches(bool) { return false; }
+bool SetServiceAutostart(bool, std::string&, const std::function<bool(std::string&)>&) { return false; }
+}  // namespace crossdesk
+#endif
 
 using crossdesk::ConfigCenter;
 using crossdesk::KeepAwakeMode;

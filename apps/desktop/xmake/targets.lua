@@ -278,7 +278,7 @@ function setup_targets()
     target("config_center_defaults_test")
         set_kind("binary")
         set_default(false)
-        add_deps("config_center")
+        add_deps("config_center", "minirtc")
         add_files("apps/desktop/tests/config_center_defaults_test.cpp")
 
     target("update_core_verification_test")
@@ -665,6 +665,7 @@ function setup_targets()
 
         target("crossdesk_service")
             set_kind("binary")
+            add_packages("nlohmann_json")
             add_deps("windows_service_core", "rd_log", "path_manager",
                 "windows_unattended_config", "single_instance", "autostart")
             if is_config("CROSSDESK_PORTABLE", true) then

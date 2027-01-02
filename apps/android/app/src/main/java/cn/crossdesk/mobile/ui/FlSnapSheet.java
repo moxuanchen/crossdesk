@@ -56,7 +56,7 @@ public final class FlSnapSheet {
             @SuppressWarnings("deprecation")
             @Override
             public void onBackPressed() {
-                if (cancelable) dismiss(this, root, shadowWrap, wide, dismissing, true);
+                if (cancelable) FlSnapSheet.dismiss(this, root, shadowWrap, wide, dismissing, true);
             }
         };
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
