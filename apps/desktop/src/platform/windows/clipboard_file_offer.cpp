@@ -335,19 +335,9 @@ class ClipboardApartment {
     wake_.wait(lock, [this] { return ready_; });
   }
   ~ClipboardApartment() {
-    if (offer_) offer_->Cancel();
-    offer_.reset();
-    if (window_) {
-      DWORD_PTR ignored = 0;
-      // Avoid hanging CRT atexit if the STA thread is blocked or terminated by ExitProcess.
-      SendMessageTimeoutW(window_, WM_APP + 1, 0, 0, SMTO_ABORTIFHUNG, 250, &ignored);
-      PostMessageW(window_, WM_CLOSE, 0, 0);
-    }
-    if (worker_.joinable()) {
-      DWORD wait = WaitForSingleObject(worker_.native_handle(), 500);
-      if (wait == WAIT_OBJECT_0) worker_.join();
-      else worker_.detach();
-    }
+    Clear();
+    if (window_) PostMessageW(window_, WM_CLOSE, 0, 0);
+    if (worker_.joinable()) worker_.join();
   }
   bool Set(std::shared_ptr<ClipboardFilePromise> offer) {
     Clear();
@@ -408,14 +398,15 @@ class ClipboardApartment {
   HWND owner_ = nullptr;
   std::shared_ptr<ClipboardFilePromise> offer_;  // UI thread only.
 };
-std::unique_ptr<ClipboardApartment> apartment;
+// Process-lifetime singleton so CRT atexit never tears down the STA during ExitProcess.
+ClipboardApartment* apartment = nullptr;
 
 }  // namespace
 
 bool Clipboard::SetFileOffer(std::shared_ptr<ClipboardFilePromise> offer, FileOfferError* error) {
   if (error) *error = FileOfferError::PublishFailed;
   if (!offer || offer->entries().empty()) return false;
-  if (!apartment) apartment = std::make_unique<ClipboardApartment>();
+  if (!apartment) apartment = new ClipboardApartment();
   if (!apartment->Set(std::move(offer))) return false;
   if (error) *error = FileOfferError::NoError;
   return true;

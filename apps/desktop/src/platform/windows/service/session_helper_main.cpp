@@ -2825,9 +2825,12 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
     pipe_attributes = security_attributes.get();
   }
 
-  std::mutex pipe_workers_mutex;
-  std::condition_variable pipe_workers_cv;
-  std::size_t active_pipe_workers = 0;
+  struct PipeWorkerTracker {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::size_t active = 0;
+  };
+  auto pipe_workers = std::make_shared<PipeWorkerTracker>();
 
   std::wstring pipe_name =
       crossdesk::GetCrossDeskSecureInputHelperPipeName(session_id);
@@ -2891,19 +2894,18 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
     }
 
     {
-      std::lock_guard<std::mutex> lock(pipe_workers_mutex);
-      ++active_pipe_workers;
+      std::lock_guard<std::mutex> lock(pipe_workers->mutex);
+      ++pipe_workers->active;
     }
     std::thread([pipe, event = overlapped.hEvent, capture_state,
-                 virtual_display_job, privacy_display, &pipe_workers_mutex,
-                 &pipe_workers_cv, &active_pipe_workers]() {
+                 virtual_display_job, privacy_display, pipe_workers]() {
       HandleSecureInputHelperPipeClient(pipe, event, capture_state,
                                         virtual_display_job, privacy_display);
       {
-        std::lock_guard<std::mutex> lock(pipe_workers_mutex);
-        --active_pipe_workers;
+        std::lock_guard<std::mutex> lock(pipe_workers->mutex);
+        --pipe_workers->active;
       }
-      pipe_workers_cv.notify_all();
+      pipe_workers->cv.notify_all();
     }).detach();
   }
 
@@ -2913,9 +2915,10 @@ void SecureInputHelperIpcServerLoop(HANDLE stop_event, DWORD session_id) {
   privacy_display->Shutdown();
   capture_state->lifecycle.Shutdown();
   {
-    std::unique_lock<std::mutex> lock(pipe_workers_mutex);
-    pipe_workers_cv.wait_for(lock, std::chrono::seconds(3),
-                             [&] { return active_pipe_workers == 0; });
+    std::unique_lock<std::mutex> lock(pipe_workers->mutex);
+    pipe_workers->cv.wait_for(
+        lock, std::chrono::seconds(3),
+        [pipe_workers] { return pipe_workers->active == 0; });
   }
 }
 

@@ -1194,8 +1194,11 @@ void ScreenCapturerWin::MaybeAdoptVirtualDisplay() {
       }
       if (pending_stop) {
         pending_stop->Stop();
-        std::lock_guard<std::mutex> lock(impl_mutex_);
-        if (!impl_) impl_ = std::move(pending_stop);
+        {
+          std::lock_guard<std::mutex> lock(impl_mutex_);
+          if (!impl_) impl_ = std::move(pending_stop);
+        }
+        if (pending_stop) pending_stop->Destroy();
       }
     }
     virtual_display_ready_.store(false, std::memory_order_release);

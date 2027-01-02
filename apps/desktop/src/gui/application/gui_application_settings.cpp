@@ -631,8 +631,6 @@ void GuiApplication::ApplySettingsFromConfig(bool reconnect) {
     connection_dialog_target_.clear();
     show_connection_status_window_ = false;
     if (ui_) {
-      ui_->recent_preview_images.clear();
-      ui_->recent_model_signature.clear();
       ui_->recent_model->set_vector({});
       ui_->main->invoke_reset_history_view();
       SyncMainWindow();
