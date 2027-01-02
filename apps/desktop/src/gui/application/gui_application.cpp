@@ -2059,12 +2059,7 @@ void GuiApplication::Tick() {
       std::future_status::ready && ui_->keychain_preparation.get())
     reload_recent_connections_ = true;
 #endif
-  const bool was_reloading_recent_connections = reload_recent_connections_;
   HandleRecentConnections();
-  if (was_reloading_recent_connections && !reload_recent_connections_) {
-    ui_->recent_model_signature.clear();
-    ui_->recent_preview_images.clear();
-  }
   HandleConnectionStatusChange();
   HandlePendingPresenceProbe();
   HandlePresenceProbeTimeout();

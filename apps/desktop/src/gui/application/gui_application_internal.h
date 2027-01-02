@@ -50,7 +50,6 @@
 #include "features/file_transfer/file_browser_window.h"
 #include "features/gallery/gallery_window_state.h"
 #include "features/gallery/gallery_workspace.h"
-#include "features/gallery/preview_resolution.h"
 #include "features/input/pointer_motion.h"
 #include "relative_mouse_motion.h"
 #include "features/input/stream_keyboard_focus.h"
@@ -825,10 +824,6 @@ struct GuiApplication::SlintUi {
   std::string connection_dialog_remote_id;
   bool connection_password_initialized = false;
   bool portable_service_dialog_initialized = false;
-  std::string recent_model_signature;
-  gallery::PreviewResolutionDebouncer recent_preview_resolution;
-  gallery::PreviewResolution recent_preview_size;
-  std::unordered_map<std::string, slint::Image> recent_preview_images;
   slint::Timer timer;
   std::shared_ptr<void> file_dialog_lifetime = std::make_shared<int>(0);
   bool file_dialog_open = false;

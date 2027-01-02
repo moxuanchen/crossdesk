@@ -149,10 +149,12 @@ struct D3D11OpenGlVideo::Impl {
   }
 
   void Reset() {
-    if (locked) unlock(interop, 1, &object);
-    if (object) unregister_object(interop, object);
-    if (texture) glDeleteTextures(1, &texture);
-    if (interop) close(interop);
+    if (wglGetCurrentContext() != nullptr) {
+      if (locked) unlock(interop, 1, &object);
+      if (object) unregister_object(interop, object);
+      if (texture) glDeleteTextures(1, &texture);
+      if (interop) close(interop);
+    }
     *this = {};
   }
 };

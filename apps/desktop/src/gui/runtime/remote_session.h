@@ -141,20 +141,11 @@ struct RemoteSession {
   bool CanSyncClipboard() const { return clipboard_sync_enabled_ && clipboard_focused_; }
   std::atomic<uint64_t> input_generation_{0};
   std::atomic<bool> audio_allowed_{false};
-  std::atomic<int> gallery_preview_width_{0};
   std::mutex gallery_frame_mutex_;
-  std::shared_ptr<std::vector<unsigned char>> gallery_rgba_;
-  int gallery_width_ = 0, gallery_height_ = 0;
-  int gallery_display_ = -1;
-  uint64_t gallery_sequence_ = 0;
-  std::chrono::steady_clock::time_point gallery_frame_at_{};
   VideoLatencyFrame gallery_frame_timing_;
   // Keep preview submission estimates separate from stream presentation times.
   std::shared_ptr<VideoLatencyStats> gallery_video_latency_ =
       std::make_shared<VideoLatencyStats>();
-  // Decoder-thread scratch memory, never shared with the UI.
-  std::mutex gallery_conversion_mutex_;
-  std::vector<unsigned char> gallery_nv12_, gallery_scaled_, gallery_scratch_;
   std::shared_ptr<lan::Session> lan_session_;
   MiniRtcParams params_;
   MiniRtcPeerPtr* peer_ = nullptr;
